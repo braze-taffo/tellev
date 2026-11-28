@@ -2,6 +2,14 @@
 
 tellev 是一个面向 Android 的 SillyTavern 兼容客户端。项目目标是在手机上提供更贴近原生应用体验的角色管理、聊天、世界书、扩展和模型服务配置能力，同时尽量保持与 SillyTavern 数据格式和使用习惯兼容。
 
+## 官网与酒馆安卓版下载
+
+- [Tellev 官网：酒馆安卓版下载](https://tellev.tellev.click/) — Android 正式版 APK、功能介绍与常见问题。
+- [移动端酒馆选择指南](https://tellev.tellev.click/mobile-tavern/) — 了解 Tellev 原生客户端、Termux 和手机浏览器三种使用方式。
+- [酒馆安卓版安装与 API 配置](https://tellev.tellev.click/sillytavern-android/) — 安装应用、配置模型服务与导入角色卡。
+
+官网中的角色卡、世界书和预设教程以本项目的实际兼容范围为准。
+
 > 公开版本以 GitHub Releases 中发布的 APK 为准。当前源码版本 **v1.7.1.9**。
 
 ## v1.7.1.9 更新
