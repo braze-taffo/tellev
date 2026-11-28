@@ -505,13 +505,9 @@ internal fun StreamingBubble(
             macroContext = macroContext,
         )
     }
-    val renderState = rememberRenderedSegments(streamingInputs, "${tavernRuntime.token}:streaming", tavernRuntime.sizes) {
-        renderMessageParts(
-            MessageReasoning.fromResponse(text, reasoning), MessageRole.Character,
-            character, preset, userName, 0, includeNormal = true,
-            macroContext = macroContext,
-        )
-    }.value
+    val renderState = rememberStreamingRenderedSegments(
+        streamingInputs, "${tavernRuntime.token}:streaming", tavernRuntime.sizes,
+    ).value
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.Start,

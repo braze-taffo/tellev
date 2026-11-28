@@ -10,6 +10,7 @@ import app.tellev.core.extension.ExtensionPermission
 import app.tellev.core.extension.ExtensionPermissionManager
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.extension.TavernHelperSettings
+import app.tellev.core.extension.withCompatDefaultPermissions
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.prompt.DefaultPromptEngine
@@ -530,10 +531,21 @@ class ExtensionsViewModel(
                         json.decodeFromString(ExtensionManifest.serializer(), raw)
                     }.getOrNull() ?: return@forEach
 
+                    // Standard SillyTavern manifests have no `permissions`
+                    // field, so tellev would refuse every gated bridge API.
+                    // Distinguish "key absent" (apply the low-risk ST compat
+                    // defaults) from an explicit list — including an explicit
+                    // empty array, which stays empty — by inspecting the raw
+                    // JSON before decoding defaults away.
+                    val declaresPermissions = runCatching {
+                        json.parseToJsonElement(raw).jsonObject.containsKey("permissions")
+                    }.getOrDefault(false)
+                    val normalized = parsed.withCompatDefaultPermissions(declaresPermissions)
+
                     // For installed extensions, the id is the directory name
                     // (ST manifests don't have an "id" field).
                     val dirName = dir.fileName.toString()
-                    val manifest = parsed.copy(id = parsed.id.ifBlank { dirName })
+                    val manifest = normalized.copy(id = normalized.id.ifBlank { dirName })
 
                     // Resolve the entry script: prefer the manifest's "js"
                     // field (e.g. "dist/index.js"), then fall back to common

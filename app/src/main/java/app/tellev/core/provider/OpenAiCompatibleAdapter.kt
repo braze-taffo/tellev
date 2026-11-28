@@ -2,6 +2,7 @@ package app.tellev.core.provider
 
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.TellevError
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -41,7 +43,7 @@ class OpenAiCompatibleAdapter(
     private val supportsTopKByDefault: Boolean = false,
     private val maxTokensField: String = "max_tokens",
     /** Resolves file-backed attachments (relativePath) to raw bytes for vision requests. */
-    private val resolveAttachmentBytes: ((app.tellev.core.model.Attachment) -> ByteArray?)? = null,
+    private val resolveAttachmentBytes: ((Attachment) -> ByteArray?)? = null,
 ) : CompletionSettingsAdapter {
     override val id: String = providerId
     override val displayName: String = providerDisplayName
@@ -192,8 +194,8 @@ class OpenAiCompatibleAdapter(
                     val responseSample = StringBuilder()
                     var dataFrames = 0
                     var sawDone = false
-                    var fullText = ""
-                    var reasoningText = ""
+                    val fullText = StringBuilder()
+                    val reasoningText = StringBuilder()
                     var finishReason: String? = null
                     var lastUsage: JsonObject? = null
                     val toolCallAccumulator = mutableMapOf<Int, ToolCallAccumulator>()
@@ -219,14 +221,14 @@ class OpenAiCompatibleAdapter(
                         // Parse reasoning content (DeepSeek, OpenAI o1/o3)
                         val reasoningDelta = parsed.reasoningContent
                         if (reasoningDelta.isNotEmpty()) {
-                            reasoningText += reasoningDelta
+                            reasoningText.append(reasoningDelta)
                             emit(GenerateChunk.Delta("", reasoning = reasoningDelta))
                         }
 
                         // Parse regular content delta
                         val delta = parsed.content
                         if (delta.isNotEmpty()) {
-                            fullText += delta
+                            fullText.append(delta)
                             emit(GenerateChunk.Delta(delta))
                         }
 
@@ -237,7 +239,7 @@ class OpenAiCompatibleAdapter(
                             }
                             if (tc.id != null) existing.id = tc.id
                             if (!tc.name.isNullOrBlank()) existing.name = tc.name
-                            existing.arguments += tc.arguments.orEmpty()
+                            existing.arguments.append(tc.arguments.orEmpty())
                         }
 
                         // Parse finish reason
@@ -268,11 +270,11 @@ class OpenAiCompatibleAdapter(
                     }
                     emit(
                         GenerateChunk.Completed(
-                            fullText,
+                            fullText.toString(),
                             finishReason,
                             usage = lastUsage,
                             toolCalls = serializeToolCalls(toolCallAccumulator),
-                            reasoning = reasoningText,
+                            reasoning = reasoningText.toString(),
                             providerDiagnostics = if (captureDiagnostics) buildJsonObject {
                                 put("contentType", JsonPrimitive(response.header("Content-Type").orEmpty()))
                                 put("dataFrames", JsonPrimitive(dataFrames))
@@ -416,53 +418,22 @@ class OpenAiCompatibleAdapter(
             request.preset.raw["response_format"]?.let { put("response_format", it) }
         }
 
-    /** Legacy attachments carry base64 inline; file-backed ones are resolved through the data root. */
-    protected fun visionBase64(attachment: app.tellev.core.model.Attachment): String? {
-        attachment.metadata["base64"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
-        if (attachment.relativePath.isBlank()) return null
-        val bytes = resolveAttachmentBytes?.invoke(attachment) ?: return null
-        return java.util.Base64.getEncoder().encodeToString(bytes)
-    }
-
     protected fun buildMessagesArray(config: ProviderConfig, request: GenerateRequest): JsonArray {
-        val imageAttachments = if (config.optionBoolean("supportsVision") == true) {
-            request.attachments.filter { it.mimeType.startsWith("image/") }
-        } else {
-            emptyList()
-        }
+        val supportsVision = config.optionBoolean("supportsVision") == true
+        val legacyAttachmentIndex = if (supportsVision) request.legacyUserAttachmentIndex() else -1
 
         return buildJsonArray {
-            request.prompt.messages.forEach { promptMessage ->
+            request.prompt.messages.forEachIndexed { index, promptMessage ->
                 add(
                     buildJsonObject {
                         put("role", JsonPrimitive(mapRole(promptMessage.role)))
                         promptMessage.name?.let { put("name", JsonPrimitive(it)) }
 
-                        // Use multipart content if there are image attachments on user messages
                         if (promptMessage.wireFields != null) {
                             promptMessage.wireFields.forEach { (key, value) -> put(key, value) }
-                        } else if (promptMessage.role == MessageRole.User && imageAttachments.isNotEmpty()) {
-                            put("content", buildJsonArray {
-                                add(buildJsonObject {
-                                    put("type", JsonPrimitive("text"))
-                                    put("text", JsonPrimitive(promptMessage.content))
-                                })
-                                imageAttachments.forEach { attachment ->
-                                    // 文件缺失（如已被删除）时跳过该图片段，与 Gemini 适配器一致，
-                                    // 不把空 base64 的 data URL 发给服务端。
-                                    val inlineData = visionBase64(attachment) ?: return@forEach
-                                    add(buildJsonObject {
-                                        put("type", JsonPrimitive("image_url"))
-                                        put("image_url", buildJsonObject {
-                                            val dataUrl = "data:${attachment.mimeType};base64,$inlineData"
-                                            put("url", JsonPrimitive(dataUrl))
-                                            attachment.metadata["detail"]?.let {
-                                                put("detail", it)
-                                            }
-                                        })
-                                    })
-                                }
-                            })
+                        } else if (supportsVision && promptMessage.role == MessageRole.User) {
+                            val attachments = if (index == legacyAttachmentIndex) request.attachments else promptMessage.attachments
+                            put("content", openAiVisionContent(promptMessage.content, attachments, resolveAttachmentBytes))
                         } else {
                             put("content", JsonPrimitive(promptMessage.content))
                         }
@@ -477,9 +448,18 @@ class OpenAiCompatibleAdapter(
     private fun responseError(data: String): TellevError? {
         val obj = runCatching { json.parseToJsonElement(data) as? JsonObject }.getOrNull()
             ?: return null
-        val error = obj["error"]?.takeUnless { it is kotlinx.serialization.json.JsonNull }
-            ?: return null
+        val error = obj["error"]?.takeUnless { it is JsonNull }
+            ?: (obj["detail"] as? JsonObject)?.get("error")?.takeUnless { it is JsonNull }
         val message = when (error) {
+            null -> {
+                if (obj["choices"] != null || obj["usage"] != null) return null
+                val code = (obj["code"] as? JsonPrimitive)
+                    ?.takeIf { it.isString || it.doubleOrNull != null }?.contentOrNull?.trim()
+                if (code.isNullOrEmpty() || code == "0" || code == "200") return null
+                (obj["message"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?: (obj["msg"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+                    ?: return null
+            }
             is JsonObject -> (error["message"] as? JsonPrimitive)?.contentOrNull ?: error.toString()
             is JsonPrimitive -> error.contentOrNull
             else -> error.toString()
@@ -511,7 +491,8 @@ class OpenAiCompatibleAdapter(
             val content = delta["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
 
             // Reasoning content (DeepSeek R1, OpenAI o-series)
-            val reasoningContent = delta["reasoning_content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val reasoningContent = (delta["reasoning_content"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                .ifEmpty { (delta["reasoning"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
 
             // Tool calls
             val toolCalls = parseToolCallDeltas(delta["tool_calls"])
@@ -554,7 +535,8 @@ class OpenAiCompatibleAdapter(
             val finishReason = choice?.get("finish_reason")?.jsonPrimitive?.contentOrNull
 
             // Include reasoning if present
-            val reasoning = message?.get("reasoning_content")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val reasoning = (message?.get("reasoning_content") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                .ifEmpty { (message?.get("reasoning") as? JsonPrimitive)?.contentOrNull.orEmpty() }
             NonStreamParsed(
                 text = text,
                 reasoning = reasoning,
@@ -574,7 +556,7 @@ class OpenAiCompatibleAdapter(
                     put("type", JsonPrimitive("function"))
                     put("function", buildJsonObject {
                         put("name", JsonPrimitive(call.name))
-                        put("arguments", JsonPrimitive(call.arguments))
+                        put("arguments", JsonPrimitive(call.arguments.toString()))
                     })
                 })
             }
@@ -679,7 +661,7 @@ class OpenAiCompatibleAdapter(
     private class ToolCallAccumulator(
         var id: String = "",
         var name: String = "",
-        var arguments: String = "",
+        val arguments: StringBuilder = StringBuilder(),
     )
 
     private data class NonStreamParsed(

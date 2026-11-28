@@ -273,6 +273,9 @@ internal class TavernPanelController(private val view: WebView) {
         private set
     private var runtime: TavernMessageRuntime? = null
     private var loadedHtml: String? = null
+    private var markdownStyleSignature: String? = null
+    private var pendingMarkdownHtml: String? = null
+    private var documentReady = false
     private var interfaceName: String? = null
     private var url: String? = null
     private var heightChanged: (Int) -> Unit = {}
@@ -284,7 +287,10 @@ internal class TavernPanelController(private val view: WebView) {
         val ownerChanged = runtime?.let {
             it.token != value.token || it.messageId != value.messageId || it.segmentIndex != value.segmentIndex || it.messageIndex != value.messageIndex
         } ?: true
-        if (ownerChanged || (loadedHtml != html && value.allowContentUpdates)) {
+        val contentChanged = loadedHtml != html && value.allowContentUpdates
+        val markdown = if (ownerChanged || contentChanged) parseLightweightMarkdownDocument(html) else null
+        if (ownerChanged || (contentChanged &&
+                !canUpdateMarkdownInPlace(ownerChanged, value.allowContentUpdates, markdownStyleSignature, markdown))) {
             retire()
             runtime = value
             heightChanged = onHeight
@@ -293,16 +299,18 @@ internal class TavernPanelController(private val view: WebView) {
             val id = nextDocument.incrementAndGet().toString()
             val name = "__tellevNative_$id"
             val next = TavernMessageBridge({ heightChanged(it) }, { boundaryDrag(it) }, value, id) {
-                if (bridge?.documentId == id) installLayout()
+                if (bridge?.documentId == id) onDocumentReady()
             }
             bridge = next
             interfaceName = name
             loadedHtml = html
+            markdownStyleSignature = markdown?.styleSignature
             url = "https://message.tellev.local/?document=$id"
             next.attach(view)
             view.addJavascriptInterface(next, name)
+            val markdownFlag = if (markdown != null) "window.__tellevMarkdown=true;" else ""
             val aliases = "<script>window.__tellevDocumentId='$id';window.TellevMessage=window.$name;window.TellevBridge=window.$name;" +
-                "document.addEventListener('DOMContentLoaded',function(){window.$name.documentReady();},{once:true});</script>"
+                markdownFlag + "document.addEventListener('DOMContentLoaded',function(){window.$name.documentReady();},{once:true});</script>"
             val head = Regex("""<head(?:\s[^>]*)?>""", RegexOption.IGNORE_CASE).find(html)
             val document = if (head != null) html.replaceRange(head.range, head.value + aliases) else aliases + html
             if (TavernPanelStats.enabled) TavernPanelStats.loads.incrementAndGet()
@@ -315,6 +323,11 @@ internal class TavernPanelController(private val view: WebView) {
                 viewportHeight = maxHeight
                 installLayout()
             }
+            if (contentChanged && markdown != null) {
+                loadedHtml = html
+                if (documentReady) updateMarkdown(markdown.innerHtml)
+                else pendingMarkdownHtml = markdown.innerHtml
+            }
         }
         bridge?.updateRuntime(value)
     }
@@ -323,8 +336,41 @@ internal class TavernPanelController(private val view: WebView) {
         val page = bridge ?: return
         view.post {
             if (page !== bridge || page.isClosed()) return@post
-            installLayout()
+            if (documentReady || markdownStyleSignature == null) {
+                installLayout()
+            } else {
+                // A late about:blank callback must not consume the pending Markdown frame.
+                view.evaluateJavascript(
+                    "window.__tellevDocumentId === '${page.documentId}' && document.readyState !== 'loading'",
+                ) { ready ->
+                    if (ready == "true" && page === bridge && !documentReady) onDocumentReady()
+                }
+            }
         }
+    }
+
+    private fun onDocumentReady() {
+        documentReady = true
+        installLayout()
+        pendingMarkdownHtml?.let(::updateMarkdown)
+        pendingMarkdownHtml = null
+    }
+
+    private fun updateMarkdown(innerHtml: String) {
+        val page = bridge ?: return
+        val quotedHtml = org.json.JSONObject.quote(innerHtml)
+        view.evaluateJavascript(
+            """
+                if (window.__tellevDocumentId === '${page.documentId}') {
+                    var root = document.getElementById('tellev-md-root');
+                    if (root) {
+                        root.innerHTML = $quotedHtml;
+                        window.__tellevPostHeightNow && window.__tellevPostHeightNow();
+                    }
+                }
+            """.trimIndent(),
+            null,
+        )
     }
 
     private fun installLayout() {
@@ -344,6 +390,9 @@ internal class TavernPanelController(private val view: WebView) {
         heightChanged = {}
         boundaryDrag = {}
         loadedHtml = null
+        markdownStyleSignature = null
+        pendingMarkdownHtml = null
+        documentReady = false
         url = null
         view.stopLoading()
         interfaceName?.let(view::removeJavascriptInterface)
@@ -408,8 +457,12 @@ internal fun TavernHtmlPanel(
         }
         val sizeKey = PanelSizeKey("${tavernRuntime.messageId}:${tavernRuntime.segmentIndex}", contentVersion,
             constraints.maxWidth, density.density, density.fontScale, themeOnSurface)
+        val heightKey = remember(wrappedHtml, sizeKey) {
+            parseLightweightMarkdownDocument(wrappedHtml)?.let { sizeKey.copy(contentVersion = it.styleSignature) }
+                ?: sizeKey
+        }
         val capPx = with(density) { maxPanelHeight.roundToPx() }
-        var displayedHeightPx by remember(sizeKey, capPx) {
+        var displayedHeightPx by remember(heightKey, capPx, tavernRuntime.messageIndex) {
             mutableIntStateOf((tavernRuntime.sizes?.get(sizeKey) ?: capPx).coerceIn(1, capPx))
         }
         val panelHeight = with(density) { displayedHeightPx.toDp() }
@@ -573,6 +626,38 @@ internal fun String.isLargeTavernFrontend(): Boolean =
 internal fun androidx.compose.ui.graphics.Color.toCssHex(): String =
     "#%06X".format(0xFFFFFF and toArgb())
 
+private val markdownCompatMarkers = listOf("<html", "<head", "<body", "<script", "<iframe", "javascript:", "send_textarea")
+private val inlineMarkdownEvent = Regex("""\bon[a-z]+\s*=""", RegexOption.IGNORE_CASE)
+private const val MARKDOWN_HEAD = "<!doctype html>\n<html>\n<head>\n"
+private const val MARKDOWN_START = "\n</head>\n<div id=\"tellev-md-root\"><!--TELLEV_MD_START-->"
+private const val MARKDOWN_END = "<!--TELLEV_MD_END--></div>\n</html>"
+
+internal fun isLightweightMarkdownHtml(html: String, baseFontSizePx: Int?): Boolean =
+    baseFontSizePx != null && markdownCompatMarkers.none { html.contains(it, ignoreCase = true) } &&
+        !inlineMarkdownEvent.containsMatchIn(html)
+
+internal data class LightweightMarkdownDocument(val styleSignature: String, val innerHtml: String)
+
+internal fun parseLightweightMarkdownDocument(html: String): LightweightMarkdownDocument? {
+    if (!html.startsWith(MARKDOWN_HEAD) || !html.endsWith(MARKDOWN_END)) return null
+    val bodyMarker = html.indexOf(MARKDOWN_START, MARKDOWN_HEAD.length)
+    if (bodyMarker == -1) return null
+    val styleSignature = html.substring(MARKDOWN_HEAD.length, bodyMarker)
+    if (styleSignature.contains("<script", ignoreCase = true)) return null
+    val bodyStart = bodyMarker + MARKDOWN_START.length
+    val bodyEnd = html.length - MARKDOWN_END.length
+    if (bodyStart > bodyEnd) return null
+    return LightweightMarkdownDocument(styleSignature, html.substring(bodyStart, bodyEnd))
+}
+
+internal fun canUpdateMarkdownInPlace(
+    ownerChanged: Boolean,
+    allowContentUpdates: Boolean,
+    loadedStyleSignature: String?,
+    incoming: LightweightMarkdownDocument?,
+): Boolean = !ownerChanged && allowContentUpdates && incoming != null &&
+    incoming.styleSignature == loadedStyleSignature
+
 internal fun wrapTavernHtml(
     html: String,
     themeOnSurface: String,
@@ -635,6 +720,12 @@ internal fun wrapTavernHtml(
         </style>
     """.trimIndent()
 
+    if (isLightweightMarkdownHtml(html, baseFontSizePx)) {
+        val styleStart = hostHead.lastIndexOf('\n', hostHead.indexOf("<style id=\"tellev-host-style\">"))
+        val lightweightHead = hostHead.substringBefore('\n') + hostHead.substring(styleStart)
+        return MARKDOWN_HEAD + lightweightHead + MARKDOWN_START + html + MARKDOWN_END
+    }
+
     if (html.contains("<html", ignoreCase = true)) {
         val head = Regex("""<head(?:\s[^>]*)?>""", RegexOption.IGNORE_CASE).find(html)
         if (head != null) {
@@ -665,9 +756,15 @@ internal fun tavernResizeScript(): String = """
         var lastPostedHeight = 0;
         var scheduled = false;
         var debounceTimer = 0;
+        var markdownRoot = window.__tellevMarkdown && document.getElementById('tellev-md-root');
         function pageHeight() {
             var body = document.body;
             if (!body) return 1;
+            if (markdownRoot) {
+                var root = markdownRoot.getBoundingClientRect();
+                return Math.max(1, Math.ceil(root.top - body.getBoundingClientRect().top +
+                    Math.max(root.height, markdownRoot.scrollHeight)));
+            }
             // Root scrollHeight is at least the viewport height, even after collapse.
             // Measure rendered content boxes instead, so a panel can shrink again.
             var bounds = body.getBoundingClientRect();
@@ -683,12 +780,13 @@ internal fun tavernResizeScript(): String = """
         function postHeightNow() {
             scheduled = false;
             var h = pageHeight();
-            if (Math.abs(h - lastPostedHeight) * (window.devicePixelRatio || 1) < 2) return;
+            if (lastPostedHeight !== 0 && Math.abs(h - lastPostedHeight) * (window.devicePixelRatio || 1) < 2) return;
             lastPostedHeight = h;
             if (window.TellevBridge && window.TellevBridge.resize) {
                 window.TellevBridge.resize(h);
             }
         }
+        window.__tellevPostHeightNow = postHeightNow;
         function postHeight() {
             if (scheduled) return;
             scheduled = true;
@@ -714,6 +812,7 @@ internal fun tavernResizeScript(): String = """
                 var observer = new ResizeObserver(postHeight);
                 observer.observe(document.documentElement);
                 if (document.body) observer.observe(document.body);
+                if (markdownRoot) observer.observe(markdownRoot);
             }
             setTimeout(postHeight, 50);
             setTimeout(postHeight, 250);

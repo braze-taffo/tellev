@@ -96,7 +96,7 @@ class JournaledFileWriter(
         val prepared = Prepared(root.relativize(path).toString(), beforeSha, payload, receipt)
         atomicWrite(pending, json.encodeToString(prepared).toByteArray(Charsets.UTF_8))
         fault(Stage.PREPARED)
-        finish(prepared, path, pending)
+        finish(prepared, path, pending, verifiedPayloadBytes = bytes, knownCurrentSha = beforeSha, useInMemoryFastPath = true)
         // The state file survives deletion so revisions stay monotonic across recreate cycles;
         // only dead-weight copies are dropped and commit history stays bounded.
         if (bytes == null) Files.deleteIfExists(journal.resolve(key(path) + ".original"))
@@ -189,11 +189,20 @@ class JournaledFileWriter(
         return false
     }
 
-    private fun finish(prepared: Prepared, path: Path, pending: Path) {
+    private fun finish(
+        prepared: Prepared,
+        path: Path,
+        pending: Path,
+        verifiedPayloadBytes: ByteArray? = null,
+        knownCurrentSha: String? = null,
+        useInMemoryFastPath: Boolean = false,
+    ) {
         val payloadPath = prepared.payload?.let(journal::resolve)
-        val bytes = payloadPath?.readBytes()
-        check(bytes?.let(::sha) == prepared.receipt.sha256) { "Corrupt write payload for ${prepared.target}" }
-        val currentSha = shaOf(path)
+        val bytes = if (useInMemoryFastPath) verifiedPayloadBytes else payloadPath?.readBytes()
+        if (!useInMemoryFastPath) {
+            check(bytes?.let(::sha) == prepared.receipt.sha256) { "Corrupt write payload for ${prepared.target}" }
+        }
+        val currentSha = if (useInMemoryFastPath) knownCurrentSha else shaOf(path)
         val currentRevision = revision(path)
         check(currentRevision <= prepared.receipt.revision) { "Refusing to recover an obsolete write: ${prepared.target}" }
         check(currentSha == prepared.beforeSha256 || currentSha == prepared.receipt.sha256) {
@@ -276,7 +285,17 @@ class JournaledFileWriter(
         private const val COMMITS_RETAINED = 8
         private const val ORIGINAL_MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000
         private val locks = ConcurrentHashMap<String, Any>()
-        private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        private const val HEX_DIGITS = "0123456789abcdef"
+
+        private fun toHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+            for (byte in bytes) {
+                val value = byte.toInt() and 0xff
+                append(HEX_DIGITS[value ushr 4])
+                append(HEX_DIGITS[value and 0xf])
+            }
+        }
+
+        private fun sha(bytes: ByteArray) = toHex(MessageDigest.getInstance("SHA-256").digest(bytes))
         private fun shaOf(path: Path): String? = path.takeIf { it.exists() }?.inputStream()?.use { input ->
             val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(64 * 1024)
@@ -285,7 +304,7 @@ class JournaledFileWriter(
                 if (read < 0) break
                 digest.update(buffer, 0, read)
             }
-            digest.digest().joinToString("") { "%02x".format(it) }
+            toHex(digest.digest())
         }
     }
 }

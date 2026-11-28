@@ -16,6 +16,42 @@ import org.junit.Test
 
 class CharacterRegexApplierTest {
     @Test
+    fun `optional emoji is treated as one code point by the literal filter`() {
+        for (pattern in listOf("/ab😀?/u", "/ab😀{0,1}/u")) {
+            val preset = presetWith("""{"findRegex":"$pattern","replaceString":"OK","placement":[2],"promptOnly":true}""")
+            assertEquals("OK", CharacterRegexApplier.applyForPrompt("ab", MessageRole.Assistant, null, depth = 0, preset = preset))
+        }
+    }
+
+    @Test(timeout = 2_000)
+    fun `expired prompt regex budget preserves input and reports the skipped script`() {
+        // Newer JVMs optimize (a+)+$. Its expired budget exercises the same
+        // fallback deterministically. The backreference forces backtracking.
+        assertPromptRegexTimesOut("/(a+)+$/", budgetMs = 0)
+        assertPromptRegexTimesOut("""/((a+)+)\\1$/""", budgetMs = 10)
+    }
+
+    private fun assertPromptRegexTimesOut(pattern: String, budgetMs: Long) {
+        val preset = presetWith(
+            """{"scriptName":"Slow rule","findRegex":"$pattern","replaceString":"OK","placement":[2],"promptOnly":true}""",
+        )
+        val input = "a".repeat(40) + "!"
+        val diagnostics = mutableListOf<CharacterRegexApplier.RegexDiagnostic>()
+        val previousBudget = CharacterRegexApplier.scriptBudgetMs
+        try {
+            CharacterRegexApplier.scriptBudgetMs = budgetMs
+            assertEquals(input, CharacterRegexApplier.applyForPrompt(
+                input, MessageRole.Assistant, null, depth = 0, preset = preset,
+                onDiagnostic = { diagnostics.add(it) },
+            ))
+            assertEquals("Slow rule", diagnostics.single().scriptName)
+            assertTrue(diagnostics.single().message.contains("budget exceeded"))
+        } finally {
+            CharacterRegexApplier.scriptBudgetMs = previousBudget
+        }
+    }
+
+    @Test
     fun `applyForDisplay runs enabled character regex for AI output`() {
         val card = CharacterImporter().importFromJson(
             """
@@ -536,6 +572,145 @@ class CharacterRegexApplierTest {
         assertEquals(
             plain,
             CharacterRegexApplier.applyForDisplay(plain, MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `hex escaped literals still gate and apply`() {
+        val preset = presetWith(
+            """{"scriptName":"hex","findRegex":"/\\x41BC/g","replaceString":"X","placement":[2]}""",
+        )
+        // The gate must decode \x41 to "A" instead of demanding the bogus "41BC".
+        assertEquals(
+            "X",
+            CharacterRegexApplier.applyForDisplay("ABC", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `unicode escapes are decoded into gate literals`() {
+        val preset = presetWith(
+            """{"scriptName":"unicode","findRegex":"/\\u4e2d/g","replaceString":"Z","placement":[2]}""",
+        )
+        // A single decoded character proves no run, so the gate must stand down
+        // rather than look for the literal "4e2d".
+        assertEquals(
+            "Z文",
+            CharacterRegexApplier.applyForDisplay("中文", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `top-level alternation with an uncovered branch disables the literal gate`() {
+        val preset = presetWith(
+            """{"scriptName":"alt","findRegex":"/\\d+|foobar/g","replaceString":"N","placement":[2]}""",
+        )
+        // `\d+` proves no literal; a union over the other branch would have
+        // skipped this digit-only match.
+        assertEquals(
+            "N",
+            CharacterRegexApplier.applyForDisplay("123", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `brace quantifier after a literal does not hide the rule`() {
+        val preset = presetWith(
+            """{"scriptName":"brace","findRegex":"/ab{0}c/g","replaceString":"X","placement":[2]}""",
+        )
+        // `ab{0}c` matches "ac"; the old collector proved the bogus run "ab".
+        assertEquals(
+            "X",
+            CharacterRegexApplier.applyForDisplay("ac", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `group brace quantifier with zero minimum does not force literals`() {
+        val preset = presetWith(
+            """{"scriptName":"opt","findRegex":"/(?:<hr>){0,1}\\d+/g","replaceString":"N","placement":[2]}""",
+        )
+        // The optional group must contribute no required literal.
+        assertEquals(
+            "N",
+            CharacterRegexApplier.applyForDisplay("123", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `named backreference escape does not become a literal`() {
+        val preset = presetWith(
+            """{"scriptName":"backref","findRegex":"/(?<n>q)\\k<n>/g","replaceString":"X","placement":[2]}""",
+        )
+        // `\k<n>` references the capture; it must not prove the literal "<n>".
+        assertEquals(
+            "X",
+            CharacterRegexApplier.applyForDisplay("qq", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `system narrator text uses slash command placement`() {
+        val preset = presetWith(
+            """{"scriptName":"slash","findRegex":"/<cmd>/g","replaceString":"CMD","placement":[3]}""",
+        )
+        assertEquals(
+            "CMD 叙事文本",
+            CharacterRegexApplier.applyForDisplay("<cmd> 叙事文本", MessageRole.System, character = null, preset = preset),
+        )
+        // placement 3 is slash-command/narrator output, not user input.
+        assertEquals(
+            "<cmd> 用户输入",
+            CharacterRegexApplier.applyForDisplay("<cmd> 用户输入", MessageRole.User, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `unquantified escape classes and backrefs do not glue adjacent literals`() {
+        val spacePreset = presetWith(
+            """{"scriptName":"space","findRegex":"/foo\\sbar/g","replaceString":"OK","placement":[2]}""",
+        )
+        assertEquals(
+            "OK",
+            CharacterRegexApplier.applyForDisplay("foo bar", MessageRole.Character, character = null, preset = spacePreset),
+        )
+
+        val digitPreset = presetWith(
+            """{"scriptName":"digit","findRegex":"/a\\db/g","replaceString":"OK","placement":[2]}""",
+        )
+        assertEquals(
+            "OK",
+            CharacterRegexApplier.applyForDisplay("a5b", MessageRole.Character, character = null, preset = digitPreset),
+        )
+
+        val backrefPreset = presetWith(
+            """{"scriptName":"backref","findRegex":"/(?<n>q)a\\k<n>b/g","replaceString":"OK","placement":[2]}""",
+        )
+        assertEquals(
+            "OK",
+            CharacterRegexApplier.applyForDisplay("qaqb", MessageRole.Character, character = null, preset = backrefPreset),
+        )
+    }
+
+    @Test
+    fun `brace quantifier after multi-char literal run drops only the quantified char`() {
+        val preset = presetWith(
+            """{"scriptName":"brace-run","findRegex":"/abc{0}d/g","replaceString":"X","placement":[2]}""",
+        )
+        assertEquals(
+            "X",
+            CharacterRegexApplier.applyForDisplay("abd", MessageRole.Character, character = null, preset = preset),
+        )
+    }
+
+    @Test
+    fun `octal escape does not produce false-negative literal skips on JVM regex engine`() {
+        val preset = presetWith(
+            """{"scriptName":"octal","findRegex":"/a\\0101b/g","replaceString":"X","placement":[2]}""",
+        )
+        assertEquals(
+            "X",
+            CharacterRegexApplier.applyForDisplay("aAb", MessageRole.Character, character = null, preset = preset),
         )
     }
 }

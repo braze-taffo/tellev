@@ -1,6 +1,8 @@
 package app.tellev.core.prompt
 
 import app.tellev.core.model.WorldBookEntry
+import app.tellev.core.regex.RegexBudgetExceeded
+import app.tellev.core.regex.RegexExecutionBudget
 
 /** SillyTavern world_info_position enum. Mirrors public/scripts/world-info.js. */
 enum class WorldInfoPosition(val value: Int) {
@@ -54,6 +56,14 @@ class WorldInfoScanner(
     private val maxRecursionSteps: Int = 0,
     private val maxContentTokens: Int? = null,
 ) {
+    internal var regexBudgetMs: Long = 1_000L
+
+    private val foldedTexts = object : LinkedHashMap<String, String>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean = size > 16
+    }
+    private fun folded(text: String): String = synchronized(foldedTexts) {
+        foldedTexts.getOrPut(text) { text.lowercase() }
+    }
 
     /** An activated entry together with its macro-expanded content. */
     data class ActivatedEntry(val entry: WorldBookEntry, val content: String)
@@ -147,8 +157,13 @@ class WorldInfoScanner(
                 if (recursionText.isBlank() && recurseBuffer.isBlank()) break
                 recurseBuffer.append(recursionText)
 
+                val suffix = recurseBuffer.toString()
+                val combinedTexts = HashMap<String, String>()
                 val combinedText: (WorldBookEntry) -> String = {
-                    if (it.scanDepth != null && it.scanDepth <= 0) "" else "${entrySearchText(it)}\n$recurseBuffer"
+                    if (it.scanDepth != null && it.scanDepth <= 0) "" else {
+                        val base = entrySearchText(it)
+                        combinedTexts.getOrPut(base) { "$base\n$suffix" }
+                    }
                 }
                 // Recursion candidates: anything not yet activated and not
                 // already failed a probability roll. delayUntilRecursion
@@ -401,29 +416,35 @@ class WorldInfoScanner(
         // Per-key regex in ST's `/pattern/flags` syntax. Regex keys override
         // all other matching options and carry their own flags.
         parseRegexFromString(trimmed)?.let { regex ->
-            return regex.containsMatchIn(haystack)
+            return containsRegexMatch(regex, haystack)
         }
 
         // tellev extension: entry-level useRegex treats plain keys as regex.
         if (entry.useRegex) {
-            val regex = runCatching {
-                Regex(trimmed, if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE))
-            }.getOrNull() ?: return false
-            return regex.containsMatchIn(haystack)
+            val regex = app.tellev.core.regex.CompiledRegexCache.compile(
+                trimmed, if (entry.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE),
+            ) ?: return false
+            return containsRegexMatch(regex, haystack)
         }
 
-        val hay = if (entry.caseSensitive) haystack else haystack.lowercase()
+        val hay = if (entry.caseSensitive) haystack else folded(haystack)
         val key = if (entry.caseSensitive) trimmed else trimmed.lowercase()
 
         if (!entry.matchWholeWords) return hay.contains(key)
 
         // Whole-word matching. Multi-word keys fall back to contains (ST does
         // the same, splitting on any whitespace: world-info.js:350).
-        if (Regex("\\s").containsMatchIn(key)) return hay.contains(key)
-        val boundary = runCatching {
-            Regex("(?:^|\\W)(${Regex.escape(key)})(?:\$|\\W)")
-        }.getOrNull() ?: return hay.contains(key)
+        if (WHITESPACE.containsMatchIn(key)) return hay.contains(key)
+        val boundary = app.tellev.core.regex.CompiledRegexCache.compile(
+            "(?:^|\\W)(${Regex.escape(key)})(?:\$|\\W)",
+        ) ?: return hay.contains(key)
         return boundary.containsMatchIn(hay)
+    }
+
+    private fun containsRegexMatch(regex: Regex, text: String): Boolean = try {
+        RegexExecutionBudget.match(text, regexBudgetMs) { regex.containsMatchIn(it) }
+    } catch (_: RegexBudgetExceeded) {
+        false
     }
 
     /**
@@ -433,16 +454,22 @@ class WorldInfoScanner(
      * when the key is not a regex or fails to compile.
      */
     private fun parseRegexFromString(input: String): Regex? {
-        val match = Regex("^/([\\w\\W]+?)/([gimsuy]*)$").matchEntire(input) ?: return null
+        val match = REGEX_LITERAL.matchEntire(input) ?: return null
         val (rawPattern, flags) = match.destructured
         // An unescaped `/` inside the pattern is not a valid delimited regex.
-        if (Regex("(^|[^\\\\])/").containsMatchIn(rawPattern)) return null
+        if (UNESCAPED_SLASH.containsMatchIn(rawPattern)) return null
         val pattern = rawPattern.replace("\\/", "/")
         val options = mutableSetOf<RegexOption>()
         if ('i' in flags) options += RegexOption.IGNORE_CASE
         if ('m' in flags) options += RegexOption.MULTILINE
         if ('s' in flags) options += RegexOption.DOT_MATCHES_ALL
         // 'u'/'g'/'y' have no Kotlin RegexOption equivalent and are ignored.
-        return runCatching { Regex(pattern, options) }.getOrNull()
+        return app.tellev.core.regex.CompiledRegexCache.compile(pattern, options)
+    }
+
+    private companion object {
+        val WHITESPACE = Regex("\\s")
+        val REGEX_LITERAL = Regex("^/([\\w\\W]+?)/([gimsuy]*)$")
+        val UNESCAPED_SLASH = Regex("(^|[^\\\\])/")
     }
 }

@@ -19,6 +19,7 @@ interface MacroEngine {
     fun registerCustomMacro(name: String, resolver: (MacroContext) -> String)
 }
 
+@kotlinx.serialization.Serializable
 data class MacroContext(
     val characterName: String = "",
     val userName: String = "",
@@ -70,11 +71,26 @@ data class MacroContext(
     /** Immutable render inputs, or an explicit mutable scope for message processing. */
     val localVariables: JsonObject? = null,
     val globalVariables: JsonObject? = null,
-    val variableAccess: MacroVariableAccess? = null,
+    @kotlinx.serialization.Transient val variableAccess: MacroVariableAccess? = null,
     val preserveExistingLocalVariables: Boolean = false,
     /** Immutable regex snapshot owned by this processing/render request. */
     val globalRegexScripts: JsonArray = JsonArray(emptyList()),
+    val sessionId: String = "",
 )
+
+internal class ReadOnlyCatalogMacroVariables(private val snapshot: SnapshotMacroVariables) :
+    MacroVariableAccess by snapshot {
+    override fun setLocal(name: String, value: String) {}
+    override fun addLocal(name: String, increment: String): String = getLocal(name) ?: "0"
+    override fun incLocal(name: String): String = addLocal(name, "1")
+    override fun decLocal(name: String): String = addLocal(name, "-1")
+    override fun deleteLocal(name: String) {}
+    override fun setGlobal(name: String, value: String) {}
+    override fun addGlobal(name: String, increment: String): String = getGlobal(name) ?: "0"
+    override fun incGlobal(name: String): String = addGlobal(name, "1")
+    override fun decGlobal(name: String): String = addGlobal(name, "-1")
+    override fun deleteGlobal(name: String) {}
+}
 
 class DefaultMacroEngine : MacroEngine {
 
@@ -115,10 +131,23 @@ class DefaultMacroEngine : MacroEngine {
     private fun expandRecursive(text: String, context: MacroContext, depth: Int): String {
         if (depth >= 10) return text
 
-        val trimmed = text.replace(trimPattern, "")
+        val removed = mutableListOf<IntRange>()
+        val trimmed = text.replace(trimPattern) {
+            removed.add(it.range)
+            ""
+        }
+        val sourceSeed = 31L * (31L * context.sessionId.hashCode() +
+            context.characterId.ifEmpty { context.characterName }.hashCode()) + text.hashCode()
+        var removedIndex = 0
+        var removedLength = 0
         val result = macroPattern.replace(trimmed) { matchResult ->
+            val offset = matchResult.range.first
+            while (removedIndex < removed.size && removed[removedIndex].first <= offset + removedLength) {
+                val range = removed[removedIndex++]
+                removedLength += range.last - range.first + 1
+            }
             val macroExpression = matchResult.groupValues[1].trim()
-            resolveExpression(macroExpression, context, depth)
+            resolveExpression(macroExpression, context, 31L * sourceSeed + offset + removedLength)
         }
 
         // If expansion changed the text and result still contains macros, recurse
@@ -129,7 +158,10 @@ class DefaultMacroEngine : MacroEngine {
         return result
     }
 
-    private fun resolveExpression(expression: String, context: MacroContext, depth: Int): String {
+    private fun resolveExpression(expression: String, context: MacroContext, pickSeed: Long): String {
+        fun argument(prefix: String): String? =
+            if (expression.startsWith(prefix, ignoreCase = true)) expression.substring(prefix.length) else null
+
         // Comment macro: {{// comment}} -> empty
         if (expression.startsWith("//")) {
             return ""
@@ -142,22 +174,19 @@ class DefaultMacroEngine : MacroEngine {
         resolveShorthand(expression, context)?.let { return it }
 
         // Text transform macros: {{upper:...}}, {{lower:...}}, {{capitalize:...}}
-        if (expression.startsWith("upper:")) {
-            val inner = expression.removePrefix("upper:")
-            val resolved = resolveExpression(inner, context, depth)
+        argument("upper:")?.let { inner ->
+            val resolved = resolveExpression(inner, context, pickSeed)
             // If inner resolved to a known value (not pass-through), use it; otherwise use literal
             val text = if (resolved == "{{$inner}}") inner else resolved
             return text.uppercase()
         }
-        if (expression.startsWith("lower:")) {
-            val inner = expression.removePrefix("lower:")
-            val resolved = resolveExpression(inner, context, depth)
+        argument("lower:")?.let { inner ->
+            val resolved = resolveExpression(inner, context, pickSeed)
             val text = if (resolved == "{{$inner}}") inner else resolved
             return text.lowercase()
         }
-        if (expression.startsWith("capitalize:")) {
-            val inner = expression.removePrefix("capitalize:")
-            val resolved = resolveExpression(inner, context, depth)
+        argument("capitalize:")?.let { inner ->
+            val resolved = resolveExpression(inner, context, pickSeed)
             val text = if (resolved == "{{$inner}}") inner else resolved
             return text.replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString()
@@ -167,19 +196,19 @@ class DefaultMacroEngine : MacroEngine {
         // Random macros: {{random:N}} or {{random:N-M}} (numeric, tellev
         // extension) and {{random::a::b::c}} / {{random:a,b,c}} (list pick,
         // SillyTavern canonical forms; `\,` escapes a comma).
-        if (expression.startsWith("random::")) {
-            return resolveRandomList(expression.removePrefix("random::"))
-        }
-        if (expression.startsWith("random:")) {
-            val spec = expression.removePrefix("random:")
-            if (spec.contains(',')) return resolveRandomCommaList(spec)
+        argument("random:")?.let { spec ->
+            if (spec.startsWith(':') || "::" in spec || ',' in spec) {
+                return chooseListItem(listOptions(spec.removePrefix(":")), Random)
+            }
             return resolveRandom(spec)
+        }
+        argument("pick:")?.let { spec ->
+            return chooseListItem(listOptions(spec.removePrefix(":")), Random(pickSeed))
         }
 
         // Reverse transform: {{reverse::text}} and ST legacy {{reverse:text}}.
-        if (expression.startsWith("reverse::") || expression.startsWith("reverse:")) {
-            val inner = expression.removePrefix(if (expression.startsWith("reverse::")) "reverse::" else "reverse:")
-            val resolved = resolveExpression(inner, context, depth)
+        (argument("reverse::") ?: argument("reverse:"))?.let { inner ->
+            val resolved = resolveExpression(inner, context, pickSeed)
             // If inner wasn't a recognized macro it resolves to its pass-through
             // form; fall back to the literal text in that case (matches upper:/lower:).
             val text = if (resolved == "{{${inner}}}") inner else resolved
@@ -187,26 +216,18 @@ class DefaultMacroEngine : MacroEngine {
         }
 
         // Dice roll: {{roll::1d20}}, {{roll:1d6}} / {{roll 3d6+4}} (ST legacy forms).
-        if (expression.startsWith("roll::")) {
-            return resolveRoll(expression.removePrefix("roll::"))
-        }
-        if (expression.startsWith("roll:")) {
-            return resolveRoll(expression.removePrefix("roll:"))
-        }
-        if (expression.startsWith("roll ")) {
-            return resolveRoll(expression.removePrefix("roll "))
-        }
+        (argument("roll::") ?: argument("roll:") ?: argument("roll "))?.let { return resolveRoll(it) }
 
         // Time with UTC offset: {{time_UTC+8}} (ST legacy form).
-        if (expression.startsWith("time_UTC")) {
-            val offset = expression.removePrefix("time_UTC").toIntOrNull() ?: 0
+        argument("time_UTC")?.let {
+            val offset = it.toIntOrNull() ?: 0
             return java.time.OffsetTime.now(java.time.ZoneOffset.ofHours(offset))
                 .format(DateTimeFormatter.ofPattern("HH:mm"))
         }
 
         // Alternate greeting by index: {{greeting::1}} = alternateGreetings[0].
-        if (expression.startsWith("greeting::")) {
-            val index = expression.removePrefix("greeting::").trim().toIntOrNull()
+        argument("greeting::")?.let {
+            val index = it.trim().toIntOrNull()
             return if (index != null && index >= 1) {
                 context.alternateGreetings.getOrNull(index - 1) ?: ""
             } else {
@@ -219,10 +240,7 @@ class DefaultMacroEngine : MacroEngine {
         resolveWhitespaceMacro(expression)?.let { return it }
 
         // datetimeformat macro: {{datetimeformat iso}}
-        if (expression.startsWith("datetimeformat")) {
-            val format = expression.removePrefix("datetimeformat").trim()
-            return resolveDateTimeFormat(format)
-        }
+        argument("datetimeformat")?.let { return resolveDateTimeFormat(it.trim()) }
 
         // js-slash-runner macro_like family: {{get_<scope>_variable::path}} and
         // {{format_<scope>_variable::path}} (macro_like.ts:60-78).
@@ -232,7 +250,7 @@ class DefaultMacroEngine : MacroEngine {
         resolveVariableMacro(expression, context)?.let { return it }
 
         // Bias macro: {{bias "text"}} -> pass through
-        if (expression.startsWith("bias ")) {
+        if (argument("bias ") != null) {
             return "{{${expression}}}"
         }
 
@@ -637,20 +655,14 @@ class DefaultMacroEngine : MacroEngine {
         return if (result) "true" else "false"
     }
 
-    private fun resolveRandomList(spec: String): String {
-        // {{random::a::b::c}} — pick one item, splitting on `::`.
-        val items = spec.split("::").filter { it.isNotEmpty() }
-        if (items.isEmpty()) return ""
-        return items[Random.nextInt(items.size)]
-    }
+    private val listComma = Regex("""(?<!\\),""")
 
-    private fun resolveRandomCommaList(spec: String): String {
-        // {{random:a,b,c}} — ST form; `\,` escapes a literal comma (macros.js:492-509).
-        val items = Regex("""(?<!\\),""").split(spec).map { it.replace("\\,", ",") }
+    private fun listOptions(spec: String): List<String> =
+        (if ("::" in spec) spec.split("::") else listComma.split(spec).map { it.replace("\\,", ",") })
             .filter { it.isNotEmpty() }
-        if (items.isEmpty()) return ""
-        return items[Random.nextInt(items.size)]
-    }
+
+    private fun chooseListItem(items: List<String>, random: Random): String =
+        if (items.isEmpty()) "" else items[random.nextInt(items.size)]
 
     private fun resolveRoll(spec: String): String {
         // Supports: `d20`, `1d20`, `3d6`, `3d6+4`, `6` (bare count = 1dN).
@@ -675,13 +687,13 @@ class DefaultMacroEngine : MacroEngine {
     private fun resolveWhitespaceMacro(expression: String): String? {
         return when {
             expression == "newline" -> "\n"
-            expression.startsWith("newline::") -> {
-                val n = expression.removePrefix("newline::").trim().toIntOrNull() ?: 1
+            expression.startsWith("newline::", ignoreCase = true) -> {
+                val n = expression.substring("newline::".length).trim().toIntOrNull() ?: 1
                 "\n".repeat(n.coerceAtLeast(0))
             }
             expression == "space" -> " "
-            expression.startsWith("space::") -> {
-                val n = expression.removePrefix("space::").trim().toIntOrNull() ?: 1
+            expression.startsWith("space::", ignoreCase = true) -> {
+                val n = expression.substring("space::".length).trim().toIntOrNull() ?: 1
                 " ".repeat(n.coerceAtLeast(0))
             }
             expression == "noop" -> ""

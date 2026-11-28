@@ -4,15 +4,16 @@ import app.tellev.core.model.WorldBook
 import app.tellev.core.model.WorldBookEntry
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.round
 
 internal object WorldBookCodec {
 
@@ -42,7 +43,8 @@ internal object WorldBookCodec {
                     scanDepth = if ("scanDepth" in entryObj) entryObj["scanDepth"]?.jsonPrimitive?.content?.toIntOrNull()
                         else extensions?.get("scan_depth")?.jsonPrimitive?.content?.toIntOrNull(),
                     position = entryObj["position"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-                    probability = entryObj["probability"]?.jsonPrimitive?.content?.toIntOrNull() ?: 100,
+                    probability = entryObj["probability"]?.jsonPrimitive?.content?.toDoubleOrNull()
+                        ?.let { round(it).toInt().coerceIn(0, 100) } ?: 100,
                     useProbability = entryObj["useProbability"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true,
                     selectiveLogic = entryObj["selectiveLogic"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
                     role = entryObj["role"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
@@ -89,6 +91,8 @@ internal object WorldBookCodec {
                 book.entries.forEachIndexed { index, entry ->
                     val merged = mutableMapOf<String, JsonElement>()
                     merged.putAll(entry.raw)
+                    fun inheritedFlag(key: String, value: Boolean): JsonElement =
+                        if (!value && entry.raw[key] == JsonNull) JsonNull else JsonPrimitive(value)
                     merged["uid"] = entry.raw["uid"] ?: JsonPrimitive(entry.id.toIntOrNull() ?: nextUid++)
                     merged["key"] = JsonArray(entry.keys.map { JsonPrimitive(it) })
                     merged["keysecondary"] = JsonArray(entry.secondaryKeys.map { JsonPrimitive(it) })
@@ -103,19 +107,23 @@ internal object WorldBookCodec {
                     merged["useProbability"] = JsonPrimitive(entry.useProbability)
                     merged["selectiveLogic"] = JsonPrimitive(entry.selectiveLogic)
                     merged["role"] = JsonPrimitive(entry.role)
-                    merged["matchWholeWords"] = JsonPrimitive(entry.matchWholeWords)
+                    merged["matchWholeWords"] = inheritedFlag("matchWholeWords", entry.matchWholeWords)
                     merged["useRegex"] = JsonPrimitive(entry.useRegex)
-                    merged["caseSensitive"] = JsonPrimitive(entry.caseSensitive)
+                    merged["caseSensitive"] = inheritedFlag("caseSensitive", entry.caseSensitive)
                     merged["comment"] = JsonPrimitive(entry.comment)
                     merged["excludeRecursion"] = JsonPrimitive(entry.excludeRecursion)
                     merged["preventRecursion"] = JsonPrimitive(entry.preventRecursion)
                     merged["delayUntilRecursion"] = JsonPrimitive(entry.delayUntilRecursion)
                     merged["ignoreBudget"] = JsonPrimitive(entry.ignoreBudget)
+                    val extensions = merged["extensions"] as? JsonObject
+                    if (extensions != null && "ignore_budget" in extensions) {
+                        merged["extensions"] = JsonObject(extensions + ("ignore_budget" to JsonPrimitive(entry.ignoreBudget)))
+                    }
                     merged["group"] = JsonPrimitive(entry.group)
                     merged["groupOverride"] = JsonPrimitive(entry.groupOverride)
                     merged["groupWeight"] = JsonPrimitive(entry.groupWeight)
-                    merged["useGroupScoring"] = JsonPrimitive(entry.useGroupScoring)
-                    merged["scanDepth"] = entry.scanDepth?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull
+                    merged["useGroupScoring"] = inheritedFlag("useGroupScoring", entry.useGroupScoring)
+                    merged["scanDepth"] = entry.scanDepth?.let(::JsonPrimitive) ?: JsonNull
                     if (entry.priority != 0 || entry.raw.containsKey("priority")) {
                         merged["priority"] = JsonPrimitive(entry.priority)
                     }

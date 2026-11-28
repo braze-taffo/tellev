@@ -41,6 +41,79 @@ test('successful MVU rewrite refreshes context and waits for the variable update
   } finally { host.close(); }
 });
 
+test('MVU with historical variables releases a floor with no detached update', { timeout: 2000 }, async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w } = host;
+    w.Mvu = {};
+    let listenerCompleted = false;
+    w.eventOn('message_received', async () => {
+      await Promise.resolve();
+      listenerCompleted = true;
+    });
+    await w.__tellevDispatch('message_received', JSON.stringify({ args: [1, 'normal'] }));
+    assert.equal(listenerCompleted, true);
+    assert.equal(host.chat[1].variables.length, 0);
+  } finally { host.close(); }
+});
+
+test('reentrant events with the same floor keep a detached MVU write barrier', { timeout: 2000 }, async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w, native } = host;
+    w.Mvu = {};
+    let acknowledge;
+    native.stSetChatMessages = id => { acknowledge = () => w.__tellevWriteDone(id); };
+    const payload = JSON.stringify({ args: [0] });
+    w.eventOn('message_received', async () => {
+      void w.setChatMessages([{ message_id: 0, message: 'Rewritten opening' }]).then(() =>
+        w.replaceVariables({ stat_data: { hp: 85 } }, { type: 'message', message_id: 0 }));
+      await w.__tellevDispatch('message_updated', payload);
+    });
+    let finished = false;
+    const dispatch = w.__tellevDispatch('message_received', payload).then(() => { finished = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false);
+    acknowledge();
+    await dispatch;
+    assert.equal(host.chat[0].variables[0].stat_data.hp, 85);
+  } finally { host.close(); }
+});
+
+test('MVU waits for detached extra-model generation to commit its variables', { timeout: 2000 }, async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w } = host;
+    w.Mvu = {};
+    let finishGeneration;
+    w.Tellev.apiCall = () => new Promise(resolve => { finishGeneration = resolve; });
+    w.eventOn('message_received', () => {
+      void w.generateRaw({ ordered_prompts: [{ role: 'user', content: 'Extract variables' }] }).then(text =>
+        w.replaceVariables({ stat_data: { text } }, { type: 'message', message_id: 1 }));
+    });
+    let finished = false;
+    const dispatch = w.__tellevDispatch('message_received', JSON.stringify({ args: [1] })).then(() => { finished = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false);
+    finishGeneration({ status: 200, body: { text: 'extra model response' } });
+    await dispatch;
+    assert.equal(host.chat[1].variables[0].stat_data.text, 'extra model response');
+  } finally { host.close(); }
+});
+
+test('generation stop helpers forward the ID and return the native boolean', async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w, native } = host;
+    const calls = [];
+    native.stStopGeneration = id => { calls.push(id); return id !== 'missing'; };
+    assert.equal(await w.stopGenerationById('generation-a'), true);
+    assert.equal(await w.stopGenerationById('missing'), false);
+    assert.equal(await w.stopAllGeneration(), true);
+    assert.deepEqual(calls, ['generation-a', 'missing', '']);
+  } finally { host.close(); }
+});
+
 // ── Part B1/B2: worldbook write family + chat message create/delete ────────
 const cardWithBook = () => ({
   name: 'Fixture',
@@ -79,6 +152,56 @@ test('getLorebookEntries returns public helper entries while loadWorldInfo retur
     assert.equal(v4[1].strategy.keys_secondary.logic, 'and_any');
     assert.equal(v4[1].position.type, 'after_character_definition');
     assert.equal(v4[1].enabled, false);
+  } finally { host.close(); }
+});
+
+test('create and replace worldbooks report creation and preserve an existing book ID', async () => {
+  const host = await createHost({ chat: messages(), card: cardWithBook() });
+  try {
+    const { w, worldsStore } = host;
+    const entry = { name: '新条目', content: '正文', strategy: { type: 'constant' } };
+    const results = await Promise.all([
+      w.createWorldbook('新世界书', [entry]),
+      w.TavernHelper.builtin.createWorldbook('新世界书'),
+    ]);
+    assert.deepEqual(results, [true, false]);
+    const created = [...worldsStore.values()].find(book => book.name === '新世界书');
+    assert.equal(created.entries[0].constant, true);
+    assert.equal(await w.createWorldbook(created.id), false);
+    assert.equal(await w.createOrReplaceWorldbook(created.id, [{ ...entry, content: '覆写' }]), false);
+    assert.equal((await w.getWorldbook('新世界书'))[0].content, '覆写');
+    assert.equal(worldsStore.get(created.id).name, '新世界书');
+    assert.equal(await w.TavernHelper.builtin.createOrReplaceWorldbook('空世界书'), true);
+    assert.equal((await w.getWorldbook('空世界书')).length, 0);
+  } finally { host.close(); }
+});
+
+test('getCharacter accepts current, name and ID and preserves raw card fields', async () => {
+  const host = await createHost({ chat: messages(), card: { name: '角色' } });
+  try {
+    const { w } = host;
+    const card = {
+      id: 'fixture', name: '角色', avatarRelativePath: 'avatars/role.png', description: '简介',
+      personality: '性格', scenario: '背景', firstMessage: '开场', alternateGreetings: ['备选'],
+      raw: { spec: 'chara_card_v2', custom: { keep: true }, data: { extensions: { custom_extension: true } } },
+    };
+    await w.Tellev.apiCall('POST', '/api/characters', card);
+    for (const target of [undefined, 'current', card.name, card.id]) {
+      const result = await w.getCharacter(target);
+      assert.equal(result.name, card.name);
+      assert.equal(result.avatar, card.avatarRelativePath);
+      assert.equal(result.description, card.description);
+      assert.equal(result.personality, card.personality);
+      assert.equal(result.scenario, card.scenario);
+      assert.deepEqual(Array.from(result.first_messages), ['开场', '备选']);
+      assert.equal(result.raw.spec, 'chara_card_v2');
+      assert.equal(result.custom.keep, true);
+      assert.equal(result.data.extensions, result.extensions);
+      assert.equal(result.extensions.custom_extension, true);
+    }
+    await w.Tellev.apiCall('POST', '/api/characters', { ...card, firstMessage: '' });
+    assert.deepEqual(Array.from((await w.getCharacter()).first_messages), ['备选']);
+    await assert.rejects(w.getCharacter('missing'), /Unknown character: missing/);
   } finally { host.close(); }
 });
 

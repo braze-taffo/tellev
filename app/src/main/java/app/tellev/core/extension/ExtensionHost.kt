@@ -24,6 +24,9 @@ interface ExtensionContextProvider {
 
     suspend fun generateText(options: JsonObject): JsonObject? = null
 
+    /** Called on the JavaScript bridge thread; implementations must not wait for the UI thread. */
+    fun stopGeneration(generationId: String? = null): Boolean = false
+
     /** Canonical card/preset variables and current character/chat worldbook bindings. */
     suspend fun compatibilityStorage(operation: String, payload: JsonObject): JsonObject? = null
 }
@@ -175,6 +178,8 @@ data class ExtensionManifest(
     val description: String = "",
     val permissions: Set<ExtensionPermission> = emptySet(),
     val metadata: JsonObject = buildJsonObject { },
+    @kotlinx.serialization.Transient
+    val allowsRuntimePermissionPrompt: Boolean = false,
 ) {
     /** Resolve the display name: explicit name → ST display_name → id. */
     val effectiveName: String
@@ -190,6 +195,43 @@ enum class ExtensionPermission {
     ProviderRequest,
     Clipboard,
 }
+
+/**
+ * Low-risk permissions granted to SillyTavern-compatible extensions whose
+ * manifest does not declare a tellev `permissions` field.
+ *
+ * Standard ST extension manifests never contain `permissions`; without this
+ * fallback every Storage / UiPanel / Clipboard-gated bridge API would be
+ * permanently unavailable for them — most visibly
+ * `SillyTavern.getContext()` (which returns `{}` without Storage) and the
+ * `/api` bridge (which answers 403) — and the missing declaration could not
+ * even be corrected through `requestPermissionAsync`.
+ *
+ * Only these three low-risk permissions are implied.  `Secrets`,
+ * `ProviderRequest` and `Network` are deliberately excluded: they gate API
+ * keys, paid provider calls and arbitrary outbound traffic, so they remain
+ * available to ST manifests only through the explicit
+ * `permission_requested` → UI prompt → `deliverPermissionResult` flow.
+ */
+val ST_COMPAT_DEFAULT_PERMISSIONS: Set<ExtensionPermission> = setOf(
+    ExtensionPermission.Storage,
+    ExtensionPermission.UiPanel,
+    ExtensionPermission.Clipboard,
+)
+
+/**
+ * Apply [ST_COMPAT_DEFAULT_PERMISSIONS] to a manifest that did not explicitly
+ * declare a `permissions` key.
+ *
+ * [declaresPermissions] must reflect whether the *raw* manifest JSON contained
+ * the `permissions` key: an explicit empty array is an opt-out and stays
+ * empty, and an explicit list is always preserved as-is.
+ */
+fun ExtensionManifest.withCompatDefaultPermissions(declaresPermissions: Boolean): ExtensionManifest =
+    if (declaresPermissions) this else copy(
+        permissions = ST_COMPAT_DEFAULT_PERMISSIONS,
+        allowsRuntimePermissionPrompt = true,
+    )
 
 // ── Handle & capabilities ──────────────────────────────────────────────
 

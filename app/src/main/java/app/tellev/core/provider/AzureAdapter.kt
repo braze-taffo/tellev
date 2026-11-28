@@ -135,7 +135,7 @@ class AzureAdapter(
 
                 if (request.stream) {
                     val source = response.body?.source()
-                    var fullText = ""
+                    val fullText = StringBuilder()
                     var finishReason: String? = null
 
                     while (source != null && !source.exhausted()) {
@@ -148,7 +148,7 @@ class AzureAdapter(
 
                         val parsed = parseDelta(data)
                         if (parsed.content.isNotEmpty()) {
-                            fullText += parsed.content
+                            fullText.append(parsed.content)
                             emit(GenerateChunk.Delta(parsed.content))
                         }
                         if (parsed.finishReason != null) {
@@ -156,7 +156,7 @@ class AzureAdapter(
                         }
                     }
 
-                    emit(GenerateChunk.Completed(fullText, finishReason))
+                    emit(GenerateChunk.Completed(fullText.toString(), finishReason))
                 } else {
                     val body = response.body?.string().orEmpty()
                     val parsed = parseNonStream(body)

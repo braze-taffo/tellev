@@ -120,7 +120,7 @@ class OllamaAdapter(
 
             if (request.stream) {
                 val source = response.body?.source()
-                var fullText = ""
+                val fullText = StringBuilder()
                 while (source != null && !source.exhausted()) {
                     val line = source.readUtf8Line().orEmpty()
                     if (line.isBlank()) continue
@@ -132,11 +132,11 @@ class OllamaAdapter(
                     }.getOrNull()
                     if (parsed == null) break
                     if (parsed.isNotEmpty()) {
-                        fullText += parsed
+                        fullText.append(parsed)
                         emit(GenerateChunk.Delta(parsed))
                     }
                 }
-                emit(GenerateChunk.Completed(fullText))
+                emit(GenerateChunk.Completed(fullText.toString()))
             } else {
                 val body = response.body?.string().orEmpty()
                 val text = runCatching {

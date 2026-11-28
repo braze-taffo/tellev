@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHost } from './host-fixture.mjs';
 
+test('unrelated native events and message events without MVU never copy the chat', async () => {
+  const host = await createHost({ chat: [{ mes: 'body', name: 'C', variables: [{}] }] });
+  try {
+    let chatReads = 0;
+    const read = host.native.stGetContextFields;
+    host.native.stGetContextFields = fields => {
+      if (JSON.parse(fields).includes('chat')) chatReads++;
+      return read(fields);
+    };
+    for (let i = 0; i < 100; i++) await host.w.__tellevDispatch('js_stream_token_received_incrementally', JSON.stringify({ args: ['x'] }));
+    await host.w.__tellevDispatch('message_received', JSON.stringify({ args: [0] }));
+    assert.equal(chatReads, 0);
+  } finally { host.close(); }
+});
+
 test('live properties and helper reads avoid full context while explicit getContext remains complete', async () => {
   const host = await createHost({ chat: [{ mes: 'first', name: 'Alice', is_user: false, variables: [{}] }] });
   try {

@@ -65,12 +65,21 @@ internal class EmbeddedAssetsCoordinator(
         card.characterBook
             ?.takeIf { it.entries.isNotEmpty() }
             ?.let { embeddedBook ->
-                saveWorldBook(
-                    embeddedBook.copy(
-                        id = StDataStore.embeddedCharacterBookId(card.id),
-                        name = embeddedBook.name.ifBlank { "${card.name} 角色书" },
-                    ),
-                )
+                val embeddedBookId = StDataStore.embeddedCharacterBookId(card.id)
+                // SillyTavern treats the card-embedded book as a one-shot import snapshot:
+                // worlds/<id>_character_book.json is materialized on first import and from then
+                // on belongs to the user. Re-writing it on every character save (and on the
+                // boot-time rebuild) used to roll back edits made to that world book. Only
+                // materialize when the target file is absent — first import, or after the user
+                // deleted it — and never overwrite an existing file.
+                if (!layout.worlds.resolve("$embeddedBookId.json").exists()) {
+                    saveWorldBook(
+                        embeddedBook.copy(
+                            id = embeddedBookId,
+                            name = embeddedBook.name.ifBlank { "${card.name} 角色书" },
+                        ),
+                    )
+                }
             }
 
         // Cards without an extensions object still get a manifest (with the fingerprint):

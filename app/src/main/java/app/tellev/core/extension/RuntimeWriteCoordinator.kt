@@ -97,14 +97,24 @@ class RuntimeWriteCoordinator<T>(
         cell.snapshot
     }
 
-    fun submit(request: MutationRequest, transition: (T) -> T): Accepted {
+    fun submit(
+        request: MutationRequest,
+        persistOperation: suspend (MutationRequest, T) -> CommitReceipt = persist,
+        transition: (T) -> T,
+    ): Accepted {
         val cell: Cell<T>
         val previous: Deferred<CommitReceipt>?
         val completion = CompletableDeferred<CommitReceipt>()
         val accepted: Accepted
         val next: Snapshot<T>
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(request).toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        val digest = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(request).toByteArray())
+        val digits = "0123456789abcdef"
+        val fingerprint = buildString(digest.size * 2) {
+            for (byte in digest) {
+                val value = byte.toInt() and 255
+                append(digits[value ushr 4]); append(digits[value and 15])
+            }
+        }
         synchronized(lock) {
             // Retransmission of an already accepted operation is safe even after revocation.
             operations[request.operationId]?.let {
@@ -136,7 +146,7 @@ class RuntimeWriteCoordinator<T>(
         val job = scope.launch {
             try {
                 previous?.await()
-                val receipt = persist(request, next.value)
+                val receipt = persistOperation(request, next.value)
                 check(receipt.operationId == request.operationId && receipt.revision == accepted.revision && receipt.persisted) {
                     "Persistence returned an invalid receipt for ${request.operationId}"
                 }

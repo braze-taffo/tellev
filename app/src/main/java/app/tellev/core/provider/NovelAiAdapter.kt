@@ -69,8 +69,11 @@ class NovelAiAdapter(
         val payload = buildJsonObject {
             put("model", JsonPrimitive(model))
             put("input", JsonPrimitive(promptText))
-            put("stream", JsonPrimitive(request.stream))
+            // NovelAI has no `stream` request field; streaming is selected by the
+            // `/ai/generate-stream` endpoint, and `use_string` tells the server the
+            // input is already text (nai-settings.js:573-606, novelai.js:210-246).
             put("parameters", buildJsonObject {
+                put("use_string", JsonPrimitive(true))
                 request.preset.temperature?.let { put("temperature", JsonPrimitive(it)) }
                 request.preset.topP?.let { put("top_p", JsonPrimitive(it)) }
                 request.preset.topK?.let { put("top_k", JsonPrimitive(it)) }
@@ -82,7 +85,7 @@ class NovelAiAdapter(
         }
 
         val httpRequest = Request.Builder()
-            .url(config.baseUrl.trimEnd('/') + "/ai/generate")
+            .url(novelAiGenerateUrl(config.baseUrl, request.stream))
             .header("Authorization", "Bearer ${config.apiKey.orEmpty()}")
             .header("Content-Type", "application/json")
             .apply { config.headers.forEach { (k, v) -> header(k, v) } }
@@ -106,20 +109,16 @@ class NovelAiAdapter(
 
             if (request.stream) {
                 val source = response.body?.source()
-                var fullText = ""
+                val fullText = StringBuilder()
                 while (source != null && !source.exhausted()) {
                     val line = source.readUtf8Line().orEmpty()
-                    if (line.isBlank()) continue
-                    val parsed = runCatching {
-                        val obj = json.parseToJsonElement(line).jsonObject
-                        obj["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    }.getOrDefault("")
+                    val parsed = parseNovelAiStreamFrame(line, json)
                     if (parsed.isNotEmpty()) {
-                        fullText += parsed
+                        fullText.append(parsed)
                         emit(GenerateChunk.Delta(parsed))
                     }
                 }
-                emit(GenerateChunk.Completed(fullText))
+                emit(GenerateChunk.Completed(fullText.toString()))
             } else {
                 val body = response.body?.string().orEmpty()
                 val text = runCatching {
@@ -134,4 +133,29 @@ class NovelAiAdapter(
     private companion object {
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
+}
+
+/**
+ * ST novelai.js:267-268 — streaming requests use the dedicated stream endpoint;
+ * non-streaming requests keep `/ai/generate`.
+ */
+internal fun novelAiGenerateUrl(baseUrl: String, stream: Boolean): String =
+    baseUrl.trimEnd('/') + if (stream) "/ai/generate-stream" else "/ai/generate"
+
+/**
+ * Parses one SSE line of the NovelAI stream. The API emits one
+ * `data: {"token":"..."}` frame per generated token (nai-settings.js:758-772);
+ * relays that buffer the whole reply may emit `output` instead.
+ */
+internal fun parseNovelAiStreamFrame(line: String, json: Json = Json { ignoreUnknownKeys = true }): String {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) return ""
+    val data = if (trimmed.startsWith("data:")) trimmed.removePrefix("data:").trim() else trimmed
+    if (data.isEmpty() || data == "[DONE]") return ""
+    return runCatching {
+        val obj = json.parseToJsonElement(data).jsonObject
+        obj["token"]?.jsonPrimitive?.contentOrNull
+            ?: obj["output"]?.jsonPrimitive?.contentOrNull
+            ?: ""
+    }.getOrDefault("")
 }

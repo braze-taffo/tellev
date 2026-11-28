@@ -20,7 +20,10 @@ object CharacterRegexApplier {
     private const val NORMAL_PROCESSING_KEY = "tellev_regex_normal_versions"
     private const val USER_INPUT = 1
     private const val AI_OUTPUT = 2
+    /** Slash-command output; SillyTavern also uses it for narrator/system floors. */
+    private const val SLASH_COMMAND = 3
     private const val WORLD_INFO = 5
+    @Volatile internal var scriptBudgetMs: Long = 1_000L
 
     enum class RegexPhase { Normal, Display, Prompt }
 
@@ -118,8 +121,9 @@ object CharacterRegexApplier {
         includeNormal: Boolean = true,
         macroExpander: ((String) -> String)? = null,
         globalScripts: JsonArray = JsonArray(emptyList()),
+        onDiagnostic: ((RegexDiagnostic) -> Unit)? = null,
     ): String {
-        val context = RegexExecutionContext(character, preset, role, userName, depth, isEdit, RegexPhase.Prompt, macroExpander = macroExpander, globalScripts = globalScripts)
+        val context = RegexExecutionContext(character, preset, role, userName, depth, isEdit, RegexPhase.Prompt, macroExpander = macroExpander, globalScripts = globalScripts, onDiagnostic = onDiagnostic)
         val normalized = if (includeNormal) apply(text, context.copy(phase = RegexPhase.Normal)) else text
         return apply(normalized, context)
     }
@@ -171,6 +175,9 @@ object CharacterRegexApplier {
         val placement = forcedPlacement ?: when (context.role) {
             MessageRole.User -> USER_INPUT
             MessageRole.Character, MessageRole.Assistant -> AI_OUTPUT
+            // SillyTavern renders narrator/system floors (e.g. `/sys`, `/comment`
+            // output) as normal messages, so their scripts use SLASH_COMMAND.
+            MessageRole.System -> SLASH_COMMAND
             else -> return text
         }
         val cardScripts = context.character?.raw?.cardDataObject()
@@ -262,16 +269,24 @@ object CharacterRegexApplier {
             // JavaScript String.replace(): g replaces all matches; y without g
             // matches only at position 0. When both g and y are present, g
             // takes precedence (replace still replaces all matches).
-            when {
-                'g' in flags -> regex.replace(input, replacer)
-                'y' in flags -> {
-                    val first = regex.find(input)?.takeIf { it.range.first == 0 } ?: return@runCatching input
-                    input.replaceRange(first.range, replacer(first))
+            if ('g' !in flags) {
+                val first = RegexExecutionBudget.match(input, scriptBudgetMs) { regex.find(it) }
+                    ?: return@runCatching input
+                if ('y' in flags && first.range.first != 0) return@runCatching input
+                return@runCatching input.replaceRange(first.range, replacer(first))
+            }
+            val matches = RegexExecutionBudget.match(input, scriptBudgetMs) { bounded ->
+                regex.findAll(bounded).onEach { bounded.checkBudget() }.toList()
+            }
+            if (matches.isEmpty()) return@runCatching input
+            buildString(input.length) {
+                var start = 0
+                for (match in matches) {
+                    append(input, start, match.range.first)
+                    append(replacer(match))
+                    start = match.range.last + 1
                 }
-                else -> {
-                    val first = regex.find(input) ?: return@runCatching input
-                    input.replaceRange(first.range, replacer(first))
-                }
+                append(input, start, input.length)
             }
         }.getOrElse { error ->
             onDiagnostic?.invoke(RegexDiagnostic(
@@ -344,7 +359,12 @@ object CharacterRegexApplier {
     private fun requiredLiterals(pattern: String): Set<String>? {
         val literals = mutableSetOf<String>()
         for (branch in splitTopLevelAlternation(pattern)) {
-            literals.addAll(branchRequiredLiterals(branch))
+            val branchLiterals = branchRequiredLiterals(branch) ?: return null
+            // Every alternative needs evidence. If one branch can match without
+            // containing a provable literal, a union over the other branches
+            // would skip inputs that legitimately match that branch.
+            if (branchLiterals.isEmpty()) return null
+            literals.addAll(branchLiterals)
         }
         return literals.takeIf { it.isNotEmpty() }
     }
@@ -354,12 +374,11 @@ object CharacterRegexApplier {
     private fun isQuantifier(c: Char?): Boolean = c == '*' || c == '+' || c == '?'
 
     /**
-     * All provable required literals in one alternation branch (OR evidence):
-     * consecutive non-quantified characters and escaped punctuation runs
-     * (≥2 chars each), plus the evidence of required and positive-lookaround
-     * groups. Optional groups and negative lookarounds contribute nothing.
+     * All provable required literals in one alternation branch (OR evidence).
+     * Returns null when the branch contains a construct the collector cannot
+     * reason about soundly; null disables the literal gate for the whole rule.
      */
-    private fun branchRequiredLiterals(branch: String): Set<String> {
+    private fun branchRequiredLiterals(branch: String): Set<String>? {
         val literals = mutableSetOf<String>()
         var i = 0
         val run = StringBuilder()
@@ -371,16 +390,27 @@ object CharacterRegexApplier {
             val c = branch[i]
             when {
                 c == '\\' -> {
-                    val next = branch.getOrNull(i + 1)
-                    if (next == null || next.isLetterOrDigit()) {
-                        flushRun() // \d, \s, \1… — class or control, not input text
-                        i += 2
-                    } else if (isQuantifier(branch.getOrNull(i + 2))) {
-                        flushRun() // (X)* — X never required as a run
-                        i += 3
-                    } else {
-                        run.append(next)
-                        i += 2
+                    val runLengthBefore = run.length
+                    val consumed = appendEscape(branch, i, run) ?: return null
+                    val appendedLiteral = run.length > runLengthBefore
+                    i += consumed
+                    when (branch.getOrNull(i)) {
+                        // A quantifier after the escaped character makes it optional
+                        // or repeats it (breaking adjacency): drop it from the run.
+                        '*', '+', '?' -> {
+                            run.setLength(runLengthBefore)
+                            flushRun()
+                            i++
+                        }
+                        '{' -> {
+                            val end = braceQuantifierEnd(branch, i) ?: return null
+                            run.setLength(runLengthBefore)
+                            flushRun()
+                            i = end
+                        }
+                        // Non-literal escapes (\d, \s, \w, \b, backrefs, \p{...}) break
+                        // literal contiguity even when unquantified.
+                        else -> if (!appendedLiteral) flushRun()
                     }
                 }
                 c in regexMetachars -> {
@@ -396,12 +426,12 @@ object CharacterRegexApplier {
                         }
                         '[' -> i = skipCharacterClass(branch, i)
                         '{' -> {
-                            // {n,m} repeats the previous element; its digits are not input text.
-                            val close = branch.indexOf('}', i)
-                            i = if (close >= 0) close + 1 else branch.length
+                            // {n,m} after a non-literal atom (e.g. character class): skip its digits.
+                            val end = braceQuantifierEnd(branch, i) ?: return null
+                            i = end
                         }
                         '(' -> {
-                            val group = groupRequirement(branch, i)
+                            val group = groupRequirement(branch, i) ?: return null
                             if (group is GroupRequirement.Contents) {
                                 literals.addAll(group.literals)
                             }
@@ -411,14 +441,21 @@ object CharacterRegexApplier {
                     }
                 }
                 else -> {
-                    if (isQuantifier(branch.getOrNull(i + 1))) {
+                    val step = Character.charCount(Character.codePointAt(branch, i))
+                    val next = branch.getOrNull(i + step)
+                    if (isQuantifier(next)) {
                         // The quantifier binds to this (not yet appended) character,
                         // so the run collected so far is untouched: `xyb*c` proves `xy`.
                         flushRun()
-                        i += 2
+                        i += step + 1
+                    } else if (next == '{') {
+                        // {n,m} binds to this (not yet appended) literal (`abc{0}` proves only `ab`).
+                        val end = braceQuantifierEnd(branch, i + step) ?: return null
+                        flushRun()
+                        i = end
                     } else {
-                        run.append(c)
-                        i++
+                        run.append(branch, i, i + step)
+                        i += step
                     }
                 }
             }
@@ -441,13 +478,23 @@ object CharacterRegexApplier {
         data class Skipped(override val after: Int) : GroupRequirement
     }
 
-    private fun groupRequirement(branch: String, openIndex: Int): GroupRequirement {
+    private fun groupRequirement(branch: String, openIndex: Int): GroupRequirement? {
         val body = balancedGroupBody(branch, openIndex)
             ?: return GroupRequirement.Skipped(branch.length)
         var after = openIndex + body.length + 2
         val quantifier = branch.getOrNull(after)
-        val optional = quantifier == '*' || quantifier == '?'
-        if (quantifier != null && quantifier in "*+?") after++
+        var optional = quantifier == '*' || quantifier == '?'
+        when (quantifier) {
+            '*', '+', '?' -> after++
+            '{' -> {
+                val end = braceQuantifierEnd(branch, after) ?: return null
+                val min = branch.substring(after + 1, end - 1).substringBefore(',').toIntOrNull()
+                    ?: return null
+                optional = min == 0
+                after = end
+            }
+            else -> Unit
+        }
 
         // Negative lookarounds require the opposite: their literals must NOT appear.
         if (body.startsWith("?!") || body.startsWith("?<!")) return GroupRequirement.Skipped(after)
@@ -469,6 +516,95 @@ object CharacterRegexApplier {
         }
         return GroupRequirement.Contents(after, literals)
     }
+
+    /**
+     * Consume one backslash escape starting at [index]. Appends the character the
+     * escape provably matches to [run] when it denotes a single literal character.
+     * Returns null when the escape cannot be reasoned about soundly; that disables
+     * the literal gate for the whole rule.
+     */
+    private fun appendEscape(branch: String, index: Int, run: StringBuilder): Int? {
+        val next = branch.getOrNull(index + 1) ?: return null
+        return when (next) {
+            'x' -> {
+                val hex = branch.fixedWidth(index + 2, 2) ?: return null
+                val code = hex.toIntOrNull(16) ?: return null
+                run.append(code.toChar())
+                4
+            }
+            'u' -> {
+                if (branch.getOrNull(index + 2) == '{') {
+                    val close = branch.indexOf('}', index + 3)
+                    if (close < 0) return null
+                    val code = branch.substring(index + 3, close).toIntOrNull(16) ?: return null
+                    if (code !in 0..0x10FFFF) return null
+                    run.appendCodePoint(code)
+                    close + 1 - index
+                } else {
+                    val hex = branch.fixedWidth(index + 2, 4) ?: return null
+                    val code = hex.toIntOrNull(16) ?: return null
+                    run.append(code.toChar())
+                    6
+                }
+            }
+            'c' -> {
+                val control = branch.getOrNull(index + 2) ?: return null
+                if (!control.isLetter()) return null
+                run.append((control.uppercaseChar().code xor 64).toChar())
+                3
+            }
+            // Octal escapes differ between JS Annex B (\0NN) and JVM/ICU (\0NNN);
+            // disable the literal gate conservatively instead of risking a false skip.
+            '0' -> return null
+            in '1'..'9' -> {
+                // Numeric backreference: the referenced text is not input text.
+                var cursor = index + 1
+                while (cursor < branch.length && branch[cursor].isDigit()) cursor++
+                cursor - index
+            }
+            'k' -> {
+                if (branch.getOrNull(index + 2) != '<') return null
+                val close = branch.indexOf('>', index + 3)
+                if (close < 0) return null
+                close + 1 - index
+            }
+            'p', 'P' -> {
+                if (branch.getOrNull(index + 2) != '{') return null
+                val close = branch.indexOf('}', index + 3)
+                if (close < 0) return null
+                close + 1 - index
+            }
+            'd', 'D', 's', 'S', 'w', 'W', 'b', 'B' -> 2 // character classes / boundaries
+            'f' -> { run.append('\u000C'); 2 }
+            'n' -> { run.append('\n'); 2 }
+            'r' -> { run.append('\r'); 2 }
+            't' -> { run.append('\t'); 2 }
+            'v' -> { run.append('\u000B'); 2 }
+            else -> {
+                if (next.isLetterOrDigit()) return null
+                run.append(next) // escaped punctuation matches that punctuation literally
+                2
+            }
+        }
+    }
+
+    /** End index (exclusive) of `{n}`, `{n,}` or `{n,m}` if one starts at [open]. */
+    private fun braceQuantifierEnd(s: String, open: Int): Int? {
+        if (s.getOrNull(open) != '{') return null
+        var cursor = open + 1
+        if (s.getOrNull(cursor)?.isDigit() != true) return null
+        while (s.getOrNull(cursor)?.isDigit() == true) cursor++
+        if (s.getOrNull(cursor) == ',') {
+            cursor++
+            while (s.getOrNull(cursor)?.isDigit() == true) cursor++
+        }
+        if (s.getOrNull(cursor) != '}') return null
+        return cursor + 1
+    }
+
+    /** Exactly [length] characters starting at [start], or null when truncated. */
+    private fun String.fixedWidth(start: Int, length: Int): String? =
+        if (start >= 0 && start + length <= this.length) substring(start, start + length) else null
 
     /** Index just past the character class starting at [open]; skips `\]` escapes. */
     private fun skipCharacterClass(s: String, open: Int): Int {
@@ -611,7 +747,7 @@ object CharacterRegexApplier {
             if ('s' in flags) add(RegexOption.DOT_MATCHES_ALL)
         }
 
-        return runCatching { Regex(pattern, options) }.getOrNull()
+        return CompiledRegexCache.compile(pattern, options)
     }
 
     /** Translate only unescaped JS Unicode code points to JVM/ICU's shared syntax. */

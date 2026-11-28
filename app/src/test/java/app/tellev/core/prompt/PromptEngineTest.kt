@@ -1,5 +1,8 @@
 package app.tellev.core.prompt
 
+import app.tellev.core.extension.EjsTemplateSettings
+import app.tellev.core.extension.VariableStoreTest
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.GenerationPreset
@@ -7,8 +10,10 @@ import app.tellev.core.model.MessageRole
 import app.tellev.core.model.Persona
 import app.tellev.core.model.WorldBook
 import app.tellev.core.model.WorldBookEntry
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,8 +36,89 @@ import org.junit.Test
  */
 class PromptEngineTest {
 
+    @Test
+    fun `inactive world entries cannot change variables with or without EJS generation`() {
+        val active = WorldBookEntry("active", listOf("forest"), content = "active {{incvar::counter}}")
+        val missing = WorldBookEntry("missing", listOf("ocean"), content = "missing {{incvar::counter}}")
+        val disabled = WorldBookEntry("disabled", listOf("forest"), content = "{{setvar::counter::99}}", enabled = false)
+        val request = baseRequest().copy(
+            worldBooks = listOf(worldBook().copy(entries = listOf(active, missing, disabled))),
+        )
+        for (settings in listOf(
+            EjsTemplateSettings(),
+            EjsTemplateSettings(enabled = false),
+            EjsTemplateSettings(generateEnabled = false),
+        )) {
+            val variables = mutableMapOf("counter" to "0")
+            val macroEngine = DefaultMacroEngine().apply { variableStore = VariableStoreTest.storeWith(variables) }
+            val defaultProcessor = DefaultPromptTemplateProcessor(settings)
+            var templateRequest: PromptTemplateRequest? = null
+            val processor = object : PromptTemplateProcessor by defaultProcessor {
+                override fun process(request: PromptTemplateRequest): PromptTemplateResult {
+                    templateRequest = request
+                    return defaultProcessor.process(request)
+                }
+            }
+
+            val result = DefaultPromptEngine(macroEngine, processor).build(request)
+
+            assertEquals("1", variables["counter"])
+            assertEquals(listOf("active"), result.diagnostics.activatedWorldEntryIds)
+            val captured = requireNotNull(templateRequest)
+            if (settings.enabled && settings.generateEnabled) {
+                assertEquals(listOf("active 1"), captured.worldEntries.map { it.content })
+                assertEquals(listOf("active 1", "missing 1", ""), captured.worldCatalog.map { it.content })
+            } else {
+                assertTrue(captured.worldEntries.isEmpty())
+                assertTrue(captured.worldCatalog.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `history regex depth counts only newer visible conversational floors`() {
+        val scripts = Json.parseToJsonElement(
+            """[{"findRegex":"/history/","replaceString":"matched","placement":[2],"promptOnly":true,"minDepth":1,"maxDepth":1}]""",
+        ).jsonArray
+        val result = engine.build(baseRequest().copy(
+            globalRegexScripts = scripts,
+            messages = listOf(
+                ChatMessage("a", MessageRole.Assistant, "Alice", "older history", 1L),
+                ChatMessage("s", MessageRole.System, "", "system floor", 2L),
+                ChatMessage("t", MessageRole.Tool, "", "tool floor", 3L),
+                ChatMessage("h", MessageRole.User, "Bob", "hidden floor", 4L, isHidden = true),
+                ChatMessage("b", MessageRole.Assistant, "Alice", "newer history", 5L),
+            ),
+        ))
+
+        assertTrue(result.messages.any { it.content == "older matched" })
+        assertTrue(result.messages.any { it.content == "newer history" })
+    }
+
     private val macroEngine = DefaultMacroEngine()
     private val engine = DefaultPromptEngine(macroEngine)
+
+    @Test
+    fun `image attachments stay on their own floors including image only input`() {
+        val first = Attachment("first", "first.png", "image/png", "first.png")
+        val second = Attachment("second", "second.png", "image/png", "second.png")
+        val current = Attachment("current", "current.png", "image/png", "current.png")
+        val result = engine.build(baseRequest().copy(
+            messages = listOf(
+                ChatMessage("a", MessageRole.User, "Bob", "first floor", 1L, attachments = listOf(first)),
+                ChatMessage("b", MessageRole.Assistant, "Alice", "reply", 2L),
+                ChatMessage("c", MessageRole.User, "Bob", "", 3L, attachments = listOf(second)),
+                ChatMessage("d", MessageRole.Assistant, "Alice", "second reply", 4L),
+            ),
+            userInput = "",
+            attachments = listOf(current),
+        ))
+
+        assertEquals(
+            listOf("first floor" to listOf(first), "" to listOf(second), "" to listOf(current)),
+            result.messages.filter { it.role == MessageRole.User }.map { it.content to it.attachments },
+        )
+    }
 
     private fun character() = CharacterCard(
         id = "char1",

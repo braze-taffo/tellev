@@ -5,6 +5,7 @@ import app.tellev.core.model.MessageRole
 import kotlinx.serialization.json.JsonObject
 
 interface PromptTemplateProcessor {
+    val isGenerateActive: Boolean get() = true
     fun process(request: PromptTemplateRequest): PromptTemplateResult
     fun systemPromptContentFor(entry: PromptTemplateWorldEntry): String = entry.content
 }
@@ -35,10 +36,11 @@ class DefaultPromptTemplateProcessor(
     private val javascriptEvaluator: PromptTemplateJsBridge? = null,
 ) : PromptTemplateProcessor {
 
+    override val isGenerateActive: Boolean
+        get() = ejsSettings.let { it.enabled && it.generateEnabled }
+
     override fun process(request: PromptTemplateRequest): PromptTemplateResult {
-        // Master switch: when the EJS template module is disabled,
-        // skip all template processing and return messages unchanged.
-        if (!ejsSettings.enabled) {
+        if (!isGenerateActive) {
             return PromptTemplateResult(messages = request.messages)
         }
 

@@ -1,38 +1,40 @@
-<!-- release-version: 1.7.1.9 -->
+<!-- release-version: 1.7.1.10 -->
 
-## 1.7.1.9: Import regex files directly
+## 1.7.1.10: Smoother streaming and reasoning display
 
-Import regex JSON exported from SillyTavern without reimporting a character card. Both a single rule and an array of rules are supported.
-
-<!-- where -->
-- Extensions → Import regex
-
-<!-- steps -->
-1. Tap "Import regex", choose a JSON file and review rule names, count and enabled states.
-2. Choose "Global" to use the rules across all characters, or choose "Character" and search for the target character.
-3. Tap "Import". Global rules can be imported even when you have no characters yet.
-
-## Same-name replacement and import checks
-
-Rules with the same name in the selected scope are replaced; other rules are kept. Enabled states come from the file. Duplicate names or invalid entries reject the whole batch with an explanation.
+Plain Markdown replies now update in place while streaming instead of reloading the bubble. Unclosed `<think>` and `<reasoning>` blocks stay inside the collapsible reasoning section during streaming and when you tap Stop, and deleting newly sent or system messages no longer reports false conflicts.
 
 <!-- where -->
-- Extensions → Import regex → Preview and scope selection
+- Chat → Streaming reply bubble and Reasoning section
+- Chat → Message menu → Delete / Stop
 
 <!-- steps -->
-1. Check the target scope before importing; same-name replacement affects only that scope.
-2. If duplicate names cannot be matched uniquely in the file or target scope, resolve the conflict and import again.
-3. Check the added and replaced counts after import. Files must be 12 MB or smaller.
+1. Send a message to read replies as they stream in place, and tap the reasoning header to expand or collapse thoughts at any time.
+2. Tap "Stop" during generation if needed; unfinished `<think>` or `<reasoning>` text stays in the reasoning section instead of leaking into the reply body.
+3. Swipe to newly added character greetings with normal regex rules applied, or delete newly created messages directly from the menu.
 
-## Switch rules on or off, or delete them
+## Multi-turn images and provider compatibility
 
-Global rules have their own list. Character rules remain in the character asset cards. Rules and their enabled states are included in backups.
+Images stay attached to the exact turn where they were sent across OpenAI-compatible, OpenRouter, Anthropic and Gemini vision requests, with improved handling for relay reasoning fields and in-stream error frames.
 
 <!-- where -->
-- Extensions → Global regex
-- Extensions → Character assets → Expand regex scripts
+- Chat → Attach image and send
+- Settings → Model services (OpenAI-compatible / OpenRouter / Anthropic / Gemini)
 
 <!-- steps -->
-1. Use the switch beside a rule to enable or disable it. Rules run in global, preset, then character order.
-2. Tap the delete icon and confirm to remove only that rule.
-3. Display-rule changes refresh the chat. Saved messages do not run normal replacements again.
+1. Attach an image in Chat with text or on its own; images from earlier turns stay on their original floors without repeating on later messages.
+2. Connect through OpenRouter or OpenAI-compatible relays and read both `reasoning` and `reasoning_content` automatically in the reasoning section.
+3. Check the displayed error message directly whenever a relay reports rate limits or upstream failures inside an HTTP 200 stream.
+
+## TavernHelper, MVU and Creation stability
+
+MVU and TavernHelper cards no longer wait 15 seconds on turns without variable updates, helper scripts gain generation-stop controls, event constants and runtime permission prompts, and AI Creation batches draft saves so typing stays responsive.
+
+<!-- where -->
+- Chat → Character card scripts and frontend bubbles
+- Extensions → Permission prompt / Creation → Character and Worldbook editor
+
+<!-- steps -->
+1. Chat with MVU or interactive frontend cards as usual; turns without variable writes finish immediately and helper generations can be stopped cleanly.
+2. Review and approve or deny the prompt when an imported SillyTavern extension requests provider or network access at runtime.
+3. Edit drafts or stop long source extraction in Creation at any time; pending edits and verified chunks are saved automatically before closing or exporting.

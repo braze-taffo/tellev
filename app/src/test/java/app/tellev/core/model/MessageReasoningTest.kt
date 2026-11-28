@@ -50,6 +50,28 @@ class MessageReasoningTest {
         assertEquals("example </reasoning><think>unfinished", result.reasoning)
     }
 
+    @Test fun `unclosed response tags keep their text in reasoning until closed`() {
+        for (tag in listOf("think", "reasoning")) {
+            val partial = " \n<$tag> thought "
+            assertEquals(
+                MessageReasoning.Parts("", "api\n\nthought", "unclosed"),
+                MessageReasoning.fromResponse(partial, "api"),
+            )
+            assertEquals(
+                MessageReasoning.Parts("answer", "api\n\nthought", "parsed"),
+                MessageReasoning.fromResponse("$partial</$tag>\nanswer", "api"),
+            )
+        }
+    }
+
+    @Test fun `mismatched response tags preserve ambiguous body`() {
+        val text = "<think>thought</reasoning>answer"
+        assertEquals(
+            MessageReasoning.Parts(text, "api", "ambiguous"),
+            MessageReasoning.fromResponse(text, "api"),
+        )
+    }
+
     @Test fun `retry and interrupted variants retain their own reasoning including empty slots`() {
         val old = message("<reasoning>old</reasoning>first")
         val second = old.withRegeneratedSwipe("second").withGenerationReasoning(

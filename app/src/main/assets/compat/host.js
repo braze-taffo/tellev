@@ -7,6 +7,30 @@
   const expose = (name, fn) => { th[name] = window[name] = fn; };
   const writes = new Map();
   const variableWrites = new Map();
+  // Lodash throttle returns the previous promise when MVU queues a trailing
+  // update. During a native receipt, flush that update so the listener can
+  // return the promise for this floor before the commit barrier checks for work.
+  let invokingMvuListener = false;
+  const throttle = _.throttle;
+  _.throttle = (callback, wait, options) => {
+    const throttled = throttle(callback, wait, options);
+    if (options?.trailing === false) return throttled;
+    let previous;
+    return Object.assign(function (...args) {
+      const result = throttled.apply(this, args);
+      previous = invokingMvuListener && result?.then && result === previous ? throttled.flush() : result;
+      return previous;
+    }, throttled);
+  };
+  const invokeMvuListener = (listener, args) => {
+    const wasInvoking = invokingMvuListener;
+    invokingMvuListener = true;
+    try {
+      return listener.apply(eventSource, args);
+    } finally {
+      invokingMvuListener = wasInvoking;
+    }
+  };
   window.__tellevWriteDone = (id, error) => {
     const pending = writes.get(id);
     if (!pending) return;
@@ -102,7 +126,16 @@
   expose('getGlobalWorldbookNames', () => context(['globalWorldBooks']).globalWorldBooks || []);
 
   // apiCall resolves HTTP errors too. Never acknowledge a failed native write.
-  const api = async (method, path, body) => {
+  let inFlightApiCalls = 0;
+  const trackApiCall = async operation => {
+    inFlightApiCalls++;
+    try {
+      return await operation();
+    } finally {
+      inFlightApiCalls--;
+    }
+  };
+  const api = (method, path, body) => trackApiCall(async () => {
     const result = await window.Tellev.apiCall(method, path, body);
     if (result.status < 200 || result.status >= 300 || result.body?.ok === false) {
       const error = new Error(result.body?.error || `${method} ${path} failed (${result.status})`);
@@ -110,7 +143,7 @@
       throw error;
     }
     return result.body;
-  };
+  });
 
   const compatStorage = (operation, payload) => JSON.parse(tellevNative.stCompatStorage(operation,JSON.stringify(payload)));
   expose('getCharWorldbookNames', (name = 'current') => compatStorage('getCharWorldbookNames',{name}));
@@ -269,7 +302,8 @@
   });
   for (const name of ['getPresetNames','getLoadedPresetName','getPreset','loadPreset','replacePreset','updatePresetWith',
     'createPreset','createOrReplacePreset','deletePreset','renamePreset']) th.builtin[name] = th[name];
-  const generate = usePreset => async (options = {}) => {
+  // Track image preparation as well as the request for detached MVU generation.
+  const generate = usePreset => (options = {}) => trackApiCall(async () => {
     const image = async value => {
       if (value == null) return value;
       if (Array.isArray(value)) return Promise.all(value.map(image));
@@ -284,9 +318,11 @@
       typeof prompt === 'object' ? {...prompt,image:await image(prompt.image)} : prompt));
     const body = await api('POST','/api/backends/chat-completions/generate',wire);
     return body.tool_calls?.length ? {content:body.text,tool_calls:body.tool_calls} : String(body.text ?? body.content ?? '');
-  };
+  });
   expose('generate', generate(true));
   expose('generateRaw', generate(false));
+  expose('stopGenerationById', async generationId => Boolean(tellevNative.stStopGeneration?.(String(generationId ?? ''))));
+  expose('stopAllGeneration', async () => Boolean(tellevNative.stStopGeneration?.('')));
 
   // Keep the three contracts separate: stored WorldBookEntry, raw ST entry,
   // and the public LorebookEntry / WorldbookEntry APIs (pinned helper 4.8.11).
@@ -467,6 +503,26 @@
   });
   expose('getWorldbook', async name => entriesAs(await loadBook(name), true));
   expose('getWorldbookNames', () => [...new Set((context(['worldBookNames']).worldBookNames || context(['worldBooks']).worldBooks?.map(b => b.name ?? b.id) || []))]);
+  const pendingWorldbookCreates = new Map();
+  const createOrReplaceBook = async (name, entries, replace) => {
+    const pending = (pendingWorldbookCreates.get(name) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const { worlds } = await api('GET', '/api/worlds');
+      const book = worlds.find(book => book.name === name || book.id === name);
+      if (!book || replace) {
+        await replaceEntries(book ?? { id: 'wb_' + crypto.randomUUID(), name, entries: [] }, entries, true);
+      }
+      return !book;
+    });
+    pendingWorldbookCreates.set(name, pending);
+    try {
+      return await pending;
+    } finally {
+      if (pendingWorldbookCreates.get(name) === pending) pendingWorldbookCreates.delete(name);
+    }
+  };
+  expose('createWorldbook', (name, entries = []) => createOrReplaceBook(name, entries, false));
+  expose('createOrReplaceWorldbook', (name, entries = []) => createOrReplaceBook(name, entries, true));
+  for (const name of ['createWorldbook', 'createOrReplaceWorldbook']) th.builtin[name] = th[name];
   SillyTavern.loadWorldInfo = async name => ({ entries: Object.fromEntries(
     (await loadBook(name)).entries.map((e, i) => { const raw = toRawEntry(e, i); return [raw.uid, raw]; })) });
   expose('setLorebookEntries', async (name, patches) => {
@@ -739,12 +795,16 @@
     await window.__tellevReady();
     const event = JSON.parse(payload);
     const id = event.args?.[0];
-    const chat = context(['chat']).chat;
-    const expectsMvuWrite = name === 'message_received' && window.Mvu &&
+    // Most events (including each generated token) do not inspect message data.
+    // Keep MVU's commit barrier, without copying the entire chat for other events.
+    const chat = name === 'message_received' && window.Mvu ? context(['chat']).chat : null;
+    const expectsMvuWrite = chat &&
       chat[id]?.mes?.length >= 5 && chat.slice(0, Math.max(1,id)).some(m => m.variables?.[m.swipe_id || 0]?.stat_data);
+    let barrier = null;
     let timer;
     const committed = expectsMvuWrite ? new Promise((resolve,reject) => {
-      variableWrites.set(id,{resolve,reject});
+      barrier = {resolve,reject};
+      variableWrites.set(id, barrier);
       timer=setTimeout(()=>reject(new Error(`MVU did not commit floor ${id} within 15 seconds`)),15000);
     }) : Promise.resolve();
     // A native failure can arrive while the event listener is still unwinding.
@@ -752,10 +812,15 @@
     try {
       // Keep the same arguments through every listener and return their edits
       // to native generation, as ST does with its mutable request events.
-      await eventSource._fireLocal(name, event);
+      await eventSource._fireLocal(name, event, barrier ? invokeMvuListener : undefined);
+      // Resolving an already settled promise leaves its result intact.
+      if (barrier && writes.size === 0 && inFlightApiCalls === 0) barrier.resolve();
       await committed;
       return event;
-    } finally { clearTimeout(timer); variableWrites.delete(id); }
+    } finally {
+      clearTimeout(timer);
+      if (barrier && variableWrites.get(id) === barrier) variableWrites.delete(id);
+    }
   };
   EjsTemplate.evalTemplate = EjsTemplate.evaltemplate = async (code, env = {}, options = {}) =>
     ejs.render(code, env, { ...options, async: true });
@@ -763,6 +828,28 @@
   // ── Remaining surface gaps (Part B3) ────────────────────────────────────
   // Upstream alias (slash.ts): triggerSlashWithResult === triggerSlash.
   expose('triggerSlashWithResult', cmd => th.triggerSlash(cmd));
+
+  expose('getCharacter', async (target = 'current') => {
+    const id = target === 'current'
+      ? context(['characterId']).characterId
+      : (await api('GET', '/api/characters')).characters.find(c => c.name === target || c.id === target)?.id;
+    if (!id) throw new Error(target === 'current' ? 'No current character' : `Unknown character: ${target}`);
+    const card = await api('GET', `/api/characters/${encodeURIComponent(id)}`);
+    const raw = card.raw ?? {};
+    const data = raw.data ?? card.data ?? raw;
+    return {
+      ...raw, ...card,
+      name: card.name ?? data.name,
+      avatar: card.avatarRelativePath ?? card.avatar ?? raw.avatar ?? '',
+      description: card.description ?? data.description ?? '',
+      personality: card.personality ?? data.personality ?? '',
+      scenario: card.scenario ?? data.scenario ?? '',
+      first_messages: [card.firstMessage, ...(card.alternateGreetings || [])]
+        .filter((_, i) => i === 0 ? Boolean(card.firstMessage) : true),
+      data,
+      extensions: data.extensions ?? card.extensions ?? {},
+    };
+  });
 
   // Character writes must patch raw.data.extensions, which is what the native
   // regex reader consumes. The old whole-card write used an ignored data field.

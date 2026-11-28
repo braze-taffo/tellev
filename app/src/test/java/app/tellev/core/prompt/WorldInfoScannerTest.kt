@@ -8,6 +8,21 @@ import org.junit.Test
 
 class WorldInfoScannerTest {
 
+    @Test(timeout = 2_000)
+    fun `timed out regex keys are ignored and the scan continues`() {
+        val pattern = """((a+)+)\1$"""
+        val entries = listOf(
+            entry("delimited", listOf("/$pattern/")),
+            entry("plain", listOf(pattern), useRegex = true),
+            entry("literal", listOf("!")),
+        )
+        val scanner = WorldInfoScanner().apply { regexBudgetMs = 10 }
+
+        val result = scanner.scan(entries, "a".repeat(40) + "!", expand = { _, content -> content })
+
+        assertEquals(setOf("literal"), ids(result.allActivated))
+    }
+
     private fun entry(
         id: String,
         keys: List<String>,

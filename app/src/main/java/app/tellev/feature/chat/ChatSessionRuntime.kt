@@ -11,6 +11,7 @@ import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.ChatSession
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.storage.applyChatSessionMutation
+import app.tellev.core.storage.chatSessionMutationPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -21,8 +22,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
 import java.util.UUID
 
 /**
@@ -46,10 +45,8 @@ internal class ChatSessionRuntime(
     var runtimeToken: RuntimeToken? = null
         private set
 
-    val sessionWrites = RuntimeWriteCoordinator<ChatSession>(sessionWriteScope) { request, desired ->
-        val base = Json.decodeFromJsonElement(ChatSession.serializer(), request.payload.getValue("base"))
-        val committed = dataStore.commitChatMutation(base, desired, request.baseRevision, request.operationId)
-        CommitReceipt(request.operationId, committed.storageRevision, true)
+    val sessionWrites = RuntimeWriteCoordinator<ChatSession>(sessionWriteScope) { _, _ ->
+        error("Chat persistence requires its accepted merge base")
     }
 
     fun activateSessionWrites(session: ChatSession): RuntimeToken = synchronized(sessionWriteLock) {
@@ -129,9 +126,12 @@ internal class ChatSessionRuntime(
                 owner,
                 "chat",
                 previous.revision,
-                buildJsonObject { put("base", Json.encodeToJsonElement(ChatSession.serializer(), previous.value)) },
+                chatSessionMutationPayload(previous.value, desired),
             )
-            val accepted = sessionWrites.submit(request) { current ->
+            val accepted = sessionWrites.submit(request, persistOperation = { write, next ->
+                val committed = dataStore.commitChatMutation(previous.value, next, write.baseRevision, write.operationId)
+                CommitReceipt(write.operationId, committed.storageRevision, true)
+            }) { current ->
                 applyChatSessionMutation(base, desired, current).copy(storageRevision = previous.revision + 1)
             }
             val next = sessionWrites.snapshot(owner).value
@@ -252,11 +252,12 @@ internal class ChatSessionRuntime(
     fun onCleared(
         extensionHost: ExtensionHost,
         loadedCharacterScriptExtensionId: String?,
+        expectedScriptCapability: String? = loadedCharacterScriptExtensionId?.let { extensionHost.capabilityToken(it) },
         onError: (String) -> Unit,
     ) {
         val token = runtimeToken
         val scriptOwner = loadedCharacterScriptExtensionId
-        val scriptCapability = scriptOwner?.let { extensionHost.capabilityToken(it) }
+        val scriptCapability = expectedScriptCapability
         token?.let { sessionWrites.revoke(it) }
         sessionWriteScope.launch {
             try {

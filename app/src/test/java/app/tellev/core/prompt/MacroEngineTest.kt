@@ -13,6 +13,31 @@ class MacroEngineTest {
     private val engine = DefaultMacroEngine()
 
     @Test
+    fun `pick is stable across engines and uses each source offset`() {
+        val scoped = context.copy(sessionId = "chat-1", characterId = "alice")
+        val source = List(32) { "{{pick::a::b}}" }.joinToString("|")
+        val first = engine.expand(source, scoped)
+
+        assertEquals(first, DefaultMacroEngine().expand(source, scoped))
+        assertEquals(setOf("a", "b"), first.split('|').toSet())
+        val commaList = "{{Pick:Alpha,Beta,Gamma}}"
+        val choice = engine.expand(commaList, scoped)
+        assertTrue(choice in listOf("Alpha", "Beta", "Gamma"))
+        assertEquals(choice, engine.expand(commaList, scoped))
+        assertEquals("a,b", engine.expand("""{{PICK:a\,b}}""", scoped))
+    }
+
+    @Test
+    fun `list random and roll prefixes accept mixed case and both separators`() {
+        assertTrue(engine.expand("{{RANDOM::a::b}}", context) in listOf("a", "b"))
+        assertTrue(engine.expand("{{Random:a,b}}", context) in listOf("a", "b"))
+        assertTrue(engine.expand("{{random:a,b::c}}", context) in listOf("a,b", "c"))
+        assertTrue(engine.expand("{{random:a::b}}", context) in listOf("a", "b"))
+        assertTrue(engine.expand("{{RANDOM:1-10}}", context).toInt() in 1..10)
+        assertEquals("1", engine.expand("{{ROLL::1d1}}", context))
+    }
+
+    @Test
     fun `standard macros are case-insensitive like SillyTavern`() {
         // Every macro regex in ST's macros.js carries /i, and real cards very
         // commonly write {{Char}} / {{Description}}. Exact matching left those

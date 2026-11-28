@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Helpers for creating, greeting-upgrading, and variable-initializing chat sessions.
@@ -68,10 +70,11 @@ internal object ChatSessionInit {
             },
         )
 
-        val initialized = session.withTavernInitVariables(
+        val regexScripts = globalScripts ?: dataStore.readGlobalRegexScripts()
+        val initialized = withContext(Dispatchers.Default) { session.withTavernInitVariables(
             character = character,
             worldBooks = listOfNotNull(character.characterBook),
-        ).withProcessedGreeting(character, personaName, promptEngine, preset, globalScripts ?: dataStore.readGlobalRegexScripts())
+        ).withProcessedGreeting(character, personaName, promptEngine, preset, regexScripts) }
         dataStore.saveChatSession(initialized)
         return dataStore.readChatSession(initialized.id)
     }
@@ -122,19 +125,25 @@ internal object ChatSessionInit {
         if (first.role != MessageRole.Character && first.role != MessageRole.Assistant) return this
 
         val count = (first.metadata[GREETING_COUNT] as? JsonPrimitive)?.intOrNull ?: 0
-        val mergedSwipes = if (count > 0) first.swipes + greetings.drop(count).filterNot { it in first.swipes }
-        else (first.swipes + greetings)
+        val existingSwipes = if (count > 0) first.swipes else first.swipes
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+        val mergedSwipes = existingSwipes + greetings.drop(count.coerceAtLeast(0)).filterNot { it in existingSwipes }
         if (mergedSwipes == first.swipes) return this
 
         val currentIndex = mergedSwipes.indexOf(first.content).takeIf { it >= 0 }
             ?: first.swipeIndex.coerceIn(0, mergedSwipes.lastIndex)
+        val versions = (first.metadata[GREETING_VERSIONS] as? JsonArray)
+            ?: JsonArray(existingSwipes.indices.map { JsonPrimitive(1) })
         val upgradedFirst = first.copy(
             swipes = mergedSwipes,
             swipeIndex = currentIndex,
             content = mergedSwipes[currentIndex],
+            metadata = JsonObject(first.metadata + mapOf(
+                GREETING_VERSIONS to versions,
+                GREETING_COUNT to JsonPrimitive(mergedSwipes.size),
+            )),
         )
         return copy(messages = listOf(upgradedFirst) + messages.drop(1))
     }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.conflate
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageReasoning
@@ -20,10 +22,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -34,6 +40,7 @@ import kotlin.coroutines.coroutineContext
  * cache key, so it must change whenever the rendered result can change
  * (message content via [parts], card, preset, user name, depth, phase).
  */
+@kotlinx.serialization.Serializable
 internal data class RenderInputs(
     val parts: MessageReasoning.Parts,
     val role: MessageRole,
@@ -77,6 +84,16 @@ internal data class MessageRenderState(
  *   ceiling bounds how long a fully busy pool may delay the start;
  * - past the execution budget the message degrades to regex-free parsing
  *   (still fully readable, tags shown as text) instead of freezing the app;
+ * - isolation in the killable `:message_render` process is a finalized-message
+ *   guarantee: [rememberRenderedSegments] may dispatch it, while the 80 ms
+ *   streaming frames of [rememberStreamingRenderedSegments] always stay on the
+ *   local workers — a frame must never pay JSON encode + binder + process
+ *   round trip per snapshot. Both paths run the same
+ *   [renderMessagePartsLocal] computation, so the final message matches the
+ *   streamed frames;
+ * - card/preset/global `regex_scripts` arrays whose rules are all disabled
+ *   (or empty) do not force isolation: they are display-equivalent to having
+ *   no third-party rules at all;
  * - the degraded result is cached for a short retry window only (a
  *   catastrophic rule is not re-run on every scroll), then dropped: the next
  *   lookup recomputes, so a transient timeout gets a second chance;
@@ -97,7 +114,7 @@ internal object ChatMessageRenderCache {
 
     /** Dedicated workers: catastrophic regexes can pin these, never the UI. */
     private val workers = ThreadPoolExecutor(
-        2, 2, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(),
+        2, 2, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(64),
     ) { r ->
         Thread(r, "msg-regex-render").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
     }
@@ -140,6 +157,8 @@ internal object ChatMessageRenderCache {
     internal fun cached(inputs: RenderInputs): List<TavernRenderSegment>? =
         cachedState(inputs)?.segments
 
+    internal fun cancelGroup(group: String) { groupJobs.remove(group)?.cancel() }
+
     private fun store(inputs: RenderInputs, result: MessageRenderState) {
         synchronized(cache) {
             lru[inputs] = result
@@ -161,23 +180,45 @@ internal object ChatMessageRenderCache {
      * the same inputs into one run. Cancels the previous job of [group]
      * (its result is dropped) so streaming bubbles always render the newest
      * text. The suspended caller waits until a cached result exists.
+     *
+     * [allowIsolation] is passed through to [computeStateAndAwait]; callers
+     * that render a finalized message keep the default, streaming frames pass
+     * `false`.
      */
     internal suspend fun computeAndAwait(
         inputs: RenderInputs,
         group: String,
+        allowIsolation: Boolean = true,
         compute: () -> List<TavernRenderSegment>,
-    ): List<TavernRenderSegment> = computeStateAndAwait(inputs, group, compute).segments
+    ): List<TavernRenderSegment> = computeStateAndAwait(inputs, group, allowIsolation, compute).segments
 
+    /**
+     * Runs [compute] on the shared render workers under the execution budget.
+     *
+     * [allowIsolation] only gates the killable renderer process: when it is
+     * `true` and [needsRenderIsolation] holds for [inputs], the compute runs
+     * inside [MessageRenderProcess.withCancellation] so a catastrophic
+     * third-party regex can be killed. Streaming frames pass `false` and render
+     * on the local workers instead, avoiding a JSON encode, a binder round trip
+     * and possible process teardown/rebind on every 80 ms snapshot. The budget,
+     * admission ceiling, cancellation and degraded fallback are identical in
+     * both modes.
+     */
     internal suspend fun computeStateAndAwait(
         inputs: RenderInputs,
         group: String,
+        allowIsolation: Boolean = true,
         compute: () -> List<TavernRenderSegment>,
     ): MessageRenderState {
         cachedState(inputs)?.let { return it }
         val job = synchronized(cache) {
             cachedState(inputs)?.let { return it }
             inFlight[inputs]?.let { return@synchronized it }
+            val previous = groupJobs[group]
             val created = scope.async(start = CoroutineStart.LAZY) {
+                // Let cancellation release the previous renderer connection
+                // before the replacement binds or submits its own request.
+                previous?.join()
                 // The budget measures execution, not queue wait: the deadline is
                 // only armed once the worker actually starts the compute. Before
                 // that, the admission ceiling bounds how long a busy pool may
@@ -185,20 +226,44 @@ internal object ChatMessageRenderCache {
                 // message without its pipeline ever running).
                 val submittedAt = System.nanoTime()
                 val startedAt = java.util.concurrent.atomic.AtomicLong()
-                val future = CompletableFuture.supplyAsync<List<TavernRenderSegment>?>({
-                    // Never zero: 0 is the "not started yet" sentinel below.
-                    startedAt.set(System.nanoTime().coerceAtLeast(1L))
-                    compute()
-                }, workers)
+                val doneSignal = CompletableFuture<Void>()
+                val cancellation = RenderCancellation()
+                val future = object : FutureTask<List<TavernRenderSegment>>({
+                    // Isolation is a finalized-message guarantee only: a streaming
+                    // frame passes allowIsolation = false and renders locally.
+                    if (allowIsolation && needsRenderIsolation(inputs)) {
+                        MessageRenderProcess.withCancellation(cancellation) {
+                            MessageRenderProcess.prepare(inputs)
+                            startedAt.set(System.nanoTime().coerceAtLeast(1L))
+                            compute()
+                        }
+                    } else {
+                        // Ordinary messages and streaming frames keep the local worker path.
+                        startedAt.set(System.nanoTime().coerceAtLeast(1L))
+                        compute()
+                    }
+                }) {
+                    override fun done() { doneSignal.complete(null) }
+                }
                 // One completion signal; the loop below may wait on it several
                 // times (admission phase, then execution phase).
-                val doneSignal = CompletableFuture<Void>()
-                future.whenComplete { _, _ -> doneSignal.complete(null) }
+                fun cancelWork() {
+                    cancellation.cancel()
+                    future.cancel(true)
+                    workers.remove(future)
+                }
                 var outcome: List<TavernRenderSegment>? = null
                 var degrade = false
                 var started = false
                 var deadlineNanos = submittedAt + ADMISSION_CEILING_MS * 1_000_000
                 try {
+                    // A full queue suspends admission; cancelled/superseded tasks
+                    // are removed immediately rather than accumulating runnables.
+                    var admitted = false
+                    while (!admitted && System.nanoTime() < deadlineNanos) {
+                        try { workers.execute(future); admitted = true }
+                        catch (_: RejectedExecutionException) { delay(10) }
+                    }
                     while (true) {
                         if (!started && startedAt.get() != 0L) {
                             // The worker just picked the compute up: re-arm the
@@ -211,7 +276,7 @@ internal object ChatMessageRenderCache {
                         }
                         val remainingMs = (deadlineNanos - System.nanoTime() + 999_999) / 1_000_000
                         if (remainingMs <= 0) {
-                            future.cancel(false)
+                            cancelWork()
                             degrade = true
                             break
                         }
@@ -228,7 +293,7 @@ internal object ChatMessageRenderCache {
                         }
                         if (fired != null && future.isDone) {
                             outcome = try {
-                                if (future.isCompletedExceptionally) null else future.get()
+                                future.get()
                             } catch (_: Exception) {
                                 null
                             }
@@ -239,7 +304,7 @@ internal object ChatMessageRenderCache {
                     // Caller went away (superseded streaming render, closed
                     // chat): still free the worker queue like the original
                     // single-wait version did.
-                    future.cancel(false)
+                    cancelWork()
                     throw e
                 }
                 // Timeout or crash: degrade to regex-free parsing. The degraded
@@ -255,7 +320,7 @@ internal object ChatMessageRenderCache {
                 result
             }
             inFlight[inputs] = created
-            val previous = groupJobs.put(group, created)
+            groupJobs[group] = created
             previous?.cancel()
             created.invokeOnCompletion {
                 inFlight.remove(inputs, created)
@@ -272,6 +337,11 @@ internal object ChatMessageRenderCache {
  * The message bubble's rendered segments. Synchronous on cache hit (the
  * common case: scrolling, re-entering the chat). A cache miss has no body
  * segments until the worker commits a ready or final degraded result.
+ *
+ * This is the finalized-message path: [ChatMessageRenderCache.computeStateAndAwait]
+ * keeps its default `allowIsolation = true`, so enabled third-party regexes
+ * may run in the killable renderer process. Streaming must use
+ * [rememberStreamingRenderedSegments] instead (local workers only).
  */
 @Composable
 internal fun rememberRenderedSegments(
@@ -288,10 +358,71 @@ internal fun rememberRenderedSegments(
     DisposableEffect(binding, sizes) { onDispose { sizes?.remove(binding) } }
     LaunchedEffect(inputs, group) {
         committed.value = display
-        val result = ChatMessageRenderCache.computeStateAndAwait(inputs, group, compute)
+        // Finalized message: keep the default allowIsolation = true.
+        val result = ChatMessageRenderCache.computeStateAndAwait(inputs, group, compute = compute)
         coroutineContext.ensureActive()
         if (sizes == null) committed.value = result
         else sizes.deliver(binding) { committed.value = result }
     }
     return rememberUpdatedState(display)
+}
+
+/**
+ * Compute one streaming frame without risking local worker-pool exhaustion.
+ *
+ * When enabled third-party regexes are present ([needsRenderIsolation]), streaming
+ * frames skip unkillable local regex execution and degrade to the linear,
+ * regex-free parser ([renderMessagePartsUnregulated]) without polluting the
+ * finalized-message cache. Once generation completes, [rememberRenderedSegments]
+ * runs the full third-party regex pipeline inside the killable `:message_render`
+ * process. Cards/presets without enabled third-party regexes keep running
+ * [renderMessagePartsLocal] on the shared local workers.
+ */
+internal suspend fun computeStreamingRenderState(
+    inputs: RenderInputs,
+    group: String,
+): MessageRenderState = if (needsRenderIsolation(inputs)) {
+    withContext(Dispatchers.Default) {
+        MessageRenderState(
+            inputs = inputs,
+            phase = MessageRenderPhase.Ready,
+            segments = renderMessagePartsUnregulated(inputs.parts, inputs.role),
+        )
+    }
+} else {
+    ChatMessageRenderCache.computeStateAndAwait(inputs, group, allowIsolation = false) {
+        renderMessagePartsLocal(inputs)
+    }
+}
+
+/**
+ * Finish one streaming frame, then render the newest pending snapshot only.
+ *
+ * Streaming frames never enter `:message_render` (an unfinished bubble pushes a
+ * snapshot every ~80 ms) and never execute unkillable third-party regexes on the
+ * shared 2-thread local worker pool (see [computeStreamingRenderState]). Only
+ * finalized messages ([rememberRenderedSegments]) run third-party regexes inside
+ * the killable renderer process.
+ */
+@Composable
+internal fun rememberStreamingRenderedSegments(
+    inputs: RenderInputs,
+    group: String,
+    sizes: ChatPanelSizes?,
+): State<MessageRenderState> {
+    val latest = rememberUpdatedState(inputs)
+    val committed = remember(group) { mutableStateOf(MessageRenderState(inputs, MessageRenderPhase.Pending)) }
+    val binding = remember(group) { Any() }
+    DisposableEffect(group, sizes) {
+        onDispose { ChatMessageRenderCache.cancelGroup(group); sizes?.remove(binding) }
+    }
+    LaunchedEffect(group, sizes) {
+        snapshotFlow { latest.value }.conflate().collect { next ->
+            val result = computeStreamingRenderState(next, group)
+            coroutineContext.ensureActive()
+            if (sizes == null) committed.value = result
+            else sizes.deliver(binding) { committed.value = result }
+        }
+    }
+    return committed
 }

@@ -176,6 +176,21 @@ test('getContext().executeSlashCommands routes to the slash bridge', async () =>
   assert.deepEqual(state.calls.at(-1), { operation: 'triggerSlash', payload: { script: '/setinput 走 slash 通道' } });
 });
 
+test('message scripts can subscribe using the global Tavern event constants', async () => {
+  const { window } = await mountMessage(`<script>
+    eventOn(tavern_events.MESSAGE_RECEIVED, floor => { window.receivedFloor = floor; });
+  </script>`);
+  try {
+    assert.equal(window.tavern_events.MESSAGE_RECEIVED, 'message_received');
+    assert.equal(window.event_types, window.tavern_events);
+    assert.equal(window.TavernHelper.tavern_events, window.tavern_events);
+    assert.equal(window.iframe_events.GENERATION_STARTED, 'js_generation_started');
+    assert.equal(window.TavernHelper.iframe_events, window.iframe_events);
+    await window.eventEmit('message_received', 7);
+    assert.equal(window.receivedFloor, 7);
+  } finally { window.close(); }
+});
+
 test('fixture still matches the sibling 梦鲸思客 preset when it is present', async () => {
   const live = path.resolve(repoRoot, '../梦鲸思客V4-0915.json');
   if (!existsSync(live)) {

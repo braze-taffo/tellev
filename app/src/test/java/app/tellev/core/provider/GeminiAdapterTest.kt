@@ -1,5 +1,6 @@
 package app.tellev.core.provider
 
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
 import app.tellev.core.prompt.PromptBuildResult
@@ -8,6 +9,8 @@ import app.tellev.core.prompt.PromptMessage
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -24,6 +27,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GeminiAdapterTest {
+
+    @Test
+    fun `message images stay with their parts including image only floors`() {
+        val first = inlineImage("first", "AQ==")
+        val second = Attachment("second", "second.jpg", "image/jpeg", "second.jpg")
+        val third = inlineImage("third", "Aw==")
+        val adapter = GeminiAdapter(resolveAttachmentBytes = { if (it == second) byteArrayOf(2) else null })
+        val request = request(
+            PromptMessage(MessageRole.User, content = "first", attachments = listOf(first)),
+            PromptMessage(MessageRole.User, content = "", attachments = listOf(second)),
+            PromptMessage(MessageRole.Assistant, content = "reply"),
+            PromptMessage(MessageRole.User, content = "", attachments = listOf(third)),
+        ).copy(attachments = listOf(inlineImage("legacy", "BA==")))
+
+        assertEquals(Json.parseToJsonElement("""
+            [
+              {"role":"user","parts":[{"text":"first"},{"inlineData":{"mimeType":"image/png","data":"AQ=="}},
+                                     {"inlineData":{"mimeType":"image/jpeg","data":"Ag=="}}]},
+              {"role":"model","parts":[{"text":"reply"}]},
+              {"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"Aw=="}}]}
+            ]
+        """.trimIndent()), adapter.buildPayload(config(), request)["contents"])
+    }
+
+    @Test
+    fun `legacy images append to the last user turn`() {
+        val request = request(
+            PromptMessage(MessageRole.User, content = "old"),
+            PromptMessage(MessageRole.Assistant, content = "reply"),
+            PromptMessage(MessageRole.User, content = "new"),
+            PromptMessage(MessageRole.Assistant, content = "later reply"),
+        ).copy(attachments = listOf(inlineImage("legacy", "AQ==")))
+
+        assertEquals(Json.parseToJsonElement("""
+            [
+              {"role":"user","parts":[{"text":"old"}]},
+              {"role":"model","parts":[{"text":"reply"}]},
+              {"role":"user","parts":[{"text":"new"},{"inlineData":{"mimeType":"image/png","data":"AQ=="}}]},
+              {"role":"model","parts":[{"text":"later reply"}]}
+            ]
+        """.trimIndent()), GeminiAdapter().buildPayload(config(), request)["contents"])
+    }
 
     @Test
     fun `native gemini request merges systems and consecutive roles and parses every part`() = runBlocking {
@@ -116,6 +161,17 @@ class GeminiAdapterTest {
         assertEquals("gemini_safety", failure.error.code)
         assertFalse(failure.error.retryable)
     }
+
+    private fun config() = ProviderConfig(ProviderCatalog.GEMINI, "https://gemini.test", model = "gemini-test")
+
+    private fun request(vararg messages: PromptMessage) = GenerateRequest(
+        prompt = PromptBuildResult(messages.toList(), emptyList(), 512, ProviderCatalog.GEMINI, PromptDiagnostics(emptyList())),
+        preset = GenerationPreset("p", "p", ProviderCatalog.GEMINI),
+    )
+
+    private fun inlineImage(id: String, data: String) = Attachment(
+        id, "$id.png", "image/png", "", metadata = buildJsonObject { put("base64", JsonPrimitive(data)) },
+    )
 
     private fun response(chain: Interceptor.Chain, body: String): Response =
         Response.Builder()

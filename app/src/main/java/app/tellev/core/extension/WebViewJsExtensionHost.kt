@@ -20,10 +20,13 @@ import app.tellev.core.i18n.UiStrings
 import app.tellev.core.prompt.DefaultMacroEngine
 import app.tellev.core.prompt.MacroContext
 import app.tellev.core.prompt.MacroEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
@@ -92,6 +95,7 @@ class WebViewJsExtensionHost(
     }
     private val capabilityTokens = ConcurrentHashMap<String, String>()
     private val declaredPermissions = ConcurrentHashMap<String, Set<ExtensionPermission>>()
+    private val promptablePermissions = ConcurrentHashMap<String, Set<ExtensionPermission>>()
     private val slashCommands = ConcurrentHashMap<String, RegisteredCommand>()
     private val virtualRoutes = ConcurrentHashMap<String, RegisteredRoute>()
 
@@ -194,6 +198,7 @@ class WebViewJsExtensionHost(
     }
 
     /** Mutable so the UI layer can plug in a live context snapshot. */
+    @Volatile
     private var _contextProvider: ExtensionContextProvider? = contextProvider
 
     /** Update the context provider used to answer getContext() from JS. */
@@ -234,6 +239,8 @@ class WebViewJsExtensionHost(
 
                     capabilityTokens[manifest.id] = token
                     declaredPermissions[manifest.id] = manifest.permissions
+                    promptablePermissions[manifest.id] =
+                        if (manifest.allowsRuntimePermissionPrompt) ExtensionPermission.entries.toSet() else emptySet()
                     requests.pendingLoads[manifest.id] = readySignal
 
                     val settingsJson = settingsStore.getSettings(manifest.id)
@@ -368,6 +375,7 @@ class WebViewJsExtensionHost(
                 if (capabilityTokens.remove(manifest.id, token)) {
                     webViews.remove(manifest.id)?.let(::destroyRuntimeWebView)
                     declaredPermissions.remove(manifest.id)
+                    promptablePermissions.remove(manifest.id)
                     settingsCache.remove(manifest.id)
                     slashCommands.entries.removeIf { it.value.extensionId == manifest.id }
                     virtualRoutes.entries.removeIf { it.value.extensionId == manifest.id }
@@ -384,6 +392,7 @@ class WebViewJsExtensionHost(
             // resuming off-main here used to let an old unload clear a new load.
             capabilityTokens.remove(extensionId)
             declaredPermissions.remove(extensionId)
+            promptablePermissions.remove(extensionId)
             settingsCache.remove(extensionId)
             slashCommands.entries.removeIf { it.value.extensionId == extensionId }
             virtualRoutes.entries.removeIf { it.value.extensionId == extensionId }
@@ -783,6 +792,7 @@ class WebViewJsExtensionHost(
                     val response = runCatching {
                         routeApiRequestForExtension(request)
                     }.getOrElse { error ->
+                        if (error is CancellationException) throw error
                         VirtualApiResponse(
                             status = 500,
                             headers = mapOf("Content-Type" to "application/json"),
@@ -811,15 +821,26 @@ class WebViewJsExtensionHost(
                     ?.takeIf { it.isNotBlank() }
                     ?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
                     ?: buildJsonObject { }
-                return dispatchExtensionGeneration(_contextProvider, options, json)
+                return try {
+                    dispatchExtensionGeneration(_contextProvider, options, json)
+                } catch (cancelled: CancellationException) {
+                    // The generation has its own Job. The API call can still answer JS.
+                    currentCoroutineContext().ensureActive()
+                    extensionGenerationError(json, 499, "generation_cancelled", "Generation cancelled")
+                }
             }
 
             return apiRouter.route(request)
         }
 
+        private fun canRequestPermission(permission: ExtensionPermission): Boolean =
+            capabilityTokens[extensionId] == token &&
+                (permission in declaredPermissions[extensionId].orEmpty() ||
+                    permission in promptablePermissions[extensionId].orEmpty())
+
         private suspend fun checkApiPermissions(path: String, requestId: String): Boolean {
             val required = requiredExtensionPermissionForPath(path) ?: return true
-            if (required !in declaredPermissions[extensionId].orEmpty()) {
+            if (!canRequestPermission(required)) {
                 deliverApiResponseToJs(
                     requestId,
                     VirtualApiResponse(403, body = "{\"error\":\"${required.name} permission is not declared by this module\"}"),
@@ -875,7 +896,7 @@ class WebViewJsExtensionHost(
         @JavascriptInterface
         fun hasPermission(permission: String): Boolean {
             val perm = runCatching { ExtensionPermission.valueOf(permission) }.getOrNull() ?: return false
-            if (perm !in declaredPermissions[extensionId].orEmpty()) return false
+            if (!canRequestPermission(perm)) return false
             return runBlocking { permissionManager.hasPermission(extensionId, perm) }
         }
 
@@ -894,7 +915,7 @@ class WebViewJsExtensionHost(
                 scope.launch(Dispatchers.Main) { deliverPermissionResultJs(requestId, false) }
                 return
             }
-            if (perm !in declaredPermissions[extensionId].orEmpty()) {
+            if (!canRequestPermission(perm)) {
                 reportExtensionLog(
                     extensionId,
                     "warning",
@@ -948,6 +969,12 @@ class WebViewJsExtensionHost(
         }
 
         // ── SillyTavern / 酒馆助手 shim bridge methods ──────────────────
+
+        @JavascriptInterface
+        fun stStopGeneration(generationId: String): Boolean {
+            if (capabilityTokens[extensionId] != token) return false
+            return _contextProvider?.stopGeneration(generationId.ifEmpty { null }) ?: false
+        }
 
         private fun hasStorageBridgeAccess(operation: String): Boolean {
             requireCurrentRuntime()

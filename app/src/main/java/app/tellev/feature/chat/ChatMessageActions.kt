@@ -12,10 +12,19 @@ import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.feature.chat.ChatSessionInit.withProcessedGreeting
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.JsonArray
 
 /**
  * Handles operations on chat messages: swiping, editing, deleting, and message transformations.
@@ -23,7 +32,43 @@ import kotlinx.serialization.json.put
 internal class ChatMessageActions(
     private val sessionRuntime: ChatSessionRuntime,
     private val promptEngine: PromptEngine = DefaultPromptEngine(),
+    private val getCurrentState: (() -> ChatUiState)? = null,
 ) {
+    private val preparations = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
+    private val actionOrder = Any()
+    private var preparationTail: Job? = null
+
+    private fun prepare(onError: (String) -> Unit, action: suspend () -> Unit) {
+        // Accepted edits outlive UI teardown just like accepted storage writes.
+        val job: Job
+        synchronized(actionOrder) {
+            val previous = preparationTail
+            job = sessionRuntime.sessionWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try { previous?.join(); action() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { onError(error.message.orEmpty()) }
+            }
+            preparationTail = job
+            preparations.add(job)
+        }
+        job.invokeOnCompletion {
+            preparations.remove(job)
+            synchronized(actionOrder) { if (preparationTail === job) preparationTail = null }
+        }
+    }
+
+    suspend fun awaitPreparations() {
+        withTimeoutOrNull(5_000L) { preparations.toList().joinAll() }
+    }
+
+    private fun needsWorker(state: ChatUiState, text: String): Boolean {
+        if (text.length > 4096 || "{{" in text || state.globalRegexScripts.isNotEmpty()) return true
+        if ((state.selectedPreset?.extensions?.get("regex_scripts") as? JsonArray)?.isNotEmpty() == true) return true
+        val raw = state.selectedCharacter?.raw ?: return false
+        val data = raw["data"] as? JsonObject ?: raw
+        return ((data["extensions"] as? JsonObject)?.get("regex_scripts") as? JsonArray)?.isNotEmpty() == true
+    }
+
     fun swipeMessage(
         messageIndex: Int,
         direction: Int,
@@ -34,31 +79,32 @@ internal class ChatMessageActions(
         onSwipeCommitted: suspend (updatedMessage: ChatMessage) -> Unit,
     ) {
         if (state.isLoading) return
-        val messages = state.messages.toMutableList()
-
-        if (messageIndex !in messages.indices) return
-        val message = messages[messageIndex]
-
-        if (message.swipes.isEmpty()) return
-
-        val newSwipeIndex = when (direction) {
-            -1 -> if (message.swipeIndex > 0) message.swipeIndex - 1 else message.swipes.size - 1
-            1 -> if (message.swipeIndex < message.swipes.size - 1) message.swipeIndex + 1 else 0
-            else -> return
-        }
-
-        val updatedMessage = message.selectReasoningSwipe(newSwipeIndex)
-        messages[messageIndex] = updatedMessage
-
+        val messageId = state.messages.getOrNull(messageIndex)?.id ?: return
         val session = state.currentSession ?: return
-        val selectedSession = session.copy(messages = messages)
-        val updatedSession = if (messageIndex == 0) state.selectedCharacter?.let {
-            selectedSession.withProcessedGreeting(it, state.selectedPersona?.name ?: "User", promptEngine, state.selectedPreset, state.globalRegexScripts)
-        } ?: selectedSession else selectedSession
-
-        val commit = sessionRuntime.scheduleUiMutation(session, updatedSession, onSessionUpdated, onError) ?: return
-        sessionRuntime.launchAfterCommit(scope, commit, onError) {
-            onSwipeCommitted(updatedSession.messages[messageIndex])
+        val token = sessionRuntime.currentRuntimeToken(session.id)
+        prepare(onError) {
+            sessionRuntime.requireMessageRuntime(token, session.id)
+            val current = getCurrentState?.invoke() ?: state
+            val base = current.currentSession ?: return@prepare
+            val index = base.messages.indexOfFirst { it.id == messageId }.takeIf { it >= 0 } ?: return@prepare
+            val message = base.messages[index]
+            if (message.swipes.isEmpty()) return@prepare
+            val newIndex = when (direction) {
+                -1 -> (message.swipeIndex - 1).let { if (it < 0) message.swipes.lastIndex else it }
+                1 -> (message.swipeIndex + 1).let { if (it > message.swipes.lastIndex) 0 else it }
+                else -> return@prepare
+            }
+            val messages = base.messages.toMutableList().also { it[index] = message.selectReasoningSwipe(newIndex) }
+            val selected = base.copy(messages = messages)
+            fun processGreeting(): ChatSession =
+                if (index == 0) current.selectedCharacter?.let {
+                    selected.withProcessedGreeting(it, current.selectedPersona?.name ?: "User", promptEngine, current.selectedPreset, current.globalRegexScripts)
+                } ?: selected else selected
+            val updated = if (index == 0 && needsWorker(current, messages[index].content))
+                withContext(Dispatchers.Default) { processGreeting() } else processGreeting()
+            sessionRuntime.requireMessageRuntime(token, base.id)
+            val commit = sessionRuntime.scheduleUiMutation(base, updated, onSessionUpdated, onError) ?: return@prepare
+            sessionRuntime.launchAfterCommit(scope, commit, onError) { onSwipeCommitted(updated.messages[index]) }
         }
     }
 
@@ -95,18 +141,29 @@ internal class ChatMessageActions(
             return
         }
 
-        val character = state.selectedCharacter
-        val processed = promptEngine.processChatText(newContent, message.role, character, state.selectedPreset,
-            character?.let { ChatTextProcessing.context(it, session, state.selectedPersona?.name ?: "User", state.selectedPersona, state.globalRegexScripts) }
-                ?: app.tellev.core.prompt.MacroContext(userName = state.selectedPersona?.name ?: "User",
-                    localVariables = session.metadata["variables"] as? JsonObject, globalRegexScripts = state.globalRegexScripts),
-            depth = visibleRegexDepth(state.messages, messageIndex), isEdit = true)
-        val updatedMessage = editedChatMessage(message, processed.text)
-        messages[messageIndex] = updatedMessage
-        val updatedSession = session.copy(messages = messages, metadata = JsonObject(session.metadata + ("variables" to processed.localVariables)))
-        val commit = sessionRuntime.scheduleUiMutation(session, updatedSession, onSessionUpdated, onError) ?: return
-        sessionRuntime.launchAfterCommit(scope, commit, onError) {
-            onEditCommitted(updatedMessage)
+        val token = sessionRuntime.currentRuntimeToken(session.id)
+        prepare(onError) {
+            sessionRuntime.requireMessageRuntime(token, session.id)
+            val current = getCurrentState?.invoke() ?: state
+            val base = current.currentSession ?: return@prepare
+            val index = base.messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: return@prepare
+            val selected = base.messages[index]
+            val character = current.selectedCharacter
+            fun processEdit() =
+                promptEngine.processChatText(newContent, selected.role, character, current.selectedPreset,
+                    character?.let { ChatTextProcessing.context(it, base, current.selectedPersona?.name ?: "User", current.selectedPersona, current.globalRegexScripts) }
+                        ?: app.tellev.core.prompt.MacroContext(userName = current.selectedPersona?.name ?: "User",
+                            localVariables = base.metadata["variables"] as? JsonObject, globalRegexScripts = current.globalRegexScripts),
+                    depth = visibleRegexDepth(base.messages, index), isEdit = true)
+            val processed = if (needsWorker(current, newContent)) withContext(Dispatchers.Default) { processEdit() } else processEdit()
+            sessionRuntime.requireMessageRuntime(token, base.id)
+            val updatedMessage = editedChatMessage(selected, processed.text)
+            val originalVariables = base.metadata["variables"] as? JsonObject ?: JsonObject(emptyMap())
+            val updated = base.copy(messages = base.messages.toMutableList().also { it[index] = updatedMessage },
+                metadata = if (processed.localVariables == originalVariables) base.metadata
+                    else JsonObject(base.metadata + ("variables" to processed.localVariables)))
+            val commit = sessionRuntime.scheduleUiMutation(base, updated, onSessionUpdated, onError) ?: return@prepare
+            sessionRuntime.launchAfterCommit(scope, commit, onError) { onEditCommitted(updatedMessage) }
         }
     }
 

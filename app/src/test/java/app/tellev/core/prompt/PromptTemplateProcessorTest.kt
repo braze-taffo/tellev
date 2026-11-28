@@ -285,6 +285,25 @@ class PromptTemplateProcessorTest {
     }
 
     @Test
+    fun `generateEnabled false skips instructions and EJS rendering`() {
+        val processor = DefaultPromptTemplateProcessor(EjsTemplateSettings(generateEnabled = false))
+        val messages = listOf(
+            PromptMessage(role = MessageRole.System, content = "<%= 'rendered' %>"),
+            PromptMessage(role = MessageRole.User, content = "Ask about academy."),
+        )
+        val request = PromptTemplateRequest(
+            messages = messages,
+            context = MacroContext(),
+            metadata = buildJsonObject { },
+            worldEntries = listOf(
+                PromptTemplateWorldEntry(id = "regex", content = "[GENERATE:REGEX:academy:BEFORE]\nRegex note."),
+            ),
+        )
+
+        assertEquals(PromptTemplateResult(messages = messages), processor.process(request))
+    }
+
+    @Test
     fun `process skips EJS rendering when renderEnabled is false`() {
         val processor = DefaultPromptTemplateProcessor(
             ejsSettings = EjsTemplateSettings(renderEnabled = false),

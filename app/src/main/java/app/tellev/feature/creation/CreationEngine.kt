@@ -20,6 +20,11 @@ import app.tellev.core.provider.presetCategoryForProvider
 import app.tellev.core.provider.supportsChatGeneration
 import app.tellev.core.security.SecretStore
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -153,7 +158,7 @@ internal fun visibleCreationStream(raw: String, providerReasoning: String): Crea
             assistantMessage = proseWithoutToolBlocks(parts.body))
     }
     val opening = Regex("""^\s*<(think|reasoning)>""", RegexOption.IGNORE_CASE).find(raw)
-    if (opening != null && parts.status == "ambiguous") {
+    if (opening != null && (parts.status == "ambiguous" || parts.status == "unclosed")) {
         val inlineReasoning = raw.substring(opening.range.last + 1)
         return CreationStreamUpdate(UiStrings.get(S.creng_phase_model_thinking), reasoning = listOf(providerReasoning, inlineReasoning)
             .filter(String::isNotBlank).joinToString("\n\n"))
@@ -549,18 +554,27 @@ internal class CreationEngine(
         var lastDeltaMillis: Long? = null
         var deltaCount = 0
         var lastPublishedAt = 0L
-        var publishedOutput = false
-        var publishedAssistantMessage = false
+        var published = false
+        var sawTextDelta = false
+        var sawReasoningDelta = false
+        val previewScope = CoroutineScope(currentCoroutineContext())
+        var pendingPreview: Job? = null
         fun elapsedMillis() = (System.nanoTime() - requestStartedAt) / 1_000_000
         fun publish(force: Boolean = false) {
+            val now = elapsedMillis()
+            if (!force && published && now - lastPublishedAt < 80) {
+                if (pendingPreview == null) pendingPreview = previewScope.launch {
+                    delay((80 - (now - lastPublishedAt)).coerceAtLeast(1))
+                    pendingPreview = null
+                    publish(force = true)
+                }
+                return
+            }
+            pendingPreview?.cancel()
+            pendingPreview = null
             val visible = visibleCreationStream(deltas.toString(), reasoningDeltas.toString())
-            val now = System.currentTimeMillis()
-            val firstVisibleText = (visible.output.isNotBlank() && !publishedOutput) ||
-                (visible.assistantMessage.isNotBlank() && !publishedAssistantMessage)
-            if (!force && !firstVisibleText && now - lastPublishedAt < 80) return
             lastPublishedAt = now
-            publishedOutput = publishedOutput || visible.output.isNotBlank()
-            publishedAssistantMessage = publishedAssistantMessage || visible.assistantMessage.isNotBlank()
+            published = true
             onProgress(visible.copy(
                 phase = phasePrefix + visible.phase,
                 elapsedMillis = elapsedMillis(), firstDeltaMillis = firstDeltaMillis,
@@ -569,6 +583,7 @@ internal class CreationEngine(
         }
         onProgress(CreationStreamUpdate(phasePrefix + UiStrings.get(S.creng_phase_waiting_model)))
         var retriedConnect = false
+        try {
         do {
             var retryConnect = false
             adapter.streamGenerate(
@@ -589,7 +604,11 @@ internal class CreationEngine(
                             deltaCount++
                             lastDeltaMillis = elapsedMillis()
                             if (firstDeltaMillis == null) firstDeltaMillis = lastDeltaMillis
-                            publish()
+                            val firstChannelDelta = (chunk.text.isNotEmpty() && !sawTextDelta) ||
+                                (chunk.reasoning.isNotEmpty() && !sawReasoningDelta)
+                            sawTextDelta = sawTextDelta || chunk.text.isNotEmpty()
+                            sawReasoningDelta = sawReasoningDelta || chunk.reasoning.isNotEmpty()
+                            publish(force = firstChannelDelta)
                         }
                     }
                     is GenerateChunk.Completed -> {
@@ -622,6 +641,7 @@ internal class CreationEngine(
             }
             retriedConnect = retriedConnect || retryConnect
         } while (retryConnect)
+        } finally { pendingPreview?.cancel(); pendingPreview = null }
         val raw = (completed?.takeIf(String::isNotBlank) ?: deltas.toString())
         if (raw.isBlank() && completedToolCalls.isNullOrEmpty()) {
             val reasoning = completedReasoning?.takeIf(String::isNotBlank) ?: reasoningDeltas.toString()

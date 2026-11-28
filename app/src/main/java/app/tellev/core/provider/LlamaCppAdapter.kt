@@ -105,7 +105,7 @@ class LlamaCppAdapter(
                 if (request.stream) {
                     // llama.cpp uses SSE format: data: {"content":"...","stop":false}
                     val source = response.body?.source()
-                    var fullText = ""
+                    val fullText = StringBuilder()
 
                     while (source != null && !source.exhausted()) {
                         coroutineContext.ensureActive()
@@ -131,7 +131,7 @@ class LlamaCppAdapter(
                         }
 
                         if (parsed.content.isNotEmpty()) {
-                            fullText += parsed.content
+                            fullText.append(parsed.content)
                             emit(GenerateChunk.Delta(parsed.content))
                         }
 
@@ -140,7 +140,7 @@ class LlamaCppAdapter(
                         }
                     }
 
-                    emit(GenerateChunk.Completed(fullText))
+                    emit(GenerateChunk.Completed(fullText.toString()))
                 } else {
                     // Non-streaming: read the entire response body
                     val body = response.body?.string().orEmpty()

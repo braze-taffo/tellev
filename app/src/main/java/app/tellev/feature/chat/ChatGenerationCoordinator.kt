@@ -30,10 +30,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -41,6 +45,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 internal data class ActiveRegeneration(
     val messageId: String,
@@ -59,7 +64,9 @@ internal class ChatGenerationCoordinator(
     private val sessionRuntime: ChatSessionRuntime,
     private val runtimeResolver: GenerationRuntimeResolver,
     private val memoryService: MemoryService,
+    private val awaitMessagePreparations: suspend () -> Unit = {},
 ) {
+    @Volatile
     var generationJob: Job? = null
         private set
 
@@ -68,6 +75,9 @@ internal class ChatGenerationCoordinator(
 
     var activeRegeneration: ActiveRegeneration? = null
         private set
+
+    private var streamingPublisher: StreamingTextPublisher? = null
+    private val activeExtensionGenerations = ConcurrentHashMap<String, Job>()
 
     val isGenerating: Boolean
         get() = generationJob?.isActive == true
@@ -124,6 +134,7 @@ internal class ChatGenerationCoordinator(
 
         scope.launch(start = CoroutineStart.LAZY) {
             try {
+                awaitMessagePreparations()
                 characterScriptJob?.join()
                 sessionRuntime.flushSessionWrites(session.id, extensionHost)
                 check(uiState.value.currentSession?.id == session.id) { "生成所属会话已经切换" }
@@ -165,11 +176,11 @@ internal class ChatGenerationCoordinator(
                     }
                 }
 
-                val processedInput = if (regenerationInput == null) promptEngine.processChatText(
+                val processedInput = if (regenerationInput == null) withContext(Dispatchers.Default) { promptEngine.processChatText(
                     messageText, messageRole, character, preset,
                     ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts),
                     isEdit = regexIsEdit,
-                ) else null
+                ) } else null
                 val inputMessage = regenerationInput ?: CharacterRegexApplier.markNormalProcessed(ChatMessage(
                     id = generateMessageId(),
                     role = messageRole,
@@ -300,6 +311,7 @@ internal class ChatGenerationCoordinator(
                     // The history helper retains a non-tail input; do not append it again.
                     inputAlreadyInHistory = !isRegeneration && messageRole == MessageRole.User &&
                         promptInputIndex != promptMessages.lastIndex,
+                    attachments = if (isRegeneration || messageRole == MessageRole.User) promptInput.attachments else emptyList(),
                     providerType = config.providerType,
                     metadata = JsonObject(
                         ChatPromptBuilder.buildPromptMetadata(
@@ -338,25 +350,28 @@ internal class ChatGenerationCoordinator(
                 ), adapter)
                 val flow = adapter.streamGenerate(prepared.config, prepared.request)
 
-                var accumulatedText = ""
-                var accumulatedReasoning = ""
+                val publisher = StreamingTextPublisher(CoroutineScope(coroutineContext)) { body, reasoning ->
+                    uiState.update { if (it.currentSession?.id == session.id && it.isGenerating)
+                        it.copy(streamingText = body, streamingReasoning = reasoning) else it }
+                }
+                streamingPublisher = publisher
 
                 flow.collect { chunk ->
                     when (chunk) {
                         is GenerateChunk.Delta -> {
-                            accumulatedText += chunk.text
-                            accumulatedReasoning += chunk.reasoning
-                            uiState.update { it.copy(streamingText = accumulatedText, streamingReasoning = accumulatedReasoning) }
+                            publisher.append(chunk.text, chunk.reasoning)
                         }
                         is GenerateChunk.Completed -> {
+                            publisher.flush()
+                            publisher.close()
                             // 服务商 HTTP 200 但响应体为空（网关/中转站错误帧被适配器吞掉、
                             // 内容拦截等）：显式报错，不再把空气泡持久化进会话。
                             val rawFinalText = chunk.text
                             val parts = MessageReasoning.fromResponse(rawFinalText, chunk.reasoning)
                             val finalBase = uiState.value.currentSession?.takeIf { it.id == updatedSession.id } ?: updatedSession
-                            val processedFinal = promptEngine.processChatText(parts.body, MessageRole.Character, character, preset,
+                            val processedFinal = withContext(Dispatchers.Default) { promptEngine.processChatText(parts.body, MessageRole.Character, character, preset,
                                 ChatTextProcessing.context(character, finalBase, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts),
-                                expandMacros = false)
+                                expandMacros = false) }
                             val finalText = processedFinal.text
                             if (finalText.isBlank()) {
                                 activeRegeneration = null
@@ -382,6 +397,11 @@ internal class ChatGenerationCoordinator(
                             val regeneratedIndex = regeneration?.let { active ->
                                 baseMessages.indexOfFirst { it.id == active.messageId }
                             } ?: -1
+                            val generatedMessageId = if (regeneration != null && regeneratedIndex >= 0) {
+                                regeneration.messageId
+                            } else {
+                                generateMessageId()
+                            }
                             val finalMessages = if (regeneration != null && regeneratedIndex >= 0) {
                                 baseMessages.toMutableList().also { messages ->
                                     messages[regeneratedIndex] = CharacterRegexApplier.markNormalProcessed(
@@ -392,7 +412,7 @@ internal class ChatGenerationCoordinator(
                                 }
                             } else {
                                 baseMessages + CharacterRegexApplier.markNormalProcessed(ChatMessage(
-                                    id = generateMessageId(),
+                                    id = generatedMessageId,
                                     role = MessageRole.Character,
                                     name = character.name,
                                     content = finalText,
@@ -409,10 +429,12 @@ internal class ChatGenerationCoordinator(
                                 .copy(messages = finalMessages,
                                     metadata = JsonObject(finalBase.metadata + ("variables" to processedFinal.localVariables)))
 
+                            var committedSession = finalSession
                             sessionRuntime.persistSessionMutation(
                                 latestSession?.takeIf { it.id == updatedSession.id } ?: updatedSession,
                                 finalSession,
                             ) { updated ->
+                                committedSession = updated
                                 uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
                             }
                             activeRegeneration = null
@@ -424,13 +446,17 @@ internal class ChatGenerationCoordinator(
                                     streamingReasoning = "",
                                 )
                             }
-                            val assistantMessageIndex = if (regeneratedIndex >= 0) regeneratedIndex else finalMessages.lastIndex
+                            // Resolve the emitted index from the post-merge session: an extension may
+                            // have inserted or deleted floors concurrently while generating.
+                            val assistantMessageIndex = committedSession.messages.indexOfFirst { it.id == generatedMessageId }
                             val eventType = if (regeneratedIndex >= 0) "swipe" else "normal"
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, assistantMessageIndex, eventType)
-                            if (regeneratedIndex >= 0) {
-                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_SWIPED, assistantMessageIndex)
+                            if (assistantMessageIndex >= 0) {
+                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, assistantMessageIndex, eventType)
+                                if (regeneratedIndex >= 0) {
+                                    ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_SWIPED, assistantMessageIndex)
+                                }
+                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, assistantMessageIndex, eventType)
                             }
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, assistantMessageIndex, eventType)
                             sessionRuntime.flushSessionWrites(finalSession.id, extensionHost)
                             scope.launch {
                                 try {
@@ -466,9 +492,10 @@ internal class ChatGenerationCoordinator(
                                 }
                             }
                             uiState.update { it.copy(isGenerating = false) }
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_ENDED, finalMessages.size)
+                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_ENDED, committedSession.messages.size)
                         }
                         is GenerateChunk.Failed -> {
+                            publisher.close()
                             activeRegeneration = null
                             uiState.update {
                                 it.copy(
@@ -499,6 +526,8 @@ internal class ChatGenerationCoordinator(
                 // A cancelled request may finish after a new request has started.
                 // Only the job that still owns generation may clear its state.
                 if (generationJob === coroutineContext[Job]) {
+                    streamingPublisher?.close()
+                    streamingPublisher = null
                     generationJob = null
                     activeRegeneration = null
                     uiState.update {
@@ -537,15 +566,64 @@ internal class ChatGenerationCoordinator(
         uiState: MutableStateFlow<ChatUiState>,
         scope: CoroutineScope,
     ) {
+        if (generationJob == null && interruptionJob?.isActive == true) return
+        streamingPublisher?.flush()
+        streamingPublisher?.close()
+        streamingPublisher = null
         generationJob?.cancel()
         generationJob = null
 
         val state = uiState.value
         val regeneration = activeRegeneration
         activeRegeneration = null
+        val token = sessionRuntime.currentRuntimeToken(state.currentSession?.id)
+        interruptionJob = sessionRuntime.sessionWriteScope.launch {
+            try {
+                finishInterruptedGeneration(state, regeneration, uiState, scope) {
+                    sessionRuntime.requireMessageRuntime(token, state.currentSession?.id)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                uiState.update { if (it.currentSession?.id == state.currentSession?.id)
+                    it.copy(isGenerating = false, error = error.message) else it }
+            }
+        }
+    }
+
+    fun stopGenerationById(generationId: String): Boolean {
+        val job = activeExtensionGenerations[generationId]?.takeIf { it.isActive } ?: return false
+        job.cancel()
+        return true
+    }
+
+    fun stopAllGeneration(uiState: MutableStateFlow<ChatUiState>, scope: CoroutineScope): Boolean {
+        val mainJob = generationJob?.takeIf { it.isActive }
+        if (mainJob != null) {
+            // JavaScriptInterface calls block the WebView UI thread until they return.
+            scope.launch(Dispatchers.Main.immediate) {
+                if (generationJob === mainJob) stopGeneration(uiState, scope)
+            }
+        }
+        var stopped = mainJob != null
+        for (job in activeExtensionGenerations.values) {
+            if (job.isActive) {
+                job.cancel()
+                stopped = true
+            }
+        }
+        return stopped
+    }
+
+    private suspend fun finishInterruptedGeneration(
+        state: ChatUiState,
+        regeneration: ActiveRegeneration?,
+        uiState: MutableStateFlow<ChatUiState>,
+        scope: CoroutineScope,
+        requireOwner: () -> Unit,
+    ) {
         if (state.streamingText.isNotEmpty() || state.streamingReasoning.isNotEmpty()) {
             val parts = MessageReasoning.fromResponse(state.streamingText, state.streamingReasoning)
-            val processedPartial = CharacterRegexApplier.applyNormal(
+            val processedPartial = withContext(Dispatchers.Default) { CharacterRegexApplier.applyNormal(
                 globalScripts = state.globalRegexScripts,
                 text = parts.body,
                 role = MessageRole.Character,
@@ -553,7 +631,8 @@ internal class ChatGenerationCoordinator(
                 preset = state.selectedPreset,
                 userName = state.selectedPersona?.name ?: "User",
                 depth = 0,
-            )
+            ) }
+            requireOwner()
             if (regeneration != null) {
                 val targetIndex = state.messages.indexOfFirst { it.id == regeneration.messageId }
                 if (targetIndex >= 0) {
@@ -567,33 +646,32 @@ internal class ChatGenerationCoordinator(
                     val session = state.currentSession
                     if (session != null) {
                         val updatedSession = session.copy(messages = updatedMessages)
-                        uiState.update {
-                            it.copy(
-                                messages = updatedMessages,
-                                currentSession = updatedSession,
-                                isGenerating = false,
-                                streamingText = "",
-                                streamingReasoning = "",
-                            )
-                        }
+                        var committedSession = updatedSession
                         val commit = sessionRuntime.scheduleUiMutation(
                             base = session,
                             desired = updatedSession,
                             onSessionUpdated = { updated ->
-                                uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
+                                committedSession = updated
+                                uiState.update { if (it.currentSession?.id == updated.id) it.copy(
+                                    currentSession = updated, messages = updated.messages, isGenerating = false,
+                                    streamingText = "", streamingReasoning = "",
+                                ) else it }
                             },
-                            onError = { err -> uiState.update { it.copy(error = err) } },
+                            onError = { err -> uiState.update { it.copy(error = err, isGenerating = false) } },
                         ) ?: return
-                        interruptionJob = sessionRuntime.launchAfterCommit(
+                        sessionRuntime.launchAfterCommit(
                             scope = scope,
                             commit = commit,
-                            onError = { err -> uiState.update { it.copy(error = err) } },
+                            onError = { err -> uiState.update { it.copy(error = err, isGenerating = false) } },
                         ) {
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, targetIndex, "interrupted")
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_SWIPED, targetIndex)
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, targetIndex, "interrupted")
+                            val resolvedIndex = committedSession.messages.indexOfFirst { it.id == regeneration.messageId }
+                            if (resolvedIndex >= 0) {
+                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, resolvedIndex, "interrupted")
+                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_SWIPED, resolvedIndex)
+                                ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, resolvedIndex, "interrupted")
+                            }
                             ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
-                        }
+                        }.join()
                         return
                     }
                 }
@@ -614,33 +692,31 @@ internal class ChatGenerationCoordinator(
 
             if (session != null) {
                 val updatedSession = session.copy(messages = updatedMessages)
-                val partialMessageIndex = updatedMessages.lastIndex
-                uiState.update {
-                    it.copy(
-                        messages = updatedMessages,
-                        currentSession = updatedSession,
-                        isGenerating = false,
-                        streamingText = "",
-                        streamingReasoning = "",
-                    )
-                }
+                var committedSession = updatedSession
                 val commit = sessionRuntime.scheduleUiMutation(
                     base = session,
                     desired = updatedSession,
                     onSessionUpdated = { updated ->
-                        uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
+                        committedSession = updated
+                        uiState.update { if (it.currentSession?.id == updated.id) it.copy(
+                            currentSession = updated, messages = updated.messages, isGenerating = false,
+                            streamingText = "", streamingReasoning = "",
+                        ) else it }
                     },
-                    onError = { err -> uiState.update { it.copy(error = err) } },
+                    onError = { err -> uiState.update { it.copy(error = err, isGenerating = false) } },
                 ) ?: return
-                interruptionJob = sessionRuntime.launchAfterCommit(
+                sessionRuntime.launchAfterCommit(
                     scope = scope,
                     commit = commit,
-                    onError = { err -> uiState.update { it.copy(error = err) } },
+                    onError = { err -> uiState.update { it.copy(error = err, isGenerating = false) } },
                 ) {
-                    ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, partialMessageIndex, "interrupted")
-                    ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, partialMessageIndex, "interrupted")
+                    val resolvedIndex = committedSession.messages.indexOfFirst { it.id == partialMessage.id }
+                    if (resolvedIndex >= 0) {
+                        ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_RECEIVED, resolvedIndex, "interrupted")
+                        ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, resolvedIndex, "interrupted")
+                    }
                     ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
-                }
+                }.join()
             } else {
                 uiState.update {
                     it.copy(
@@ -670,7 +746,24 @@ internal class ChatGenerationCoordinator(
     suspend fun generateTextFromExtension(
         options: JsonObject,
         uiState: MutableStateFlow<ChatUiState>,
+    ): JsonObject = coroutineScope {
+        val generationId = stringOption(options, "generation_id", "generationId")
+            ?: UUID.randomUUID().toString()
+        val job = coroutineContext.job
+        activeExtensionGenerations.put(generationId, job)?.cancel()
+        try {
+            runExtensionGeneration(options, uiState, generationId)
+        } finally {
+            activeExtensionGenerations.remove(generationId, job)
+        }
+    }
+
+    private suspend fun runExtensionGeneration(
+        options: JsonObject,
+        uiState: MutableStateFlow<ChatUiState>,
+        generationId: String,
     ): JsonObject {
+        awaitMessagePreparations()
         val state = uiState.value
         val character = state.selectedCharacter
             ?: throw IllegalStateException("No character is selected")
@@ -702,9 +795,6 @@ internal class ChatGenerationCoordinator(
         }
         val userInput = stringOption(options, "user_input", "userInput", "prompt").orEmpty()
         val shouldStream = booleanOption(options, "should_stream", "shouldStream", "stream") ?: false
-        val generationId = stringOption(options, "generation_id", "generationId")
-            ?: UUID.randomUUID().toString()
-
         return try {
             ChatTavernAdapter.emitStEvent(extensionHost, "js_generation_started", generationId)
 
@@ -749,7 +839,7 @@ internal class ChatGenerationCoordinator(
                 }
             }
 
-            var accumulatedText = ""
+            val accumulatedText = StringBuilder()
             var finalText = ""
             var toolCalls: kotlinx.serialization.json.JsonArray? = null
             val generationRequest = ExtensionGenerationOptions.request(options, promptResult, preset, shouldStream)
@@ -758,14 +848,14 @@ internal class ChatGenerationCoordinator(
             adapter.streamGenerate(prepared.config, prepared.request).collect { chunk ->
                 when (chunk) {
                     is GenerateChunk.Delta -> {
-                        accumulatedText += chunk.text
+                        accumulatedText.append(chunk.text)
                         if (shouldStream && chunk.text.isNotEmpty()) {
-                            ChatTavernAdapter.emitStEvent(extensionHost, "js_stream_token_received_fully", accumulatedText, generationId)
+                            ChatTavernAdapter.emitStEvent(extensionHost, "js_stream_token_received_fully", accumulatedText.toString(), generationId)
                             ChatTavernAdapter.emitStEvent(extensionHost, "js_stream_token_received_incrementally", chunk.text, generationId)
                         }
                     }
                     is GenerateChunk.Completed -> {
-                        finalText = chunk.text.ifBlank { accumulatedText }
+                        finalText = chunk.text.ifBlank { accumulatedText.toString() }
                         toolCalls = chunk.toolCalls
                     }
                     is GenerateChunk.Failed -> {
@@ -774,7 +864,7 @@ internal class ChatGenerationCoordinator(
                 }
             }
 
-            val resultText = finalText.ifBlank { accumulatedText }
+            val resultText = finalText.ifBlank { accumulatedText.toString() }
             ChatTavernAdapter.emitStEvent(
                 extensionHost,
                 "js_generation_before_end",

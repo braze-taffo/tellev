@@ -1,5 +1,7 @@
 package app.tellev.core.provider
 
+import app.tellev.core.model.Attachment
+import app.tellev.core.model.MessageRole
 import app.tellev.core.model.TellevError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,11 +22,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import app.tellev.core.model.MessageRole
 
 class AnthropicAdapter(
     private val client: OkHttpClient = OkHttpClient(),
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val resolveAttachmentBytes: ((Attachment) -> ByteArray?)? = null,
 ) : ProviderAdapter {
     override val id: String = ProviderCatalog.ANTHROPIC
     override val displayName: String = "Anthropic"
@@ -62,17 +65,46 @@ class AnthropicAdapter(
         )
     }
 
-    override fun streamGenerate(config: ProviderConfig, request: GenerateRequest): Flow<GenerateChunk> = flow {
-        val systemMessage = request.prompt.messages.firstOrNull { it.role == MessageRole.System }?.content
-        val conversationMessages = request.prompt.messages.filter { it.role != MessageRole.System }
+    /**
+     * Mirrors SillyTavern's `convertClaudeMessages`
+     * (src/prompt-converters.js:197-376, called by chat-completions.js):
+     *
+     *  - every *leading* system message is collected into the single `system`
+     *    string, in order, separated by a blank line; blank ones are skipped;
+     *  - a system message that appears after the conversation started is sent
+     *    as a `user` turn (the Messages API has no mid-conversation system role);
+     *  - names are folded into the text (`Name: content`) because the Messages
+     *    API does not accept a name field;
+     *  - consecutive turns with the same role are merged, as ST does before
+     *    sending the request (prompt-converters.js:344-353).
+     *
+     * `internal` so unit tests can assert the wire body without a network peer.
+     */
+    internal fun buildPayload(config: ProviderConfig, request: GenerateRequest): JsonObject {
+        val messages = request.prompt.messages
+        val leadingSystemCount = messages.indexOfFirst { it.role != MessageRole.System }
+            .takeIf { it >= 0 } ?: messages.size
+        val systemMessage = messages.take(leadingSystemCount)
+            .asSequence()
+            .map { it.content }
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+        val rawConversation = mergeConversationTurns(request, leadingSystemCount)
+        // Anthropic Messages API requires a non-empty `messages` array starting with
+        // a `user` turn (ST prompt-converters.js:222-230 injects PROMPT_PLACEHOLDER).
+        val conversationMessages = when {
+            rawConversation.firstOrNull()?.role != "user" ->
+                listOf(AnthropicTurn("user", mutableListOf(PROMPT_PLACEHOLDER))) + rawConversation
+            else -> rawConversation
+        }
 
-        val payload = buildJsonObject {
+        return buildJsonObject {
             put("model", JsonPrimitive(config.model ?: "claude-sonnet-4-20250514"))
             put("max_tokens", JsonPrimitive(request.preset.maxTokens ?: 8192))
             put("stream", JsonPrimitive(request.stream))
             request.preset.temperature?.let { put("temperature", JsonPrimitive(it)) }
             request.preset.topP?.let { put("top_p", JsonPrimitive(it)) }
-            if (systemMessage != null) {
+            if (systemMessage.isNotBlank()) {
                 put("system", JsonPrimitive(systemMessage))
             }
             if (request.preset.stop.isNotEmpty()) {
@@ -81,12 +113,71 @@ class AnthropicAdapter(
             put("messages", buildJsonArray {
                 conversationMessages.forEach { msg ->
                     add(buildJsonObject {
-                        put("role", JsonPrimitive(if (msg.role == MessageRole.User) "user" else "assistant"))
-                        put("content", JsonPrimitive(msg.content))
+                        put("role", JsonPrimitive(msg.role))
+                        if (msg.images.isEmpty()) {
+                            put("content", JsonPrimitive(msg.texts.joinToString("\n")))
+                        } else {
+                            val text = msg.texts.filter { it.isNotEmpty() }.joinToString("\n")
+                            put("content", buildJsonArray {
+                                msg.images.forEach { add(it) }
+                                if (text.isNotEmpty()) add(buildJsonObject {
+                                    put("type", JsonPrimitive("text"))
+                                    put("text", JsonPrimitive(text))
+                                })
+                            })
+                        }
                     })
                 }
             })
         }
+    }
+
+    /**
+     * ST convertClaudeMessages: mid-chat system turns become user turns
+     * (prompt-converters.js:253-268), names are moved into the text and then
+     * removed (:270-313), and adjacent same-role turns are merged (:344-353).
+     */
+    private fun mergeConversationTurns(request: GenerateRequest, firstIndex: Int): List<AnthropicTurn> {
+        val messages = request.prompt.messages
+        val legacyAttachmentIndex = request.legacyUserAttachmentIndex()
+        val merged = mutableListOf<AnthropicTurn>()
+        for (index in firstIndex until messages.size) {
+            val message = messages[index]
+            val role = when (message.role) {
+                MessageRole.System, MessageRole.User -> "user"
+                else -> "assistant"
+            }
+            // ST deletes the name after turning a system message into a user
+            // message (prompt-converters.js:266-267); the generic "User" label
+            // is not a speaker name and must not leak into the prompt.
+            val name = message.name?.takeIf {
+                message.role != MessageRole.System && it.isNotBlank() && it != "User"
+            }
+            val attachments = if (index == legacyAttachmentIndex) request.attachments else message.attachments
+            val images = attachments.mapNotNull { attachment ->
+                val data = attachment.visionBase64(resolveAttachmentBytes) ?: return@mapNotNull null
+                buildJsonObject {
+                    put("type", JsonPrimitive("image"))
+                    put("source", buildJsonObject {
+                        put("type", JsonPrimitive("base64"))
+                        put("media_type", JsonPrimitive(attachment.mimeType))
+                        put("data", JsonPrimitive(data))
+                    })
+                }
+            }
+            val content = if (name != null && (message.content.isNotEmpty() || images.isEmpty())) {
+                "$name: ${message.content}"
+            } else message.content
+            val turn = merged.lastOrNull()?.takeIf { it.role == role }
+                ?: AnthropicTurn(role).also { merged += it }
+            turn.texts += content
+            turn.images += images
+        }
+        return merged
+    }
+
+    override fun streamGenerate(config: ProviderConfig, request: GenerateRequest): Flow<GenerateChunk> = flow {
+        val payload = buildPayload(config, request)
 
         val httpRequest = Request.Builder()
             .url(config.baseUrl.trimEnd('/') + "/v1/messages")
@@ -114,7 +205,7 @@ class AnthropicAdapter(
 
             if (request.stream) {
                 val source = response.body?.source()
-                var fullText = ""
+                val fullText = StringBuilder()
                 while (source != null && !source.exhausted()) {
                     val line = source.readUtf8Line().orEmpty()
                     if (!line.startsWith("data:")) continue
@@ -131,11 +222,11 @@ class AnthropicAdapter(
                         }
                     }.getOrDefault("")
                     if (parsed.isNotEmpty()) {
-                        fullText += parsed
+                        fullText.append(parsed)
                         emit(GenerateChunk.Delta(parsed))
                     }
                 }
-                emit(GenerateChunk.Completed(fullText))
+                emit(GenerateChunk.Completed(fullText.toString()))
             } else {
                 val body = response.body?.string().orEmpty()
                 val text = runCatching {
@@ -148,7 +239,14 @@ class AnthropicAdapter(
         callGuard.complete()
     }.flowOn(Dispatchers.IO)
 
+    private class AnthropicTurn(
+        val role: String,
+        val texts: MutableList<String> = mutableListOf(),
+        val images: MutableList<JsonObject> = mutableListOf(),
+    )
+
     private companion object {
+        const val PROMPT_PLACEHOLDER = "Let's get started."
         val JSON = "application/json; charset=utf-8".toMediaType()
     }
 }

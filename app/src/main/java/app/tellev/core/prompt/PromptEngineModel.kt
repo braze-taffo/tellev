@@ -1,5 +1,6 @@
 package app.tellev.core.prompt
 
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.GenerationPreset
@@ -54,6 +55,7 @@ data class PromptBuildRequest(
     /** A hook appended floors after the accepted input: history already contains that input in saved order. */
     val inputAlreadyInHistory: Boolean = false,
     val globalRegexScripts: kotlinx.serialization.json.JsonArray = kotlinx.serialization.json.JsonArray(emptyList()),
+    val attachments: List<Attachment> = emptyList(),
 )
 
 @Serializable
@@ -89,6 +91,7 @@ data class PromptMessage(
     val wireFields: JsonObject? = null,
     /** Saved chat floor for EJS render context; never a provider wire field. */
     val chatMessageId: Int? = null,
+    val attachments: List<Attachment> = emptyList(),
 )
 
 @Serializable

@@ -140,7 +140,7 @@ class ChatViewModel(
             }
         },
     )
-    private val messageActions = ChatMessageActions(sessionRuntime, promptEngine)
+    private val messageActions = ChatMessageActions(sessionRuntime, promptEngine) { _uiState.value }
     private val runtimeResolver = GenerationRuntimeResolver(dataStore, providerRegistry, secretStore)
     private val memoryService = MemoryService(dataStore, providerRegistry, secretStore)
     private val generatedImageStore = GeneratedImageStore(dataStore.layout)
@@ -149,6 +149,7 @@ class ChatViewModel(
     )
     private val generationCoordinator = ChatGenerationCoordinator(
         dataStore, providerRegistry, promptEngine, extensionHost, sessionRuntime, runtimeResolver, memoryService,
+        awaitMessagePreparations = { messageActions.awaitPreparations() },
     )
 
     private var characterScriptJob: Job? = null
@@ -203,6 +204,10 @@ class ChatViewModel(
                 },
                 onGenerateText = { options ->
                     generationCoordinator.generateTextFromExtension(options, _uiState)
+                },
+                onStopGeneration = { generationId ->
+                    if (generationId == null) generationCoordinator.stopAllGeneration(_uiState, viewModelScope)
+                    else generationCoordinator.stopGenerationById(generationId)
                 },
                 onCompatibilityStorage = { operation, payload ->
                     ChatTavernStorage.call(operation, payload, dataStore, _uiState, sessionRuntime)
@@ -722,11 +727,11 @@ class ChatViewModel(
                 try {
                     retireSessionRuntime()
                     val loaded = dataStore.readChatSession(sessionId)
-                    val upgraded = _uiState.value.selectedCharacter?.let { character ->
+                    val upgraded = withContext(Dispatchers.Default) { _uiState.value.selectedCharacter?.let { character ->
                         loaded.withCharacterGreetingSwipes(character).withProcessedGreeting(
                             character, _uiState.value.selectedPersona?.name ?: "User", promptEngine, _uiState.value.selectedPreset, dataStore.readGlobalRegexScripts(),
                         )
-                    } ?: loaded
+                    } ?: loaded }
                     val session = if (upgraded != loaded) dataStore.commitChatMutation(loaded, upgraded) else loaded
                     val token = sessionRuntime.activateSessionWrites(session)
                     _uiState.update {
@@ -758,6 +763,7 @@ class ChatViewModel(
     }
 
     private suspend fun retireSessionRuntime() {
+        messageActions.awaitPreparations()
         val previousGeneration = generationCoordinator.generationJob
         if (previousGeneration?.isActive == true) generationCoordinator.stopGeneration(_uiState, viewModelScope)
         previousGeneration?.join()
@@ -971,10 +977,10 @@ class ChatViewModel(
                         ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHAT_CHANGED, "")
                     } else {
                         val loadedNext = dataStore.readChatSession(remaining.first().id)
-                        val upgradedNext = character?.let {
+                        val upgradedNext = withContext(Dispatchers.Default) { character?.let {
                             loadedNext.withCharacterGreetingSwipes(it).withProcessedGreeting(it,
                                 _uiState.value.selectedPersona?.name ?: "User", promptEngine, _uiState.value.selectedPreset, dataStore.readGlobalRegexScripts())
-                        } ?: loadedNext
+                        } ?: loadedNext }
                         val next = if (upgradedNext != loadedNext) dataStore.commitChatMutation(loadedNext, upgradedNext) else loadedNext
                         val token = sessionRuntime.activateSessionWrites(next)
                         _uiState.update {
@@ -1309,16 +1315,24 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
+        val pendingInterruption = generationCoordinator.interruptionJob
+        val scriptOwner = loadedCharacterScriptExtensionId
+        val scriptCapability = scriptOwner?.let { extensionHost.capabilityToken(it) }
         generationCoordinator.clearInterruptionJob()
         externalChatWritePort?.register(null)
         extensionHost.setContextProvider(null)
         extensionHost.setLocalVariableBackend(null)
         extensionHost.setMessageVariableBackend(null)
-        sessionRuntime.onCleared(
-            extensionHost = extensionHost,
-            loadedCharacterScriptExtensionId = loadedCharacterScriptExtensionId,
-            onError = { err -> _uiState.update { it.copy(error = err) } },
-        )
+        sessionRuntime.sessionWriteScope.launch {
+            messageActions.awaitPreparations()
+            pendingInterruption?.join()
+            sessionRuntime.onCleared(
+                extensionHost = extensionHost,
+                loadedCharacterScriptExtensionId = scriptOwner,
+                expectedScriptCapability = scriptCapability,
+                onError = { err -> _uiState.update { it.copy(error = err) } },
+            )
+        }
         super.onCleared()
     }
 }

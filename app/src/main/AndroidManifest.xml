@@ -29,6 +29,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <service
+            android:name=".feature.chat.MessageRenderService"
+            android:exported="false"
+            android:process=":message_render" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

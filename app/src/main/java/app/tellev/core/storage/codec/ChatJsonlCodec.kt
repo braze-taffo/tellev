@@ -21,7 +21,14 @@ import java.time.format.DateTimeFormatter
 
 internal object ChatJsonlCodec {
 
-    fun serializeChatSessionJsonl(session: ChatSession, json: Json): List<String> {
+    /** [onLineObject] receives the row object for fresh lines and null for reused lines. */
+    fun serializeChatSessionJsonl(
+        session: ChatSession,
+        json: Json,
+        cachedLine: (ChatMessage) -> String? = { null },
+        onLineObject: ((JsonObject?) -> Unit)? = null,
+        onLine: (ChatMessage, String) -> Unit = { _, _ -> },
+    ): List<String> {
         val compactJson = Json(json) { prettyPrint = false }
         val lines = mutableListOf<String>()
 
@@ -57,6 +64,13 @@ internal object ChatJsonlCodec {
 
         // Write each message in ST JSONL format
         for (message in session.messages) {
+            val cached = cachedLine(message)
+            if (cached != null) {
+                lines.add(cached)
+                onLineObject?.invoke(null)
+                onLine(message, cached)
+                continue
+            }
             val merged = message.raw.toMutableMap()
             merged["_tellev_message_id"] = JsonPrimitive(message.id)
             merged["name"] = JsonPrimitive(message.name)
@@ -73,13 +87,19 @@ internal object ChatJsonlCodec {
                 merged["send_date"] = JsonPrimitive(formatMillisToIso(message.createdAtMillis))
             }
             merged["mes"] = JsonPrimitive(message.content)
-            merged["extra"] = if (message.role == MessageRole.System && message.metadata["type"] == null) {
-                JsonObject(message.metadata + ("type" to JsonPrimitive("narrator")))
-            } else message.metadata
+            // tellev-private per-message markers (such as the Normal-regex processing marker)
+            // are memory-only: LegacyChatNormalMigration rebuilds them on every read. They must
+            // never leak into the ST JSONL, otherwise files written by tellev carry keys that
+            // SillyTavern and other clients do not know. Every other metadata field is preserved
+            // verbatim (including the narrator `type` injection below).
+            val extra = message.metadata.withoutPrivateMessageMetadata()
+            merged["extra"] = if (message.role == MessageRole.System && extra["type"] == null) {
+                JsonObject(extra + ("type" to JsonPrimitive("narrator")))
+            } else extra
             // JSR accepts empty swipe arrays; its selected text/extra are then undefined.
             val emptyUpstreamSwipes = message.raw["swipes"] == JsonArray(emptyList()) && message.swipes.isEmpty()
             if (emptyUpstreamSwipes && "mes" !in message.raw && message.content.isEmpty()) merged.remove("mes")
-            if (emptyUpstreamSwipes && "extra" !in message.raw && message.metadata.isEmpty()) merged.remove("extra")
+            if (emptyUpstreamSwipes && "extra" !in message.raw && extra.isEmpty()) merged.remove("extra")
 
             if (message.swipes.isNotEmpty() || message.raw["swipes"] is JsonArray) {
                 merged["swipes"] = JsonArray(message.swipes.map(::JsonPrimitive))
@@ -112,7 +132,10 @@ internal object ChatJsonlCodec {
             }
 
             val line = JsonObject(merged)
-            lines.add(compactJson.encodeToString(JsonObject.serializer(), line))
+            val encoded = compactJson.encodeToString(JsonObject.serializer(), line)
+            lines.add(encoded)
+            onLineObject?.invoke(line)
+            onLine(message, encoded)
         }
 
         return lines
@@ -224,4 +247,16 @@ internal object ChatJsonlCodec {
             }
         }
     }
+
+    /**
+     * Per-message metadata that is a tellev implementation detail, not Tavern data. These keys
+     * live in the in-memory [ChatMessage.metadata] only; [serializeChatSessionJsonl] strips them
+     * from the written `extra` and the read path re-derives them (see LegacyChatNormalMigration).
+     * `tellev_regex_normal_versions` is owned by CharacterRegexApplier.
+     */
+    private val privateMessageMetadataKeys = setOf("tellev_regex_normal_versions")
+
+    private fun JsonObject.withoutPrivateMessageMetadata(): JsonObject =
+        if (keys.none { it in privateMessageMetadataKeys }) this
+        else JsonObject(filterKeys { it !in privateMessageMetadataKeys })
 }

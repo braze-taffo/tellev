@@ -4,6 +4,7 @@ import kotlinx.serialization.json.*
 
 /** Boundary detection happens on raw content, never on regex-generated HTML. */
 object MessageReasoning {
+    @kotlinx.serialization.Serializable
     data class Parts(val body: String, val reasoning: String = "", val status: String = "none")
 
     private val prefix = Regex("""^\s*<(think|reasoning)>""", RegexOption.IGNORE_CASE)
@@ -24,6 +25,12 @@ object MessageReasoning {
     }
 
     fun fromResponse(text: String, apiReasoning: String): Parts {
+        val start = prefix.find(text)
+        if (start != null && tag.find(text, start.range.last + 1) == null) {
+            val unclosed = text.substring(start.range.last + 1).trim()
+            val mergedReasoning = listOf(apiReasoning, unclosed).filter { it.isNotBlank() }.joinToString("\n\n")
+            return Parts(body = "", reasoning = mergedReasoning, status = "unclosed")
+        }
         val parsed = split(text)
         return parsed.copy(reasoning = listOf(apiReasoning, parsed.reasoning)
             .filter { it.isNotBlank() }.joinToString("\n\n"))

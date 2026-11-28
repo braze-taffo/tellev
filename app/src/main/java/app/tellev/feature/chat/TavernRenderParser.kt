@@ -1,8 +1,12 @@
 package app.tellev.feature.chat
 
+@kotlinx.serialization.Serializable
 sealed interface TavernRenderSegment {
+    @kotlinx.serialization.Serializable
     data class Text(val text: String) : TavernRenderSegment
+    @kotlinx.serialization.Serializable
     data class Reasoning(val content: String) : TavernRenderSegment
+    @kotlinx.serialization.Serializable
     data class Frontend(val html: String) : TavernRenderSegment
 }
 

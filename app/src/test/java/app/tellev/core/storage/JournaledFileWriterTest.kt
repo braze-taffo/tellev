@@ -63,6 +63,24 @@ class JournaledFileWriterTest {
         assertEquals("external", target.readText())
     }
 
+    @Test fun `receipts use lowercase SHA256 and recovery still checks the on disk payload`() {
+        val writer = JournaledFileWriter(root) {
+            if (it == JournaledFileWriter.Stage.PREPARED) throw IOException("stopped")
+        }
+        val initial = JournaledFileWriter(root).write(target, "abc".toByteArray(), "original")
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", initial.sha256)
+        assertThrows(IOException::class.java) { writer.write(target, "pending".toByteArray(), "pending") }
+        val journal = root.resolve(JournaledFileWriter.JOURNAL_DIR_NAME)
+        val payload = Files.list(journal).use { paths ->
+            paths.filter { it.fileName.toString().endsWith(".payload") }.toList().single()
+        }
+        payload.writeText("corrupt")
+
+        val error = assertThrows(IllegalStateException::class.java) { JournaledFileWriter(root).recover() }
+        assertEquals("Corrupt write payload for chat.jsonl", error.message)
+        assertEquals("abc", target.readText())
+    }
+
     @Test fun `concurrent compare and commit has only one winner across writer instances`() {
         val gate = java.util.concurrent.CountDownLatch(1)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(8)

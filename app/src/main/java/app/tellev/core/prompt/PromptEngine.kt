@@ -12,6 +12,7 @@ import app.tellev.core.storage.StDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -98,7 +99,11 @@ class DefaultPromptEngine(
     private fun buildWithCast(request: PromptBuildRequest): PromptBuildResult {
         val rawGeneration = request.metadata["tavernRawGeneration"]?.jsonPrimitive?.booleanOrNull == true
         // 1. Build MacroContext from request data
-        val macroContext = PromptMacroContextBuilder.buildMacroContext(request)
+        val macroContext = PromptMacroContextBuilder.buildMacroContext(request).copy(
+            sessionId = (request.metadata["chatId"] as? JsonPrimitive)?.contentOrNull
+                ?: (request.macroMessages ?: request.messages).firstOrNull()?.id.orEmpty(),
+        )
+        val variableStore = (macroEngine as? DefaultMacroEngine)?.variableStore
 
         // 2. Expand macros in all text fields
         val expandedCharacter = PromptMacroContextBuilder.expandCharacterFields(request.character, macroContext, macroEngine)
@@ -112,16 +117,22 @@ class DefaultPromptEngine(
         val worldInfoScanDepth = request.metadata["worldInfoScanDepth"]?.jsonPrimitive?.intOrNull
             ?.coerceAtLeast(1) ?: 12
         val userName = request.persona?.name ?: "User"
-        val scanMessages = (request.messages.filterNot { it.isHidden }.map {
+        val maximumScanDepth = maxOf(worldInfoScanDepth,
+            request.worldBooks.asSequence().flatMap { it.entries.asSequence() }.mapNotNull { it.scanDepth }.maxOrNull() ?: 0,
+        ).coerceIn(0, 1000)
+        val scanMessages by lazy { (request.messages.asReversed().asSequence().filterNot { it.isHidden }.take(maximumScanDepth).map {
             "${it.name.ifBlank { if (it.role == MessageRole.User) userName else request.character.name }}: ${it.swipes.getOrNull(it.swipeIndex) ?: it.content}"
-        } + if (quietPrompt == null) listOf("$userName: $expandedUserInput") else emptyList()).asReversed()
-        fun searchTextAtDepth(depth: Int) = buildString {
+        }.toList()).let { history ->
+            if (quietPrompt == null) listOf("$userName: $expandedUserInput") + history else history
+        } }
+        val scanTexts = HashMap<Int, String>()
+        fun searchTextAtDepth(depth: Int): String = scanTexts.getOrPut(depth.coerceIn(0, 1000)) { buildString {
             if (depth <= 0) return@buildString
             // WorldInfoBuffer.get: newest first, depth includes the pending user floor.
             scanMessages.take(depth.coerceAtMost(1000)).forEach { append('\u0001'); appendLine(it.trim()) }
             PromptInjectionProcessor.extensionInjectionScanText(request.metadata).forEach(::appendLine)
             quietPrompt?.let(::appendLine)
-        }
+        } }
         val searchText = searchTextAtDepth(worldInfoScanDepth)
 
         val maxContextTokens = request.preset.maxContextTokens
@@ -138,11 +149,18 @@ class DefaultPromptEngine(
         // 4. Activate world book entries with depth/position support
         val worldInfoRecursive = request.metadata["worldInfoRecursive"]?.jsonPrimitive?.booleanOrNull ?: false
         val worldInfoMaxRecursionSteps = request.metadata["worldInfoMaxRecursionSteps"]?.jsonPrimitive?.intOrNull ?: 0
-        // 条目内容的宏展开每次构建只允许发生一次：incvar/setvar 等副作用宏若在
-        // 扫描、catalog、激活列表三处重复执行，变量会在一轮生成里被多次累加。
-        val expandedWorldContent = IdentityHashMap<WorldBookEntry, String>()
-        fun expandWorldContentOnce(entry: WorldBookEntry, content: String = entry.content): String =
-            expandedWorldContent.getOrPut(entry) { macroEngine.expand(content, macroContext) }
+        fun expandWorldContent(content: String, context: MacroContext): String =
+            CharacterRegexApplier.applyWorldInfoForPrompt(
+                text = macroEngine.expand(content, context),
+                character = request.character,
+                userName = userName,
+                preset = request.preset,
+                macroExpander = { macroEngine.expand(it, context) },
+                globalScripts = request.globalRegexScripts,
+            )
+        val isGenerateActive = promptTemplateProcessor.isGenerateActive
+        // Keep the text before template directives are removed for the system prompt.
+        val expandedWorldContent = HashMap<WorldBookEntry, String>()
         val worldScanner = WorldInfoScanner(
             maxRecursionSteps = if (worldInfoRecursive) {
                 if (worldInfoMaxRecursionSteps > 0) worldInfoMaxRecursionSteps else Int.MAX_VALUE
@@ -155,53 +173,45 @@ class DefaultPromptEngine(
             entries = request.worldBooks.flatMap { it.entries },
             searchText = searchText,
             expand = { entry, content ->
+                val expanded = expandWorldContent(content, macroContext)
+                if (isGenerateActive) expandedWorldContent[entry] = expanded
                 promptTemplateProcessor.systemPromptContentFor(
-                    PromptTemplateWorldEntry(
-                        id = entry.id,
-                        content = CharacterRegexApplier.applyWorldInfoForPrompt(
-                            text = expandWorldContentOnce(entry, content),
-                            character = request.character,
-                            userName = request.persona?.name ?: "User",
-                            preset = request.preset,
-                            macroExpander = { macroEngine.expand(it, macroContext) },
-                            globalScripts = request.globalRegexScripts,
-                        ),
-                        raw = entry.raw,
-                    ),
+                    PromptTemplateWorldEntry(id = entry.id, content = expanded, raw = entry.raw),
                 )
             },
             keyExpand = { macroEngine.expand(it, macroContext) },
             entrySearchText = { entry -> searchTextAtDepth(entry.scanDepth ?: worldInfoScanDepth) },
         )
-        val activatedEntries = worldScan.allActivated.map { it.entry }
-
         // 5. Build system prompt
         val contextPresetObj = request.metadata["contextPreset"] as? JsonObject
         val contextPreset = contextPresetObj?.let { ContextTemplate.loadPreset(it) }
 
-        fun templateWorldEntry(book: app.tellev.core.model.WorldBook, entry: app.tellev.core.model.WorldBookEntry) =
-            PromptTemplateWorldEntry(
-                id = entry.id,
-                content = CharacterRegexApplier.applyWorldInfoForPrompt(
-                    text = expandWorldContentOnce(entry),
-                    character = request.character,
-                    userName = request.persona?.name ?: "User",
-                    preset = request.preset,
-                    macroExpander = { macroEngine.expand(it, macroContext) },
-                    globalScripts = request.globalRegexScripts,
-                ),
-                raw = entry.raw,
-                bookId = book.id,
-                bookName = book.name,
-                comment = entry.comment,
-            )
-        val promptTemplateWorldCatalog = request.worldBooks.flatMap { book ->
-            book.entries.map { entry -> templateWorldEntry(book, entry) }
-        }
-        val promptTemplateWorldEntries = request.worldBooks.flatMap { book ->
-            book.entries
-                .filter { it in activatedEntries }
-                .map { entry -> templateWorldEntry(book, entry) }
+        val promptTemplateWorldEntries = if (isGenerateActive) mutableListOf<PromptTemplateWorldEntry>() else null
+        val promptTemplateWorldCatalog = if (promptTemplateWorldEntries == null) emptyList() else {
+            val activatedEntries = worldScan.allActivated.mapTo(HashSet()) { it.entry }
+            val catalogContext by lazy {
+                val local = variableStore?.localObject() ?: macroContext.localVariables ?: JsonObject(emptyMap())
+                val global = variableStore?.globalObject() ?: macroContext.globalVariables ?: JsonObject(emptyMap())
+                macroContext.copy(
+                    localVariables = local,
+                    globalVariables = global,
+                    variableAccess = ReadOnlyCatalogMacroVariables(SnapshotMacroVariables(local, global)),
+                )
+            }
+            request.worldBooks.flatMap { book ->
+                book.entries.map { entry ->
+                    val active = entry in activatedEntries
+                    PromptTemplateWorldEntry(
+                        id = entry.id,
+                        content = if (active) expandedWorldContent.getValue(entry)
+                            else expandWorldContent(entry.content, catalogContext),
+                        raw = entry.raw,
+                        bookId = book.id,
+                        bookName = book.name,
+                        comment = entry.comment,
+                    ).also { if (active) promptTemplateWorldEntries.add(it) }
+                }
+            }
         }
         val systemPrompt = if (contextPreset != null) {
             PromptSystemBuilder.buildSystemPromptWithContextTemplate(
@@ -218,6 +228,13 @@ class DefaultPromptEngine(
 
         // 6. Build prompt messages
         val visibleHistory = request.messages.filterNot { it.isHidden }
+        val historyDepths = IntArray(visibleHistory.size)
+        var depth = 0
+        for (index in visibleHistory.indices.reversed()) {
+            historyDepths[index] = depth
+            val role = visibleHistory[index].role
+            if (role != MessageRole.System && role != MessageRole.Tool) depth++
+        }
         // Both projections must share one evaluation of side-effecting macros.
         val expandedHistory = visibleHistory.map { message ->
             val body = message.reasoningParts().body
@@ -287,9 +304,7 @@ class DefaultPromptEngine(
                             role = message.role,
                             character = request.character,
                             userName = request.persona?.name ?: "User",
-                            depth = visibleHistory.drop(index + 1).count {
-                                it.role != MessageRole.System && it.role != MessageRole.Tool && !it.isHidden
-                            },
+                            depth = historyDepths[index],
                             preset = request.preset,
                             includeNormal = !CharacterRegexApplier.isNormalProcessed(message),
                             macroExpander = { macroEngine.expand(it, macroContext) },
@@ -297,6 +312,7 @@ class DefaultPromptEngine(
                         ),
                         channel = CHANNEL_CHAT,
                         chatMessageId = macroFloorIds[message],
+                        attachments = message.attachments,
                     ),
                 )
             }
@@ -318,6 +334,7 @@ class DefaultPromptEngine(
                     ),
                     channel = if (rawGeneration) "user_input" else CHANNEL_CHAT,
                     chatMessageId = savedInputFloor,
+                    attachments = request.attachments,
                 ),
             )
         }
@@ -343,7 +360,6 @@ class DefaultPromptEngine(
         val orderedMessages = PromptOrderProcessor.applyGroupChatOrdering(presetOrder.messages, request.metadata)
 
         // 8. Apply ST-Prompt-Template compatible EJS processing
-        val variableStore = (macroEngine as? DefaultMacroEngine)?.variableStore
         val templateMetadata = if (variableStore == null) request.metadata else {
             val liveLocal = variableStore.localObject()
             val liveGlobal = variableStore.globalObject()
@@ -361,7 +377,7 @@ class DefaultPromptEngine(
                 messages = orderedMessages,
                 context = macroContext,
                 metadata = templateMetadata,
-                worldEntries = promptTemplateWorldEntries,
+                worldEntries = promptTemplateWorldEntries.orEmpty(),
                 worldCatalog = promptTemplateWorldCatalog,
                 currentWorldBookId = StDataStore.embeddedCharacterBookId(request.character.id),
                 messageVariables = macroContext.messageVariables,
@@ -425,7 +441,7 @@ class DefaultPromptEngine(
             listOf(PromptMessage(role = MessageRole.User, content = instructText))
         } else {
             PromptPostProcessor.applyNamesBehavior(withControlPrompt, request.metadata, request.preset)
-        }).filter { it.content.isNotBlank() }
+        }).filter { it.content.isNotBlank() || it.attachments.isNotEmpty() || it.wireFields != null }
 
         val squashed = if (request.preset.raw["squash_system_messages"]
                 ?.jsonPrimitive?.booleanOrNull == true
@@ -449,7 +465,7 @@ class DefaultPromptEngine(
             maxTokens = maxCompletionTokens,
             providerType = request.providerType,
             diagnostics = PromptDiagnostics(
-                activatedWorldEntryIds = activatedEntries.map { it.id },
+                activatedWorldEntryIds = worldScan.allActivated.map { it.entry.id },
                 estimatedTokenCount = estimatedTokens,
                 warnings = PromptPostProcessor.compatibilityWarnings(request) + promptTemplateResult.warnings,
             ),

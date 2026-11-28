@@ -141,6 +141,61 @@ class ChatWriteLifecycleTest {
         }
     }
 
+    @Test fun `extension generation IDs cancel only their current job and stop all includes main chat`() = runBlocking {
+        val root = Files.createTempDirectory("tellev-extension-generation-stop-")
+        val disk = FileStDataStore(StDirectoryLayout.fromRoot(root))
+        val runtime = ChatSessionRuntime(disk)
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        Dispatchers.setMain(main)
+        try {
+            val character = CharacterCard("fixture", "Fixture")
+            val session = ChatSession("chat", "Chat", character.id, null, emptyList())
+            runtime.activateSessionWrites(session)
+            val state = MutableStateFlow(ChatUiState(selectedCharacter = character, currentSession = session))
+            val registry = ProviderRegistry(emptyList())
+            val secrets = TestSecrets()
+            val coordinator = ChatGenerationCoordinator(
+                disk, registry, object : PromptEngine {
+                    override fun build(request: PromptBuildRequest): PromptBuildResult = error("No model calls")
+                }, HostProbe().api, runtime, app.tellev.core.provider.GenerationRuntimeResolver(disk, registry, secrets),
+                MemoryService(disk, registry, secrets), awaitMessagePreparations = { awaitCancellation() },
+            )
+            fun start(id: String) = async(start = CoroutineStart.UNDISPATCHED) {
+                runCatching { coordinator.generateTextFromExtension(buildJsonObject { put("generation_id", id) }, state) }
+            }
+
+            val first = start("same-id")
+            val replacement = start("same-id")
+            val independent = start("independent")
+            assertTrue(first.await().exceptionOrNull() is CancellationException)
+            assertTrue(replacement.isActive)
+            assertFalse(coordinator.stopGenerationById("missing"))
+            assertTrue(coordinator.stopGenerationById("same-id"))
+            assertTrue(replacement.await().exceptionOrNull() is CancellationException)
+            assertFalse(coordinator.stopGenerationById("same-id"))
+            assertTrue(independent.isActive)
+
+            val another = start("another")
+            val scope = this
+            val mainJob = withContext(main) {
+                assertTrue(coordinator.sendMessageWithRole("hello", emptyList(), MessageRole.User,
+                    uiState = state, scope = scope, characterScriptJob = null))
+                requireNotNull(coordinator.generationJob)
+            }
+            assertTrue(coordinator.stopAllGeneration(state, this))
+            assertTrue(independent.await().exceptionOrNull() is CancellationException)
+            assertTrue(another.await().exceptionOrNull() is CancellationException)
+            withTimeout(5_000) { mainJob.join() }
+            assertTrue(mainJob.isCancelled)
+            assertFalse(coordinator.stopAllGeneration(state, this))
+        } finally {
+            runtime.sessionWriteScope.cancel()
+            Dispatchers.resetMain()
+            main.close()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun `first send exposes saved input to macros without duplicating wire history`() = verifyInputMacroScope(first = true)
     @Test fun `correction exposes new saved input to macros without duplicating wire history`() = verifyInputMacroScope()
     @Test fun `swipe macros include the corrected user input and exclude the replaced reply`() = verifyInputMacroScope(regenerate = true)
@@ -403,6 +458,7 @@ class ChatWriteLifecycleTest {
                 withContext(main) { vm.editMessage(0, "third") }
                 waitUntil { disk.readChatSession("a").messages[0].content == "third" }
                 waitUntil { vm.uiState.value.messages[0].content == "third" }
+                waitUntil { host.editEvents.get() == 1 }
                 assertEquals(1, host.editEvents.get())
                 withContext(main) { vm.switchSession("b") }
                 waitUntil { vm.uiState.value.currentSession?.id == "b" }

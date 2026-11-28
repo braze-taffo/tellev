@@ -13,6 +13,7 @@ import app.tellev.core.storage.JournaledFileWriter
 import app.tellev.core.storage.StDirectoryLayout
 import app.tellev.core.storage.safeStorageChild
 import app.tellev.core.storage.applyChatSessionMutation
+import app.tellev.core.storage.migrateLegacyNormalProcessing
 import app.tellev.core.storage.codec.ChatJsonlCodec
 import app.tellev.core.storage.codec.WorldBookCodec
 import app.tellev.core.storage.isGeneratedImage
@@ -46,6 +47,10 @@ internal class ChatRepository(
     private val chatWrites: Mutex,
     private val chatChanges: MutableSharedFlow<String>,
 ) {
+    private data class EncodedMessage(val message: ChatMessage, val line: String, val persisted: ChatMessage?)
+    private var encodedSessionId: String? = null
+    private var encodedMessages: Map<String, EncodedMessage> = emptyMap()
+
     suspend fun listChatSessionSummaries(characterId: String?, groupId: String?) = withContext(Dispatchers.IO) {
         val roots = buildList {
             if (characterId != null) add(safeStorageChild(layout.chats, characterId))
@@ -142,8 +147,61 @@ internal class ChatRepository(
         val effective = if (lockedMode != null && incomingMode == null) session.copy(
             metadata = JsonObject(session.metadata + (MemoryMode.METADATA_KEY to JsonPrimitive(lockedMode.name))),
         ) else session
-        val lines = ChatJsonlCodec.serializeChatSessionJsonl(effective, json)
-        val receipt = durableFiles.write(path, lines.joinToString("\n").toByteArray(Charsets.UTF_8), operationId, expectedRevision)
+        // The ST file remains an atomic checkpoint. Only changed rows need JSON
+        // encoding; the cache is bounded by bytes and contains one session only.
+        val previousLines = if (encodedSessionId == session.id) encodedMessages else emptyMap()
+        val encodedObjects = ArrayList<JsonObject?>(effective.messages.size)
+        val lines = ChatJsonlCodec.serializeChatSessionJsonl(effective, json,
+            cachedLine = { message -> previousLines[message.id]?.takeIf { it.message === message || it.message == message }?.line },
+            onLineObject = { encodedObjects.add(it) },
+        )
+        val output = java.io.ByteArrayOutputStream()
+        lines.forEachIndexed { index, line ->
+            if (index > 0) output.write('\n'.code)
+            output.write(line.toByteArray(Charsets.UTF_8))
+        }
+        val receipt = durableFiles.write(path, output.toByteArray(), operationId, expectedRevision)
+        val nextLines = HashMap<String, EncodedMessage>()
+        var cachedChars = 0L
+        var canCacheSession = effective.messages.none { it.isGeneratedImage() }
+        val settledSession = if (canCacheSession) synchronized(sessionCache) { sessionCache[path]?.session } else null
+        val settledMessages = settledSession?.messages?.associateBy { it.id }.orEmpty()
+        val persistedMessages = ArrayList<ChatMessage>(effective.messages.size)
+        val sessionId = path.nameWithoutExtension
+        effective.messages.forEachIndexed { index, message ->
+            val line = lines[index + 1]
+            val persisted = if (canCacheSession) {
+                val encoded = encodedObjects[index]
+                val previous = if (encoded == null) previousLines[message.id]?.persisted?.takeIf { it.id == message.id } else null
+                // The on-disk object also lets rows outside the line-cache budget reuse a settled message.
+                settledMessages[message.id]?.takeIf { it.raw == (encoded ?: previous?.raw) }
+                    ?: previous ?: runCatching {
+                        ChatJsonlCodec.parseStChatMessage(line.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8), sessionId, index, json)
+                    }.getOrNull()
+            } else null
+            if (persisted == null || needsImageMigration(persisted)) canCacheSession = false
+            else persistedMessages.add(persisted)
+
+            if (cachedChars + line.length <= 4L * 1024 * 1024) {
+                nextLines[message.id] = EncodedMessage(message, line, persisted)
+                cachedChars += line.length
+            }
+        }
+        if (canCacheSession) {
+            val cachedSession = runCatching {
+                val header = json.parseToJsonElement(lines.first().toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8)).jsonObject
+                val metadata = header.getValue("chat_metadata").jsonObject
+                migrateLegacyNormalProcessing(parsedChatSession(path, header, metadata, persistedMessages, receipt.revision))
+            }.getOrNull()
+            if (cachedSession != null) synchronized(sessionCache) {
+                val stats = sampleStats(path)
+                if (stats != null && stats.revision == receipt.revision) {
+                    sessionCache[path] = SessionCacheEntry(stats.revision, stats.mtimeMillis, stats.size, cachedSession)
+                }
+            }
+        }
+        encodedSessionId = session.id
+        encodedMessages = nextLines
         chatChanges.tryEmit(session.id)
         return receipt
     }
@@ -177,6 +235,11 @@ internal class ChatRepository(
             val chatText = runCatching { path.readText() }.getOrDefault("")
             val galleryText = runCatching { galleryStore.galleryFile(id).readText() }.getOrDefault("")
             durableFiles.delete(path)
+            synchronized(sessionCache) { sessionCache.remove(path) }
+            if (encodedSessionId == id) {
+                encodedSessionId = null
+                encodedMessages = emptyMap()
+            }
             runCatching { MemoryStore(layout).delete(id) }
             runCatching {
                 (imagePathsReferencedBy(chatText) + imagePathsReferencedBy(galleryText)).forEach { relative ->
@@ -255,6 +318,12 @@ internal class ChatRepository(
             return@synchronized cached.session
         }
         val outcome = readChatWithoutGeneratedImages(path)
+        // ST 导入的 JSONL 和旧版 tellev 聊天在接收时已经跑过 Normal 相位，却没有
+        // `tellev_regex_normal_versions` 标记。在缓存/返回之前补齐，UI 显示、提示词
+        // 构建和 commitChatMutation 的 current 才能一致地跳过重复的 Normal 正则。
+        // 标记只向 message.metadata 追加私有键且**仅存在于内存**：ChatJsonlCodec 写
+        // ST JSONL 时会剥离该键，每次读取（含重启后）都由这里重新回填，磁盘格式不变。
+        val session = migrateLegacyNormalProcessing(outcome.session)
         // 未落定的读取结果（迁移写失败）不缓存：下一次读取必须重试迁移，
         // 否则缓存会把「内存已剥离、磁盘未迁移」的视图固化。
         //
@@ -264,10 +333,10 @@ internal class ChatRepository(
         if (outcome.settled) {
             val after = sampleStats(path)
             if (after != null && before != null && after == before) {
-                sessionCache[path] = SessionCacheEntry(after.revision, after.mtimeMillis, after.size, outcome.session)
+                sessionCache[path] = SessionCacheEntry(after.revision, after.mtimeMillis, after.size, session)
             }
         }
-        outcome.session
+        session
     }
 
     /** [settled] 为 false 表示磁盘上还有待迁移内容，内存视图与磁盘不完全一致。 */
@@ -308,8 +377,6 @@ internal class ChatRepository(
         }
 
         val sessionId = path.nameWithoutExtension
-        val characterId = inferCharacterId(path, isGroupChat = false)
-        val groupId = inferCharacterId(path, isGroupChat = true)
 
         val messages = lines.drop(messageStartIndex).mapIndexed { index, line ->
             ChatJsonlCodec.parseStChatMessage(line, sessionId, index, json)
@@ -364,20 +431,43 @@ internal class ChatRepository(
         // 双份显示、以及它们作为对话回合进入提示词；画廊未收录时保留原消息。
         val effectiveMessages = if (gallerySettled) messages.filterNot { it.isGeneratedImage() } else messages
         return ChatReadOutcome(
-            ChatSession(
-                id = sessionId,
-                title = chatMetadata["title"]?.jsonPrimitive?.content ?: sessionId,
-                characterId = characterId,
-                groupId = groupId,
-                messages = effectiveMessages,
-                metadata = chatMetadata,
-                rawHeader = if (headerParsed) firstObj ?: buildJsonObject { } else buildJsonObject { },
-                storageRevision = durableFiles.revision(path),
+            parsedChatSession(
+                path,
+                if (headerParsed) firstObj ?: buildJsonObject { } else buildJsonObject { },
+                chatMetadata,
+                effectiveMessages,
+                durableFiles.revision(path),
             ),
             // 画廊未收录（需要重试 append）或重写失败（磁盘未迁移）都视为未落定。
             settled = !needsRewrite && (images.isEmpty() || gallerySettled),
         )
     }
+
+    private fun parsedChatSession(
+        path: Path,
+        header: JsonObject,
+        metadata: JsonObject,
+        messages: List<ChatMessage>,
+        revision: Long,
+    ): ChatSession {
+        val id = path.nameWithoutExtension
+        return ChatSession(
+            id = id,
+            title = metadata["title"]?.jsonPrimitive?.content ?: id,
+            characterId = inferCharacterId(path, isGroupChat = false),
+            groupId = inferCharacterId(path, isGroupChat = true),
+            messages = messages,
+            metadata = metadata,
+            rawHeader = header,
+            storageRevision = revision,
+        )
+    }
+
+    private fun needsImageMigration(message: ChatMessage): Boolean = message.isGeneratedImage() ||
+        (message.raw["attachments"] as? JsonArray)?.any { attachment ->
+            val metadata = (attachment as? JsonObject)?.get("metadata") as? JsonObject
+            (metadata?.get("base64") as? JsonPrimitive)?.isString == true
+        } == true
 
     private fun inferCharacterId(path: Path, isGroupChat: Boolean): String? {
         val parent = path.parent ?: return null

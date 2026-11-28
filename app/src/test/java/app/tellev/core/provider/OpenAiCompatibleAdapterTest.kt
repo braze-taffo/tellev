@@ -1,5 +1,6 @@
 package app.tellev.core.provider
 
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
 import app.tellev.core.prompt.PromptBuildResult
@@ -30,6 +31,77 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenAiCompatibleAdapterTest {
+    @Test
+    fun `vision payload keeps images on individual user floors and falls back only for legacy requests`() {
+        val first = Attachment("first", "first.png", "image/png", "first.png")
+        val second = Attachment("second", "second.png", "image/png", "second.png")
+        val adapter = OpenAiCompatibleAdapter(resolveAttachmentBytes = {
+            when (it) {
+                first -> byteArrayOf(1)
+                second -> byteArrayOf(2)
+                else -> null
+            }
+        })
+        val config = config("vision").copy(options = buildJsonObject { put("supportsVision", true) })
+        val base = generateRequest(true, GenerationPreset("p", "p", "openai-compatible"))
+        val messages = listOf(
+            PromptMessage(MessageRole.User, content = "first", attachments = listOf(first)),
+            PromptMessage(MessageRole.Assistant, content = "reply"),
+            PromptMessage(MessageRole.User, content = "", attachments = listOf(second)),
+            PromptMessage(MessageRole.Assistant, content = "later reply"),
+        )
+        val request = base.copy(prompt = base.prompt.copy(messages = messages), attachments = listOf(first))
+        val contents = adapter.completionPayload(config, request)["messages"]!!.jsonArray
+            .map { it.jsonObject.getValue("content") }
+        assertEquals(Json.parseToJsonElement("""
+            [
+              [{"type":"text","text":"first"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AQ=="}}],
+              "reply",
+              [{"type":"text","text":""},{"type":"image_url","image_url":{"url":"data:image/png;base64,Ag=="}}],
+              "later reply"
+            ]
+        """.trimIndent()).jsonArray.toList(), contents)
+
+        val legacy = request.copy(prompt = base.prompt.copy(messages = messages.map { it.copy(attachments = emptyList()) }))
+        val legacyContents = adapter.completionPayload(config, legacy)["messages"]!!.jsonArray
+            .map { it.jsonObject.getValue("content") }
+        assertEquals(listOf(JsonPrimitive("first"), JsonPrimitive("reply")), legacyContents.take(2))
+        assertEquals("data:image/png;base64,AQ==", legacyContents[2].jsonArray[1].jsonObject["image_url"]!!
+            .jsonObject["url"]!!.jsonPrimitive.content)
+        assertEquals(JsonPrimitive("later reply"), legacyContents[3])
+    }
+
+    @Test
+    fun `reasoning field supplies missing reasoning content in delta and message`() = runBlocking {
+        val preset = GenerationPreset("p", "p", "openai-compatible")
+        for (stream in listOf(true, false)) {
+            val fields = """{"reasoning_content":"","reasoning":"thought","content":"answer"}"""
+            val body = if (stream) {
+                "data: {\"choices\":[{\"delta\":$fields}]}\ndata: [DONE]\n"
+            } else """{"choices":[{"message":$fields}]}"""
+            val adapter = OpenAiCompatibleAdapter(client = client {
+                response(it, 200, body, if (stream) "text/event-stream" else "application/json")
+            })
+            val chunks = adapter.streamGenerate(config("test"), generateRequest(stream, preset)).toList()
+            assertEquals(GenerateChunk.Completed("answer", reasoning = "thought"), chunks.last())
+            if (stream) assertEquals(GenerateChunk.Delta("", reasoning = "thought"), chunks.first())
+        }
+    }
+
+    @Test
+    fun `gateway code and nested detail errors in HTTP 200 SSE frames fail generation`() = runBlocking {
+        val preset = GenerationPreset("p", "p", "openai-compatible")
+        for (frame in listOf(
+            """{"code":429,"message":"rate limited"}""",
+            """{"detail":{"error":{"message":"rate limited"}}}""",
+        )) {
+            val wire = "data: $frame\ndata: [DONE]\n"
+            val adapter = OpenAiCompatibleAdapter(client = client { response(it, 200, wire, "text/event-stream") })
+            val chunks = adapter.streamGenerate(config("test"), generateRequest(true, preset)).toList()
+            assertEquals("rate limited", (chunks.single() as GenerateChunk.Failed).error.message)
+        }
+    }
+
     @Test fun `blank names in later tool deltas preserve the original function name`() = runBlocking {
         val wire = """
             data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call1","function":{"name":"creation_tool","arguments":""}}]}}]}

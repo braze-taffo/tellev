@@ -114,6 +114,7 @@ class TellevGraph private constructor(
     }
     companion object {
         fun create(context: Context): TellevGraph {
+            app.tellev.feature.chat.MessageRenderProcess.configure(context)
             val root = context.filesDir.toPath().resolve("st-data")
             val layout = StDirectoryLayout.fromRoot(root)
 
@@ -178,9 +179,9 @@ class TellevGraph private constructor(
                         chatCompletionsPath = "/chat/completions",
                         supportsModelListing = false,
                     ),
-                    AnthropicAdapter(client = providerClient),
+                    AnthropicAdapter(client = providerClient, resolveAttachmentBytes = resolveAttachmentBytes),
                     GeminiAdapter(client = providerClient, resolveAttachmentBytes = resolveAttachmentBytes),
-                    OpenRouterAdapter(client = providerClient),
+                    OpenRouterAdapter(client = providerClient, resolveAttachmentBytes = resolveAttachmentBytes),
                     OllamaAdapter(client = providerClient),
                     KoboldAdapter(client = providerClient),
                     KoboldCppAdapter(client = providerClient),

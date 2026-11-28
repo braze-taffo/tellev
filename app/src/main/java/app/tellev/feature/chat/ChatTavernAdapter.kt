@@ -64,6 +64,7 @@ internal object ChatTavernAdapter {
         onSetChatMessage: suspend (index: Int, field: String, value: String) -> Boolean,
         onGenerateText: suspend (options: JsonObject) -> JsonObject?,
         onCompatibilityStorage: suspend (String, JsonObject) -> JsonObject? = { _, _ -> null },
+        onStopGeneration: (String?) -> Boolean,
     ): ExtensionContextProvider = object : ExtensionContextProvider {
         override fun snapshot(): JsonObject {
             val state = getCurrentState()
@@ -91,6 +92,9 @@ internal object ChatTavernAdapter {
 
         override suspend fun generateText(options: JsonObject): JsonObject? =
             onGenerateText(options)
+
+        override fun stopGeneration(generationId: String?): Boolean =
+            onStopGeneration(generationId)
 
         override suspend fun compatibilityStorage(operation: String, payload: JsonObject): JsonObject? =
             onCompatibilityStorage(operation, payload)

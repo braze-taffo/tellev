@@ -1,5 +1,5 @@
-# Keep extension bridge methods callable from WebView JavaScript.
--keepclassmembers class app.tellev.core.extension.** {
+# Keep WebView JavaScript bridge methods callable across extension, template, and chat panels.
+-keepclassmembers class app.tellev.** {
     @android.webkit.JavascriptInterface <methods>;
 }
 

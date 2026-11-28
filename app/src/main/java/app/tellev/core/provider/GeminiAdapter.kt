@@ -1,5 +1,6 @@
 package app.tellev.core.provider
 
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.TellevError
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -29,7 +31,7 @@ class GeminiAdapter(
     private val client: OkHttpClient = OkHttpClient(),
     private val json: Json = Json { ignoreUnknownKeys = true },
     /** Resolves file-backed attachments (relativePath) to raw bytes for vision requests. */
-    private val resolveAttachmentBytes: ((app.tellev.core.model.Attachment) -> ByteArray?)? = null,
+    private val resolveAttachmentBytes: ((Attachment) -> ByteArray?)? = null,
 ) : ProviderAdapter {
     override val id: String = ProviderCatalog.GEMINI
     override val displayName: String = "Google Gemini"
@@ -78,47 +80,7 @@ class GeminiAdapter(
         val query = if (request.stream) "?alt=sse" else ""
         val url = "${config.baseUrl.trimEnd('/')}/v1beta/models/$model:$endpoint$query"
 
-        val contents = buildContents(request)
-        val systemText = request.prompt.messages
-            .filter { it.role == MessageRole.System }
-            .joinToString("\n\n") { it.content }
-            .takeIf { it.isNotBlank() }
-        val systemInstruction = systemText?.let {
-            buildJsonObject {
-                put("parts", buildJsonArray {
-                    add(buildJsonObject { put("text", JsonPrimitive(it)) })
-                })
-            }
-        }
-
-        val payload = buildJsonObject {
-            put("contents", contents)
-            systemInstruction?.let { put("systemInstruction", it) }
-            put("generationConfig", buildJsonObject {
-                request.preset.temperature?.let { put("temperature", JsonPrimitive(it)) }
-                request.preset.topP?.let { put("topP", JsonPrimitive(it)) }
-                request.preset.topK?.let { put("topK", JsonPrimitive(it)) }
-                (request.prompt.maxTokens ?: request.preset.maxCompletionTokens ?: request.preset.maxTokens)
-                    ?.let { put("maxOutputTokens", JsonPrimitive(it)) }
-                // SillyTavern's -1 means "choose a random seed". Gemini expects
-                // a non-negative integer, which is equivalent to omitting it.
-                request.preset.seed?.takeIf { it >= 0 }?.let { put("seed", JsonPrimitive(it)) }
-                request.preset.presencePenalty?.let { put("presencePenalty", JsonPrimitive(it)) }
-                request.preset.frequencyPenalty?.let { put("frequencyPenalty", JsonPrimitive(it)) }
-                if (request.preset.stop.isNotEmpty()) {
-                    put("stopSequences", buildJsonArray { request.preset.stop.forEach { add(JsonPrimitive(it)) } })
-                }
-                request.preset.raw["responseMimeType"]?.let { put("responseMimeType", it) }
-                request.preset.raw["responseSchema"]?.let { put("responseSchema", it) }
-                request.preset.raw["thinkingConfig"]?.let { put("thinkingConfig", it) }
-                (request.preset.raw["generationConfigExtra"] as? JsonObject)?.forEach { (key, value) -> put(key, value) }
-            })
-            request.preset.raw["safetySettings"]?.let { put("safetySettings", it) }
-            request.metadata["safetySettings"]?.let { put("safetySettings", it) }
-            request.preset.raw["tools"]?.let { put("tools", it) }
-            request.metadata["tools"]?.let { put("tools", it) }
-            (request.metadata["toolConfig"] ?: request.preset.raw["toolConfig"])?.let { put("toolConfig", it) }
-        }
+        val payload = buildPayload(config, request)
 
         val httpRequest = Request.Builder()
             .url(url)
@@ -146,8 +108,8 @@ class GeminiAdapter(
 
                 if (request.stream) {
                     val source = response.body?.source()
-                    var fullText = ""
-                    var reasoningText = ""
+                    val fullText = StringBuilder()
+                    val reasoningText = StringBuilder()
                     var finishReason: String? = null
                     var usage: JsonObject? = null
                     var safetyBlock: String? = null
@@ -160,10 +122,10 @@ class GeminiAdapter(
                         if (data.isEmpty()) continue
                         val parsed = parseGeminiResponse(data)
                         if (parsed.text.isNotEmpty()) {
-                            fullText += parsed.text
+                            fullText.append(parsed.text)
                             emit(GenerateChunk.Delta(parsed.text))
                         }
-                        reasoningText += parsed.reasoning
+                        reasoningText.append(parsed.reasoning)
                         if (parsed.reasoning.isNotEmpty()) emit(GenerateChunk.Delta("", reasoning = parsed.reasoning))
                         parsed.finishReason?.let { finishReason = it }
                         parsed.usage?.let { usage = it }
@@ -175,11 +137,11 @@ class GeminiAdapter(
                     } else {
                         emit(
                             GenerateChunk.Completed(
-                                fullText,
+                                fullText.toString(),
                                 finishReason ?: safetyBlock,
                                 usage,
                                 toolCalls.takeIf { it.isNotEmpty() }?.let(::JsonArray),
-                                reasoning = reasoningText,
+                                reasoning = reasoningText.toString(),
                             ),
                         )
                     }
@@ -218,39 +180,90 @@ class GeminiAdapter(
         callGuard.complete()
     }.flowOn(Dispatchers.IO)
 
-    /** Legacy attachments carry base64 inline; file-backed ones are resolved through the data root. */
-    private fun visionBase64(attachment: app.tellev.core.model.Attachment): String? {
-        attachment.metadata["base64"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
-        if (attachment.relativePath.isBlank()) return null
-        val bytes = resolveAttachmentBytes?.invoke(attachment) ?: return null
-        return java.util.Base64.getEncoder().encodeToString(bytes)
+    /**
+     * Builds the Gemini `generateContent`/`streamGenerateContent` body.
+     *
+     * Mirrors SillyTavern's `getGeminiBody` (chat-completions.js:514-660):
+     *  - every request carries the five `GEMINI_SAFETY` categories with
+     *    threshold OFF unless the preset/metadata explicitly overrides them
+     *    (chat-completions.js:569, constants.js:141-162);
+     *  - stop sequences are clamped to 5 entries of 1-16 characters
+     *    (openai.js:2906-2908);
+     *  - OpenAI-shaped `metadata["tools"]` are converted to Gemini
+     *    `functionDeclarations`; mismatched shapes keep the previous
+     *    pass-through before they are mapped here.
+     *
+     * `internal` so unit tests can assert the wire body without a network peer.
+     */
+    internal fun buildPayload(config: ProviderConfig, request: GenerateRequest): JsonObject {
+        val contents = buildContents(request)
+        val systemText = request.prompt.messages
+            .filter { it.role == MessageRole.System }
+            .joinToString("\n\n") { it.content }
+            .takeIf { it.isNotBlank() }
+        val systemInstruction = systemText?.let {
+            buildJsonObject {
+                put("parts", buildJsonArray {
+                    add(buildJsonObject { put("text", JsonPrimitive(it)) })
+                })
+            }
+        }
+        val stopSequences = geminiStopSequences(request.preset.stop)
+        val explicitSafetySettings = request.metadata["safetySettings"]
+            ?: request.preset.raw["safetySettings"]
+        return buildJsonObject {
+            put("contents", contents)
+            systemInstruction?.let { put("systemInstruction", it) }
+            put("generationConfig", buildJsonObject {
+                request.preset.temperature?.let { put("temperature", JsonPrimitive(it)) }
+                request.preset.topP?.let { put("topP", JsonPrimitive(it)) }
+                request.preset.topK?.let { put("topK", JsonPrimitive(it)) }
+                (request.prompt.maxTokens ?: request.preset.maxCompletionTokens ?: request.preset.maxTokens)
+                    ?.let { put("maxOutputTokens", JsonPrimitive(it)) }
+                // SillyTavern's -1 means "choose a random seed". Gemini expects
+                // a non-negative integer, which is equivalent to omitting it.
+                request.preset.seed?.takeIf { it >= 0 }?.let { put("seed", JsonPrimitive(it)) }
+                request.preset.presencePenalty?.let { put("presencePenalty", JsonPrimitive(it)) }
+                request.preset.frequencyPenalty?.let { put("frequencyPenalty", JsonPrimitive(it)) }
+                if (stopSequences.isNotEmpty()) {
+                    put("stopSequences", buildJsonArray { stopSequences.forEach { add(JsonPrimitive(it)) } })
+                }
+                request.preset.raw["responseMimeType"]?.let { put("responseMimeType", it) }
+                request.preset.raw["responseSchema"]?.let { put("responseSchema", it) }
+                request.preset.raw["thinkingConfig"]?.let { put("thinkingConfig", it) }
+                (request.preset.raw["generationConfigExtra"] as? JsonObject)?.forEach { (key, value) -> put(key, value) }
+            })
+            put("safetySettings", explicitSafetySettings ?: defaultGeminiSafetySettings())
+            request.preset.raw["tools"]?.let { put("tools", it) }
+            request.metadata["tools"]?.let { tools ->
+                // TODO: non-function/custom tools (e.g. google_search) still need a
+                // dedicated mapping; until then a mismatched shape falls back to the
+                // previous raw pass-through (which Gemini rejects with 400).
+                put("tools", convertOpenAiToolsToGemini(tools) ?: tools)
+            }
+            (request.metadata["toolConfig"] ?: request.preset.raw["toolConfig"])?.let { put("toolConfig", it) }
+        }
     }
 
     private fun buildContents(request: GenerateRequest): JsonArray {
+        val hasMessageAttachments = request.prompt.messages.any { it.attachments.isNotEmpty() }
         val grouped = mutableListOf<GeminiContentBuilder>()
         request.prompt.messages.filter { it.role != MessageRole.System }.forEach { message ->
             val role = if (message.role == MessageRole.User || message.role == MessageRole.Tool) "user" else "model"
-            val part = buildJsonObject { put("text", JsonPrimitive(message.content)) }
-            val current = grouped.lastOrNull()
-            if (current?.role == role) current.parts += part
-            else grouped += GeminiContentBuilder(role, mutableListOf(part))
+            val images = imageParts(message.attachments)
+            val current = grouped.lastOrNull()?.takeIf { it.role == role }
+                ?: GeminiContentBuilder(role, mutableListOf()).also { grouped += it }
+            if (message.content.isNotEmpty() || images.isEmpty()) {
+                current.parts += buildJsonObject { put("text", JsonPrimitive(message.content)) }
+            }
+            current.parts += images
         }
 
-        val imageParts = request.attachments
-            .filter { it.mimeType.startsWith("image/") }
-            .mapNotNull { attachment ->
-                val data = visionBase64(attachment) ?: return@mapNotNull null
-                buildJsonObject {
-                    put("inlineData", buildJsonObject {
-                        put("mimeType", JsonPrimitive(attachment.mimeType))
-                        put("data", JsonPrimitive(data))
-                    })
-                }
-            }
-        if (imageParts.isNotEmpty()) {
+        val legacyImages = if (hasMessageAttachments) emptyList() else imageParts(request.attachments)
+        if (legacyImages.isNotEmpty()) {
             val target = grouped.indexOfLast { it.role == "user" }
-            if (target >= 0) grouped[target].parts += imageParts
-            else grouped += GeminiContentBuilder("user", imageParts.toMutableList())
+            if (target >= 0) grouped[target].parts += legacyImages
+            else grouped += GeminiContentBuilder("user", legacyImages.toMutableList())
         }
 
         return JsonArray(grouped.map { content ->
@@ -259,6 +272,70 @@ class GeminiAdapter(
                 put("parts", JsonArray(content.parts))
             }
         })
+    }
+
+    private fun imageParts(attachments: List<Attachment>): List<JsonObject> =
+        attachments.mapNotNull { attachment ->
+            val data = attachment.visionBase64(resolveAttachmentBytes) ?: return@mapNotNull null
+            buildJsonObject {
+                put("inlineData", buildJsonObject {
+                    put("mimeType", JsonPrimitive(attachment.mimeType))
+                    put("data", JsonPrimitive(data))
+                })
+            }
+        }
+
+    /** ST src/constants.js:141-162 GEMINI_SAFETY — five categories, threshold OFF. */
+    private fun defaultGeminiSafetySettings(): JsonArray = buildJsonArray {
+        GEMINI_SAFETY_CATEGORIES.forEach { category ->
+            add(buildJsonObject {
+                put("category", JsonPrimitive(category))
+                put("threshold", JsonPrimitive("OFF"))
+            })
+        }
+    }
+
+    /**
+     * ST clamps Gemini stops to 5 entries of 1-16 characters
+     * (openai.js:2906-2908). ST drops over-long stops; truncating instead
+     * keeps the configured stop while never exceeding Gemini's limits.
+     */
+    private fun geminiStopSequences(stops: List<String>): List<String> =
+        stops.map { it.take(16) }.filter { it.isNotEmpty() }.take(5)
+
+    /**
+     * chat-completions.js:571-594: OpenAI `{type:"function", function:{...}}`
+     * tools become one `{functionDeclarations:[...]}` entry. Returns null when
+     * the array does not match that shape so the caller can keep the previous
+     * pass-through behavior.
+     */
+    private fun convertOpenAiToolsToGemini(tools: JsonElement): JsonArray? {
+        if (tools !is JsonArray || tools.isEmpty()) return null
+        val declarations = mutableListOf<JsonObject>()
+        for (element in tools) {
+            val tool = element as? JsonObject ?: return null
+            if (tool["type"]?.jsonPrimitive?.contentOrNull != "function") return null
+            val function = tool["function"] as? JsonObject ?: return null
+            val name = function["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return null
+            declarations += buildJsonObject {
+                put("name", JsonPrimitive(name))
+                function["description"]?.let { put("description", it) }
+                (function["parameters"] as? JsonObject)?.let { parameters ->
+                    // ST drops the JSON-schema $schema marker (chat-completions.js:576-578).
+                    val cleaned = JsonObject(parameters.filterKeys { it != "\$schema" })
+                    val properties = cleaned["properties"] as? JsonObject
+                    // ST removes an empty parameters object (chat-completions.js:579-581).
+                    if (properties == null || properties.isNotEmpty()) put("parameters", cleaned)
+                }
+            }
+        }
+        if (declarations.isEmpty()) return null
+        return buildJsonArray {
+            add(buildJsonObject {
+                put("functionDeclarations", JsonArray(declarations))
+            })
+        }
     }
 
     private fun parseGeminiResponse(data: String): GeminiParsed = runCatching {
@@ -314,6 +391,14 @@ class GeminiAdapter(
     )
 
     private companion object {
+        /** ST GEMINI_SAFETY order (src/constants.js:141-162). */
+        val GEMINI_SAFETY_CATEGORIES = listOf(
+            "HARM_CATEGORY_HARASSMENT",
+            "HARM_CATEGORY_HATE_SPEECH",
+            "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+            "HARM_CATEGORY_DANGEROUS_CONTENT",
+            "HARM_CATEGORY_CIVIC_INTEGRITY",
+        )
         val blockingFinishReasons = setOf("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION")
         val JSON = "application/json; charset=utf-8".toMediaType()
     }

@@ -130,7 +130,7 @@ class KoboldCppAdapter(
 
                 if (request.stream) {
                     val source = response.body?.source()
-                    var fullText = ""
+                    val fullText = StringBuilder()
 
                     while (source != null && !source.exhausted()) {
                         coroutineContext.ensureActive()
@@ -142,12 +142,12 @@ class KoboldCppAdapter(
 
                         val delta = parseDelta(data)
                         if (delta.isNotEmpty()) {
-                            fullText += delta
+                            fullText.append(delta)
                             emit(GenerateChunk.Delta(delta))
                         }
                     }
 
-                    emit(GenerateChunk.Completed(fullText))
+                    emit(GenerateChunk.Completed(fullText.toString()))
                 } else {
                     val body = response.body?.string().orEmpty()
                     val text = parseMessage(body)
