@@ -2,6 +2,7 @@ package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
 import app.tellev.core.extension.*
+import app.tellev.core.media.*
 import app.tellev.core.model.*
 import app.tellev.core.prompt.*
 import app.tellev.core.provider.*
@@ -61,7 +62,12 @@ class SceneImageGenerationTest {
             store.selectPreset(PresetCategory.OpenAi, "audit")
             store.saveWorldInfoSettings(WorldInfoSettings(scanDepth = 5, recursive = true, maxRecursionSteps = 3))
             val secrets = TestSecrets()
-            ProviderConfigPersistence.saveComfySettings(secrets, ComfyUiSettings(workflowJson = "{}"))
+            MediaGenSettingsStore(ExtensionSettingsStore(store.layout.extensions)).save(
+                MediaGenSettings(
+                    presets = listOf(MediaGenPreset(name = "ComfyUI", workflowJson = "{}")),
+                    activePresetName = "ComfyUI",
+                ),
+            )
             val comfy = RecordingAdapter(ProviderCatalog.COMFYUI, imageSucceeds, cancelImage)
             store.saveChatSession(ChatSession("scene", "Scene", "fixture", null,
                 messages = listOf(ChatMessage("narrative", MessageRole.Character, "Fixture",

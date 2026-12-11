@@ -40,6 +40,9 @@ data class StDirectoryLayout(
     // Same idea as worldInfoActivation: a single tellev-owned file holding the
     // per-character set of disabled regex script ids.
     val regexActivation: Path,
+    // Same idea as worldInfoActivation: a single tellev-owned file caching the
+    // per-session message counts shown in the session panel.
+    val sessionStats: Path = root.resolve("session-stats.json"),
 ) {
     val allDirectories: List<Path> = listOf(
         root,

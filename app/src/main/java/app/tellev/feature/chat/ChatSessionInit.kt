@@ -13,6 +13,7 @@ import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.regex.CharacterRegexApplier
 import app.tellev.core.storage.StDataStore
+import app.tellev.core.storage.codec.ChatJsonlCodec
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -41,6 +42,7 @@ internal object ChatSessionInit {
         globalScripts: JsonArray? = null,
     ): ChatSession {
         val sessionId = generateSessionId()
+        val now = System.currentTimeMillis()
         val greetings = character.initialGreetings()
         val firstMessage = if (greetings.isNotEmpty()) {
             listOf(
@@ -49,7 +51,7 @@ internal object ChatSessionInit {
                     role = MessageRole.Character,
                     name = character.name,
                     content = greetings.first(),
-                    createdAtMillis = System.currentTimeMillis(),
+                    createdAtMillis = now,
                     swipes = greetings,
                     swipeIndex = 0,
                 ),
@@ -60,13 +62,16 @@ internal object ChatSessionInit {
 
         val session = ChatSession(
             id = sessionId,
-            title = "和 ${character.name} 的聊天",
+            title = character.name,
             characterId = character.id,
             groupId = null,
             messages = firstMessage,
             rawHeader = buildJsonObject {
                 put("user_name", personaName)
                 put("character_name", character.name)
+                // ST 兼容的创建时间：即使开场白被删掉，创建时间也不漂移。
+                // serializeChatSessionJsonl 会原样回写 rawHeader 的键。
+                put("create_date", ChatJsonlCodec.formatMillisToIso(now))
             },
         )
 
@@ -153,6 +158,7 @@ internal object ChatSessionInit {
         character: CharacterCard, userName: String, promptEngine: PromptEngine,
         preset: GenerationPreset? = null,
         globalScripts: JsonArray = JsonArray(emptyList()),
+        worldBooks: List<WorldBook> = listOfNotNull(character.characterBook),
     ): ChatSession {
         val first = messages.firstOrNull() ?: return this
         if (first.role != MessageRole.Character && first.role != MessageRole.Assistant) return this
@@ -163,9 +169,10 @@ internal object ChatSessionInit {
         val rawText = first.content
         val originalGreeting = rawText in character.initialGreetings()
         // ST also expands imported first bot floors, but does not rerun their
-        // creation-time normal regex. Plain custom first floors stay untouched.
-        if (!originalGreeting && !rawText.contains("{{")) return this
-        val context = ChatTextProcessing.context(character, this, userName, globalScripts = globalScripts).copy(
+        // creation-time normal regex. Plain custom first floors stay untouched
+        // unless they carry a template.
+        if (!originalGreeting && !rawText.contains("{{") && !rawText.contains("<%")) return this
+        val context = ChatTextProcessing.context(character, this, userName, globalScripts = globalScripts, worldBooks = worldBooks).copy(
             preserveExistingLocalVariables = versions.isEmpty() &&
                 (messages.size > 1 || (metadata["variables"] as? JsonObject)?.isNotEmpty() == true),
         )
@@ -184,6 +191,56 @@ internal object ChatSessionInit {
             )),
         ))
         return copy(messages = listOf(updatedFirst) + messages.drop(1), metadata = JsonObject(metadata + ("variables" to processed.localVariables)))
+    }
+
+    /**
+     * The greeting after a script rebuilt floor 0 from its swipe arrays
+     * ([app.tellev.core.extension.applyTavernChatMessages]: MVU's init writes the greeting's
+     * `swipes_data`). Upstream takes the text from `swipes[swipe_id]` and `extra` from
+     * `swipe_info[swipe_id]`, but tellev keeps unselected greetings as the card's raw text
+     * and expands the selected one lazily, and its record of that lives in the dropped
+     * `extra` — so the floor came back as `{{user}}` with no trace it was ever expanded.
+     * [before] is the session as it was before the script's write.
+     */
+    fun ChatSession.withScriptRebuiltGreeting(
+        before: ChatSession,
+        character: CharacterCard, userName: String, promptEngine: PromptEngine,
+        preset: GenerationPreset? = null,
+        globalScripts: JsonArray = JsonArray(emptyList()),
+    ): ChatSession {
+        val previous = before.messages.firstOrNull() ?: return this
+        val current = messages.firstOrNull() ?: return this
+        if (current == previous) return this
+        val carried = copy(messages = listOf(current.withGreetingBookkeepingFrom(previous)) + messages.drop(1))
+        return carried.withProcessedGreeting(character, userName, promptEngine, preset, globalScripts)
+    }
+
+    /**
+     * Tellev's own record of a greeting floor, carried across a script's swipe-array rebuild:
+     * the greeting versions/hashes and the Normal-regex marks, where the rebuild left none.
+     * The text is not touched; [withProcessedGreeting] decides from the record whether the
+     * selected swipe still needs expanding.
+     */
+    fun ChatMessage.withGreetingBookkeepingFrom(before: ChatMessage): ChatMessage {
+        if (role != MessageRole.Character && role != MessageRole.Assistant) return this
+        var restored = this
+        for (key in listOf(GREETING_VERSIONS, GREETING_COUNT, GREETING_HASHES)) {
+            val value = before.metadata[key] ?: continue
+            if (key !in restored.metadata) {
+                restored = restored.copy(metadata = JsonObject(restored.metadata + (key to value)))
+            }
+        }
+        // The Normal marker addresses the selected slot, so it is read and written slot by slot.
+        val slots = maxOf(before.swipes.size, restored.swipes.size).coerceAtLeast(1)
+        var marked = restored
+        for (slot in 0 until slots) {
+            val wasProcessed = slot < maxOf(before.swipes.size, 1) &&
+                CharacterRegexApplier.isNormalProcessed(before.copy(swipeIndex = slot))
+            if (!wasProcessed || slot >= marked.swipes.size) continue
+            val candidate = marked.copy(swipeIndex = slot)
+            if (!CharacterRegexApplier.isNormalProcessed(candidate)) marked = CharacterRegexApplier.markNormalProcessed(candidate)
+        }
+        return if (marked === restored) restored else marked.copy(swipeIndex = restored.swipeIndex)
     }
 
     private fun greetingHash(text: String): String = java.security.MessageDigest.getInstance("SHA-256")

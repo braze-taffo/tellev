@@ -197,6 +197,13 @@ data class WorldBook(
     val name: String,
     val entries: List<WorldBookEntry>,
     val raw: JsonObject = buildJsonObject { },
+    /**
+     * tellev extension (not in ST, never written to a world-book file): a reminder a
+     * request-scoped book (the WeChat phone's, see WechatStoryBridge) wants said after
+     * everything else in the request, where no preset slot, depth injection or script
+     * fold can bury it. Null for every stored book.
+     */
+    val tailPrompt: String? = null,
 )
 
 /**

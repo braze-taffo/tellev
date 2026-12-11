@@ -36,6 +36,7 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readText
@@ -46,6 +47,7 @@ internal class ChatRepository(
     private val durableFiles: JournaledFileWriter,
     private val chatWrites: Mutex,
     private val chatChanges: MutableSharedFlow<String>,
+    private val statsCache: SessionStatsCache,
 ) {
     private data class EncodedMessage(val message: ChatMessage, val line: String, val persisted: ChatMessage?)
     private var encodedSessionId: String? = null
@@ -60,12 +62,13 @@ internal class ChatRepository(
                 add(layout.groupChats)
             }
         }
-        val reader = ChatSessionSummaryReader(json)
-        roots.flatMap { root ->
-            if (!root.exists()) emptyList() else root.listDirectoryEntries("*.jsonl").mapNotNull { path ->
-                runCatching { reader.read(path) }.getOrElse { if (!path.exists()) null else throw it }
-            }
-        }.sortedByDescending { it.lastMessageAtMillis }
+        val reader = ChatSessionSummaryReader(json, statsCache)
+        val summaries = roots.flatMap { root -> sessionFiles(root).mapNotNull { path ->
+            runCatching { reader.read(path) }.getOrElse { if (!path.exists()) null else throw it }
+        } }.sortedByDescending { it.lastMessageAtMillis }
+        if (characterId == null && groupId == null) statsCache.retainOnly(summaries.map { it.id }.toSet())
+        statsCache.flushIfDirty()
+        summaries
     }
 
     suspend fun listChatSessions(characterId: String?, groupId: String?): List<ChatSession> = withContext(Dispatchers.IO) {
@@ -77,13 +80,24 @@ internal class ChatRepository(
                 add(layout.groupChats)
             }
         }
-        roots.flatMap { root ->
-            if (!root.exists()) emptyList() else root.listDirectoryEntries("*.jsonl").mapNotNull { path ->
-                // 并发删除的会话直接跳过；仍然存在但损坏的会话照旧如实失败。
-                if (!path.exists()) null
-                else runCatching { readJsonlChat(path) }.getOrElse { if (!path.exists()) null else throw it }
-            }
-        }.sortedByDescending { session -> session.messages.lastOrNull()?.createdAtMillis ?: 0L }
+        roots.flatMap { root -> sessionFiles(root).mapNotNull { path ->
+            // 并发删除的会话直接跳过；仍然存在但损坏的会话照旧如实失败。
+            if (!path.exists()) null
+            else runCatching { readJsonlChat(path) }.getOrElse { if (!path.exists()) null else throw it }
+        } }.sortedByDescending { session -> session.messages.lastOrNull()?.createdAtMillis ?: 0L }
+    }
+
+    /**
+     * Session files under [root]: its own `*.jsonl` and those in its direct subdirectories.
+     * Character sessions live in `chats/<characterId>/`, so listing `chats/` without a filter
+     * only finds them one level down.
+     */
+    private fun sessionFiles(root: Path): List<Path> {
+        if (!root.exists()) return emptyList()
+        val nested = root.listDirectoryEntries().filter { it.isDirectory() }.flatMap { dir ->
+            runCatching { dir.listDirectoryEntries("*.jsonl") }.getOrDefault(emptyList())
+        }
+        return root.listDirectoryEntries("*.jsonl") + nested
     }
 
     suspend fun readChatSession(id: String): ChatSession = withContext(Dispatchers.IO) {
@@ -161,6 +175,17 @@ internal class ChatRepository(
             output.write(line.toByteArray(Charsets.UTF_8))
         }
         val receipt = durableFiles.write(path, output.toByteArray(), operationId, expectedRevision)
+        // 写入路径顺手记条数缓存：effective.messages.size 就是要写进文件的行数。
+        // 重新采样 size/mtime（journal 的临时文件+改名会让 mtime 变化）。
+        runCatching {
+            statsCache.record(
+                session.id,
+                Files.size(path),
+                Files.getLastModifiedTime(path).toMillis(),
+                effective.messages.size,
+            )
+            statsCache.flushIfDirty()
+        }
         val nextLines = HashMap<String, EncodedMessage>()
         var cachedChars = 0L
         var canCacheSession = effective.messages.none { it.isGeneratedImage() }
@@ -235,6 +260,7 @@ internal class ChatRepository(
             val chatText = runCatching { path.readText() }.getOrDefault("")
             val galleryText = runCatching { galleryStore.galleryFile(id).readText() }.getOrDefault("")
             durableFiles.delete(path)
+            statsCache.forget(id)
             synchronized(sessionCache) { sessionCache.remove(path) }
             if (encodedSessionId == id) {
                 encodedSessionId = null
@@ -334,6 +360,12 @@ internal class ChatRepository(
             val after = sampleStats(path)
             if (after != null && before != null && after == before) {
                 sessionCache[path] = SessionCacheEntry(after.revision, after.mtimeMillis, after.size, session)
+                // 自愈：任何绕过 writeChatSession 的文件改动（如读路径把生成图搬进画廊
+                // 后重写文件），在全量读取且「解析期间无并发写」时纠正条数缓存。
+                // 不 flush：批量读取后再统一落盘。
+                runCatching {
+                    statsCache.record(session.id, before.size, before.mtimeMillis, session.messages.size)
+                }
             }
         }
         session

@@ -9,6 +9,18 @@ import org.junit.Test
 
 class LightweightMarkdownPanelTest {
     @Test
+    fun viewportDependentDetection() {
+        // 内容型卡片：高度随内容展开。
+        assertFalse(isViewportDependentHtml("<div class=\"dream-big-discuss-ui\"><details open>3 问</details></div>"))
+        assertFalse(isViewportDependentHtml("<style>.a { margin: 12px; color: #ffcc00; }</style>"))
+        // 界面型卡片：保持视口封顶。
+        assertTrue(isViewportDependentHtml("<div style=\"height: 100vh\">手机壳</div>"))
+        assertTrue(isViewportDependentHtml("<style>.screen { width: 50vw; }</style>"))
+        assertTrue(isViewportDependentHtml("<style>.hud { position:fixed; top:0; }</style>"))
+        assertTrue(isViewportDependentHtml("<div style=\"POSITION : FIXED\"></div>"))
+    }
+
+    @Test
     fun lightweightPathRequiresMarkdownWithoutCompatMarkers() {
         assertTrue(isLightweightMarkdownHtml("<pre>&lt;script&gt;</pre><q>对话</q>", 16))
         assertFalse(isLightweightMarkdownHtml("<p>frontend fragment</p>", null))

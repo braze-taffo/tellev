@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -98,7 +99,47 @@ object ComfyWorkflowTemplate {
         }
         return workflow
     }
+
+    /** All placeholders the renderer substitutes, in display order (help popover). */
+    val SUPPORTED_PLACEHOLDERS: List<String> = listOf(
+        "model", "sampler", "scheduler", "width", "height", "steps",
+        "scale", "denoise", "seed", "prompt", "negative_prompt", "clip_skip",
+    )
+
+    private val PLACEHOLDER_REGEX = Regex("%([a-zA-Z_][a-zA-Z0-9_]*)%")
+
+    /** Which supported placeholders the workflow uses / misses, plus unknown ones (settings help). */
+    fun placeholderReport(workflowJson: String): WorkflowPlaceholderReport {
+        val found = PLACEHOLDER_REGEX.findAll(workflowJson).map { it.groupValues[1] }.toSet()
+        return WorkflowPlaceholderReport(
+            used = SUPPORTED_PLACEHOLDERS.filter { it in found },
+            unused = SUPPORTED_PLACEHOLDERS.filter { it !in found },
+            unsupported = found.filterNot { it in SUPPORTED_PLACEHOLDERS }.toList(),
+        )
+    }
 }
+
+data class WorkflowPlaceholderReport(
+    val used: List<String>,
+    val unused: List<String>,
+    val unsupported: List<String>,
+)
+
+/**
+ * Result of the settings connect flow: the five option lists pulled from the server, plus the
+ * per-list failure reasons (empty map = everything succeeded; all lists failing = connect failed).
+ */
+data class ComfyConnectionLists(
+    /** Raw filenames for `%model%`; `checkpointLabels` marks entries from other loader nodes. */
+    val checkpoints: List<String>,
+    /** value → display label for diffusion-model entries ("UNet: x" / "GGUF: x", ST backend parity). */
+    val checkpointLabels: Map<String, String>,
+    val samplers: List<String>,
+    val schedulers: List<String>,
+    val loras: List<String>,
+    val upscaleModels: List<String>,
+    val failures: Map<String, String>,
+)
 
 /** An image produced by a finished ComfyUI job, addressable via GET /view. */
 internal data class ComfyOutputImage(
@@ -125,12 +166,13 @@ class ComfyUiAdapter(
     )
 
     override suspend fun checkStatus(config: ProviderConfig): ProviderStatus {
-        val request = Request.Builder()
-            .url(config.endpoint("/system_stats"))
-            .get()
-            .build()
-
+        // The request is built inside runCatching: a malformed base URL must surface
+        // as an unavailable status instead of crashing the caller.
         return runCatching {
+            val request = Request.Builder()
+                .url(config.endpoint("/system_stats"))
+                .get()
+                .build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     ProviderStatus(available = true, message = UiStrings.get(S.comfy_status_connected))
@@ -144,12 +186,11 @@ class ComfyUiAdapter(
     }
 
     override suspend fun listModels(config: ProviderConfig): List<ProviderModel> {
-        val request = Request.Builder()
-            .url(config.endpoint("/object_info"))
-            .get()
-            .build()
-
         return runCatching {
+            val request = Request.Builder()
+                .url(config.endpoint("/object_info"))
+                .get()
+                .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use emptyList()
                 val body = response.body?.string().orEmpty()
@@ -294,7 +335,14 @@ class ComfyUiAdapter(
             }
 
             val bytes = downloadImage(config, image.output)
-            emit(GenerateChunk.Completed(Base64.getEncoder().encodeToString(bytes), "image_generated"))
+            // The finish reason carries the media kind: video-container extensions surface
+            // as "video_generated" so media consumers can persist the right file/format.
+            val finishReason = if (image.format in app.tellev.core.media.MEDIA_VIDEO_FORMATS) {
+                "video_generated"
+            } else {
+                "image_generated"
+            }
+            emit(GenerateChunk.Completed(Base64.getEncoder().encodeToString(bytes), finishReason))
         } catch (e: ComfyHttpException) {
             emit(
                 GenerateChunk.Failed(
@@ -353,9 +401,11 @@ class ComfyUiAdapter(
         }
     }
 
-    /** Outcome of polling /history: an output image, an execution error message, or neither (still running). */
+    /** Outcome of polling /history: an output file, an execution error message, or neither (still running). */
     private data class HistoryResult(
         val output: ComfyOutputImage?,
+        /** Lowercase output-file extension ("png"/"mp4"/…); "png" when absent. */
+        val format: String,
         val error: String?,
         val completed: Boolean,
     )
@@ -364,7 +414,9 @@ class ComfyUiAdapter(
         val deadline = System.nanoTime() + POLL_TIMEOUT_NANOS
         while (true) {
             coroutineContext.ensureActive()
-            if (System.nanoTime() > deadline) return HistoryResult(output = null, error = null, completed = false)
+            if (System.nanoTime() > deadline) {
+                return HistoryResult(output = null, format = "png", error = null, completed = false)
+            }
             delay(POLL_INTERVAL_MS)
 
             val request = Request.Builder()
@@ -388,30 +440,36 @@ class ComfyUiAdapter(
 
             val status = entry["status"]?.jsonObject
             if (status?.get("status_str")?.jsonPrimitive?.contentOrNull == "error") {
-                return HistoryResult(output = null, error = extractExecutionError(status), completed = true)
+                return HistoryResult(output = null, format = "png", error = extractExecutionError(status), completed = true)
             }
 
+            // ST backend /api/sd/comfy/generate parity: prefer `images` outputs, fall back to
+            // `gifs` (VHS_VideoCombine video workflows); format = the filename extension.
             val outputs = entry["outputs"]?.jsonObject
-            for (node in outputs?.values.orEmpty()) {
-                val images = runCatching { node.jsonObject["images"]?.jsonArray }.getOrNull() ?: continue
-                for (img in images) {
-                    val obj = runCatching { img.jsonObject }.getOrNull() ?: continue
-                    val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: continue
-                    if (type != "output") continue
-                    return HistoryResult(
-                        output = ComfyOutputImage(
-                            filename = obj["filename"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            subfolder = obj["subfolder"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            type = type,
-                        ),
-                        error = null,
-                        completed = true,
-                    )
+            for (key in listOf("images", "gifs")) {
+                for (node in outputs?.values.orEmpty()) {
+                    val files = runCatching { node.jsonObject[key]?.jsonArray }.getOrNull() ?: continue
+                    for (file in files) {
+                        val obj = runCatching { file.jsonObject }.getOrNull() ?: continue
+                        val type = obj["type"]?.jsonPrimitive?.contentOrNull ?: continue
+                        if (type != "output") continue
+                        val filename = obj["filename"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        return HistoryResult(
+                            output = ComfyOutputImage(
+                                filename = filename,
+                                subfolder = obj["subfolder"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                type = type,
+                            ),
+                            format = filename.substringAfterLast('.', "").lowercase().ifBlank { "png" },
+                            error = null,
+                            completed = true,
+                        )
+                    }
                 }
             }
             // Finished without an output image (e.g. only previews produced).
             if (status?.get("completed")?.jsonPrimitive?.contentOrNull == "true") {
-                return HistoryResult(output = null, error = null, completed = true)
+                return HistoryResult(output = null, format = "png", error = null, completed = true)
             }
         }
     }
@@ -462,6 +520,127 @@ class ComfyUiAdapter(
 
     private fun ProviderConfig.endpoint(path: String): String =
         baseUrl.trimEnd('/') + path
+
+
+    /**
+     * Fetch installed checkpoint model names via GET /object_info (plugin fetchComfyComboOptions).
+     */
+    suspend fun fetchCheckpoints(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "CheckpointLoaderSimple", "ckpt_name")
+
+    /** diffusion_models / unet folder via UNETLoader (ST backend merges it into /models). */
+    suspend fun fetchUnetModels(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "UNETLoader", "unet_name")
+
+    /** GGUF unets via UnetLoaderGGUF; the node only exists on servers with the GGUF extension. */
+    suspend fun fetchGgufUnetModels(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "UnetLoaderGGUF", "unet_name")
+
+    /** Fetch sampler names via GET /object_info/KSampler (plugin comfyProxy samplers). */
+    suspend fun fetchSamplers(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "KSampler", "sampler_name")
+
+    /** Fetch scheduler names via GET /object_info/KSampler (plugin comfyProxy schedulers). */
+    suspend fun fetchSchedulers(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "KSampler", "scheduler")
+
+    /**
+     * Fetch installed LoRA file names via GET /object_info/{node}; falls back to
+     * LoraLoaderModelOnly when the graph has no LoraLoader node (plugin fetchLorasDirect).
+     */
+    suspend fun fetchLoras(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "LoraLoader", "lora_name")
+            .ifEmpty { fetchComboOptions(config, "LoraLoaderModelOnly", "lora_name") }
+
+    /** Fetch upscale model names via GET /object_info/UpscaleModelLoader (plugin fetchUpscaleModelsDirect). */
+    suspend fun fetchUpscaleModels(config: ProviderConfig): List<String> =
+        fetchComboOptions(config, "UpscaleModelLoader", "model_name")
+
+    /**
+     * All lists the settings connect button needs, with per-list failures so the UI can report
+     * success / partial failure / total failure with the server's reason (plugin refreshComfyOptions).
+     */
+    suspend fun fetchConnectionLists(config: ProviderConfig): ComfyConnectionLists {
+        // ST backend /api/sd/comfy/models parity: merge checkpoints with UNETLoader (diffusion
+        // models) and UnetLoaderGGUF, prefixing the latter two in the display label only. The
+        // extra loaders are optional — a server without the node simply contributes nothing.
+        val checkpoints = runCatching { fetchCheckpoints(config) }
+        val unets = runCatching { fetchUnetModels(config) }
+        val ggufs = runCatching { fetchGgufUnetModels(config) }
+        val entries: List<Pair<String, Result<List<String>>>> = listOf(
+            "checkpoints" to checkpoints,
+            "samplers" to runCatching { fetchSamplers(config) },
+            "schedulers" to runCatching { fetchSchedulers(config) },
+            "loras" to runCatching { fetchLoras(config) },
+            "upscaleModels" to runCatching { fetchUpscaleModels(config) },
+        )
+        val failures = entries.mapNotNull { (name, result) ->
+            result.exceptionOrNull()?.let { name to (it.message ?: it::class.simpleName ?: "error") }
+        }.toMap()
+        val ckptList = checkpoints.getOrDefault(emptyList()) +
+            unets.getOrDefault(emptyList()) +
+            ggufs.getOrDefault(emptyList())
+        val labels = buildMap {
+            unets.getOrDefault(emptyList()).forEach { put(it, "UNet: $it") }
+            ggufs.getOrDefault(emptyList()).forEach { put(it, "GGUF: $it") }
+        }
+        return ComfyConnectionLists(
+            checkpoints = ckptList,
+            checkpointLabels = labels,
+            samplers = entries.first { it.first == "samplers" }.second.getOrDefault(emptyList()),
+            schedulers = entries.first { it.first == "schedulers" }.second.getOrDefault(emptyList()),
+            loras = entries.first { it.first == "loras" }.second.getOrDefault(emptyList()),
+            upscaleModels = entries.first { it.first == "upscaleModels" }.second.getOrDefault(emptyList()),
+            failures = failures,
+        )
+    }
+
+    /**
+     * Generic `/object_info/{node}` COMBO reader. Handles both the current
+     * `["COMBO", {options: [...]}]` shape and the legacy bare `[...]` array.
+     * Throws on unreachable servers, malformed URLs, HTTP errors and non-JSON bodies so the
+     * connect flow can surface the reason (an empty node graph stays an empty list).
+     */
+    private suspend fun fetchComboOptions(config: ProviderConfig, nodeClass: String, inputName: String): List<String> {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(config.endpoint("/object_info/$nodeClass"))
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw ComfyHttpException(
+                        code = "comfy_http_${response.code}",
+                        message = "HTTP ${response.code}",
+                        retryable = response.code in 429..599,
+                    )
+                }
+                val root = runCatching { json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject }
+                    .getOrNull() ?: throw ComfyHttpException(
+                    code = "comfy_bad_response",
+                    message = UiStrings.get(S.comfy_error_bad_response, nodeClass),
+                    retryable = true,
+                )
+                val input = root[nodeClass]?.jsonObject?.get("input")?.jsonObject ?: return@use emptyList()
+                val required = input["required"]?.jsonObject
+                val optional = input["optional"]?.jsonObject
+                val field = (required?.get(inputName) ?: optional?.get(inputName))?.jsonArray
+                    ?: return@use emptyList()
+                // Plugin fetchComfyComboOptions parity: the legacy object_info shape is
+                // [["a","b"], {tooltip?}] (field[0] IS the list), the new shape is
+                // ["COMBO", {options: [...]}]. Probe with safe casts — jsonPrimitive
+                // throws on a JsonArray, it does not return null.
+                val first = field.firstOrNull()
+                val options = when {
+                    first is JsonArray -> first
+                    (first as? JsonPrimitive)?.contentOrNull == "COMBO" ->
+                        field.getOrNull(1)?.jsonObject?.get("options")?.jsonArray
+                    else -> field
+                } ?: return@use emptyList()
+                options.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            }
+        }
+    }
 
     private class ComfyHttpException(
         val code: String,

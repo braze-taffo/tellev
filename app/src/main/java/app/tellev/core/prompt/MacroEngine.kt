@@ -76,6 +76,13 @@ data class MacroContext(
     /** Immutable regex snapshot owned by this processing/render request. */
     val globalRegexScripts: JsonArray = JsonArray(emptyList()),
     val sessionId: String = "",
+    /**
+     * World entries and chat floors visible to message-level EJS (ST-Prompt-Template's
+     * render_permanent environment: `getwi`/`include` see every enabled entry and
+     * `getChatMessage` reads the saved chat). Only populated for message processing.
+     */
+    @kotlinx.serialization.Transient val templateWorldCatalog: List<PromptTemplateWorldEntry> = emptyList(),
+    @kotlinx.serialization.Transient val templateChat: List<PromptTemplateChatMessage> = emptyList(),
 )
 
 internal class ReadOnlyCatalogMacroVariables(private val snapshot: SnapshotMacroVariables) :

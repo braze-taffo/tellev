@@ -11,6 +11,7 @@ import app.tellev.core.regex.CharacterRegexApplier
 import app.tellev.core.storage.StDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -56,8 +57,42 @@ class DefaultPromptEngine(
         preset: app.tellev.core.model.GenerationPreset?, context: MacroContext,
         expandMacros: Boolean, depth: Int, isEdit: Boolean,
         includeNormal: Boolean,
-    ): ProcessedChatText = ChatTextProcessing.process(text, role, character, preset, context, macroEngine,
-        expandMacros, depth, isEdit, includeNormal)
+    ): ProcessedChatText {
+        // ST-Prompt-Template render_permanent (handler.ts handleMessageRender with
+        // raw_message_evaluation_enabled, docs "Process Raw Message Content"): the
+        // floor's own `<% %>` runs on the raw text before any regex or macro
+        // preprocessing; the result takes the normal path and its writes feed the
+        // scopes (local into the macro scope, global into the store).
+        var scoped = context
+        var source = text
+        if (promptTemplateProcessor.isGenerateActive && text.contains("<%")) {
+            val rendered = promptTemplateProcessor.renderMessage(
+                text, messageTemplateRequest(character, context),
+                PromptTemplateMessageContext(isLast = true, isUser = role == MessageRole.User, isSystem = role == MessageRole.System),
+            )
+            source = rendered.content
+            rendered.variableUpdates.local?.let { local ->
+                scoped = context.copy(localVariables = JsonObject((context.localVariables ?: JsonObject(emptyMap())) + local))
+            }
+            rendered.variableUpdates.global?.let(::persistGlobalPromptTemplateVariables)
+        }
+        return ChatTextProcessing.process(source, role, character, preset, scoped, macroEngine,
+            expandMacros, depth, isEdit, includeNormal)
+    }
+
+    /** The render_permanent environment: the floor's variables plus the catalog and chat the context carries. */
+    private fun messageTemplateRequest(character: app.tellev.core.model.CharacterCard?, context: MacroContext) = PromptTemplateRequest(
+        messages = emptyList(),
+        context = context,
+        metadata = buildJsonObject {
+            put("promptTemplateLocalVariables", context.localVariables ?: JsonObject(emptyMap()))
+            put("promptTemplateGlobalVariables", context.globalVariables ?: JsonObject(emptyMap()))
+        },
+        worldCatalog = context.templateWorldCatalog,
+        currentWorldBookId = character?.let { StDataStore.embeddedCharacterBookId(it.id) },
+        messageVariables = context.messageVariables,
+        chat = context.templateChat,
+    )
 
     /**
      * Update the EJS template settings used by the internal
@@ -68,6 +103,8 @@ class DefaultPromptEngine(
      */
     fun updateEjsSettings(settings: EjsTemplateSettings) {
         (promptTemplateProcessor as? DefaultPromptTemplateProcessor)?.ejsSettings = settings
+        CharacterRegexApplier.promptTemplateFilter =
+            if (settings.enabled && settings.filterMessageEnabled) CharacterRegexApplier.PROMPT_TEMPLATE_FILTER else JsonArray(emptyList())
     }
 
     override fun snapshotPromptTemplateVariables(): PromptTemplateVariableSnapshot {
@@ -142,9 +179,7 @@ class DefaultPromptEngine(
             ?: request.preset.maxTokens
             ?: PromptMacroContextBuilder.extractMaxResponseTokens(request.metadata)
             ?: DEFAULT_MAX_COMPLETION_TOKENS
-        val worldInfoTokenBudget = maxContextTokens
-            ?.let { ((it.toLong() * 25L) / 100L).toInt() }
-            ?.coerceAtLeast(1)
+        val worldInfoTokenBudget = worldInfoBudgetFor(maxContextTokens)
 
         // 4. Activate world book entries with depth/position support
         val worldInfoRecursive = request.metadata["worldInfoRecursive"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -372,18 +407,17 @@ class DefaultPromptEngine(
                 })
             })
         }
-        val promptTemplateResult = promptTemplateProcessor.process(
-            PromptTemplateRequest(
-                messages = orderedMessages,
-                context = macroContext,
-                metadata = templateMetadata,
-                worldEntries = promptTemplateWorldEntries.orEmpty(),
-                worldCatalog = promptTemplateWorldCatalog,
-                currentWorldBookId = StDataStore.embeddedCharacterBookId(request.character.id),
-                messageVariables = macroContext.messageVariables,
-                chat = chatSnippets,
-            ),
+        val templateRequest = PromptTemplateRequest(
+            messages = orderedMessages,
+            context = macroContext,
+            metadata = templateMetadata,
+            worldEntries = promptTemplateWorldEntries.orEmpty(),
+            worldCatalog = promptTemplateWorldCatalog,
+            currentWorldBookId = StDataStore.embeddedCharacterBookId(request.character.id),
+            messageVariables = macroContext.messageVariables,
+            chat = chatSnippets,
         )
+        val promptTemplateResult = promptTemplateProcessor.process(templateRequest)
         val templatedMessages = promptTemplateResult.messages
         val templatedSystemPrompt = templatedMessages.firstOrNull()?.content ?: systemPrompt
 
@@ -470,6 +504,11 @@ class DefaultPromptEngine(
                 warnings = PromptPostProcessor.compatibilityWarnings(request) + promptTemplateResult.warnings,
             ),
             promptTemplateVariableUpdates = promptTemplateResult.variableUpdates,
+            // Scripts inject after this build (CHAT_COMPLETION_PROMPT_READY);
+            // their EJS is rendered once the payload is final, like ST.
+            templateFinalizer = if (promptTemplateProcessor.isGenerateActive) PromptTemplateFinalizer { final ->
+                promptTemplateProcessor.renderAfterScripts(final, templateRequest, promptTemplateResult.variableUpdates)
+            } else null,
         )
     }
 }

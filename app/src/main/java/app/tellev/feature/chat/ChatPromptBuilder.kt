@@ -117,6 +117,17 @@ internal object ChatPromptBuilder {
         )
     }
 
+    /** Message-scope variables for the generated floor: the build pass, with the post-script pass layered on top. */
+    fun templateMessageVariables(built: PromptBuildResult, final: PromptBuildResult): JsonObject? {
+        val base = built.promptTemplateVariableUpdates.message
+        val extra = final.promptTemplateVariableUpdates.message
+        return when {
+            base == null -> extra
+            extra == null -> base
+            else -> JsonObject(base + extra)
+        }
+    }
+
     suspend fun persistPromptTemplateVariableUpdates(
         updates: PromptTemplateVariableUpdates,
         targetSessionId: String?,

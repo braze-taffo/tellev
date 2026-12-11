@@ -5,6 +5,8 @@ import app.tellev.core.model.MessageRole
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.prompt.*
 import app.tellev.core.provider.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 /** Pinned ST: prompt ready -> generate after data -> completion settings -> HTTP. */
@@ -43,6 +45,27 @@ internal object ChatCompletionEvents {
             JsonObject(initial + ("model" to baseline.getValue("model"))) else initial
         val settings = transform(host, StEventCatalog.CHAT_COMPLETION_SETTINGS_READY, eventSettings)
         val finalMessages = messages(settings["messages"])
+        // ST-Prompt-Template renders the final payload once at this stage
+        // (handler.ts handleChatCompletionReady), after 酒馆助手 scripts injected
+        // theirs; tellev's first pass ran before the script stage.
+        val scripted = withMessages(request.prompt, finalMessages)
+        // The generation coroutine is on the main thread; the template
+        // evaluator refuses to run there (it drives a WebView).
+        val finalized = request.prompt.templateFinalizer?.let { withContext(Dispatchers.Default) { it.render(scripted.messages) } }
+        // The first pass's updates were persisted before the script stage; the
+        // final prompt carries only what the post-script pass wrote.
+        val finalPrompt = (if (finalized == null) scripted else scripted.copy(
+            messages = finalized.messages.mapIndexed { index, message ->
+                if (message === scripted.messages.getOrNull(index)) message
+                // A rendered message's wire form must follow its text; the
+                // script's raw content would otherwise shadow it on the wire.
+                else message.copy(wireFields = message.wireFields?.let { JsonObject(it - "content") })
+            },
+            promptTemplateVariableUpdates = finalized.variableUpdates,
+        )).withTailPrompt()
+        // A tail reminder that was added must reach completion-settings adapters too.
+        val finalSettings = if (finalized == null && finalPrompt === scripted) settings
+            else JsonObject(settings + ("messages" to wireMessages(finalPrompt)))
         if (adapter != null && adapter !is CompletionSettingsAdapter) {
             require(finalMessages.all { message ->
                 val value = message.jsonObject
@@ -53,8 +76,8 @@ internal object ChatCompletionEvents {
             require(settings.keys.all { it in fields }) { "Provider ${adapter.id} cannot apply these completion settings" }
         }
         if (settings.filterKeys { it != "messages" } == baseline.filterKeys { it != "messages" }) {
-            return Prepared(config, request.copy(prompt = withMessages(request.prompt, finalMessages),
-                completionSettings = if (adapter is CompletionSettingsAdapter) settings else null))
+            return Prepared(config, request.copy(prompt = finalPrompt,
+                completionSettings = if (adapter is CompletionSettingsAdapter) finalSettings else null))
         }
         fun number(key: String): Double? = settings[key]?.let {
             require((it as? JsonPrimitive)?.doubleOrNull?.isFinite() == true) { "Invalid completion setting: $key" }
@@ -89,9 +112,21 @@ internal object ChatCompletionEvents {
         val finalConfig = if (adapter?.id == ProviderCatalog.AZURE_OPENAI && model != config.model)
             config.copy(model = model, options = JsonObject(config.options + ("deployment" to JsonPrimitive(model!!)))) else config.copy(model = model)
         return Prepared(finalConfig, outgoing.copy(
-            prompt = withMessages(request.prompt, finalMessages).copy(stop = stop, maxTokens = maxTokens),
+            prompt = finalPrompt.copy(stop = stop, maxTokens = maxTokens),
             preset = preset, stream = stream,
-            completionSettings = if (adapter is CompletionSettingsAdapter) settings else null))
+            completionSettings = if (adapter is CompletionSettingsAdapter) finalSettings else null))
+    }
+
+    /**
+     * The app-level tail reminder ([PromptBuildResult.tailPrompt], the WeChat time tag)
+     * as the last line before the reply. It goes in here, after every script ran: a
+     * depth entry was folded into the chat by presets that squash it. Ahead of a
+     * trailing assistant prefill, which the model goes on writing.
+     */
+    private fun PromptBuildResult.withTailPrompt(): PromptBuildResult {
+        val tail = tailPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: return this
+        val index = if (messages.lastOrNull()?.role == MessageRole.Assistant) messages.lastIndex else messages.size
+        return copy(messages = messages.take(index) + PromptMessage(MessageRole.System, content = tail) + messages.drop(index))
     }
 
     // Kept for callers interested only in the outgoing prompt projection.

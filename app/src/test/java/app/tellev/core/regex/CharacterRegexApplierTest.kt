@@ -16,6 +16,21 @@ import org.junit.Test
 
 class CharacterRegexApplierTest {
     @Test
+    fun `prompt template filter strips leftover EJS blocks from the prompt only`() {
+        try {
+            CharacterRegexApplier.promptTemplateFilter = CharacterRegexApplier.PROMPT_TEMPLATE_FILTER
+            val text = "keep <%_ if (x) { _%>code<%_ } _%> tail <%= y %>"
+            // ST handleFilterInstall: promptOnly on user/assistant/reasoning; the stored floor is formatted by render_permanent.
+            assertEquals("keep code tail ", CharacterRegexApplier.applyForPrompt(text, MessageRole.Character, null, depth = 0))
+            assertEquals("keep code tail ", CharacterRegexApplier.applyForPrompt(text, MessageRole.User, null, depth = 0))
+            assertEquals(text, CharacterRegexApplier.applyForDisplay(text, MessageRole.Character, null))
+            assertEquals("probe 42", CharacterRegexApplier.applyForPrompt("probe 42", MessageRole.User, null, depth = 0))
+        } finally {
+            CharacterRegexApplier.promptTemplateFilter = JsonArray(emptyList())
+        }
+    }
+
+    @Test
     fun `optional emoji is treated as one code point by the literal filter`() {
         for (pattern in listOf("/ab😀?/u", "/ab😀{0,1}/u")) {
             val preset = presetWith("""{"findRegex":"$pattern","replaceString":"OK","placement":[2],"promptOnly":true}""")

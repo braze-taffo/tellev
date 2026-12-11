@@ -18,6 +18,8 @@ chatvm_memory_resume_failed	记忆恢复失败：%1$s
 chatvm_switch_session_failed	切换会话失败：%1$s
 chatvm_cleanup_images_failed	清理消息图片失败：%1$s
 chatvm_delete_session_failed	删除会话失败：%1$s
+chatvm_delete_sessions_failed	%1$d 个会话删除失败：%2$s
+chatvm_rename_session_failed	重命名会话失败：%1$s
 chatvm_deleted_cleanup_failed	会话已删除，但清理未完成：%1$s
 chatvm_deleted_refresh_failed	会话已删除，但刷新会话列表失败：%1$s
 chatvm_delete_image_failed	删除图片失败：%1$s
@@ -65,3 +67,25 @@ updchk_channel_apk_missing	未找到 %1$s 渠道的 APK 资产
 updchk_empty_response_body	空响应体
 updchk_apk_checksum_failed	APK 校验失败
 updchk_download_failed	下载失败
+qr_title	快速回复
+qr_manage	快速回复管理
+qr_back_parent	返回上一级
+qr_menu_empty	暂无快速回复
+qr_insert_type	插入
+qr_prompt_type	弹窗拼接
+qr_folder_type	子菜单
+qr_add_item	添加条目
+qr_add_folder	添加子菜单
+qr_edit_name	名称
+qr_edit_fixed	固定内容
+qr_prompt_input_hint	请输入内容
+qr_prompt_dialog_title	快速回复输入
+qr_prompt_placeholder_hint	可在固定内容中用 %input% 占位符指定输入的插入位置，默认拼在固定内容之后
+qr_edit	编辑
+qr_move_up	上移
+qr_move_down	下移
+qr_delete	删除
+qr_save	保存
+qr_cancel	取消
+qr_edit_folder_title	编辑子菜单
+qr_edit_item_title	编辑条目

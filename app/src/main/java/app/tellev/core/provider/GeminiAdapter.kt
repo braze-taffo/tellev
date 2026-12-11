@@ -98,9 +98,16 @@ class GeminiAdapter(
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
+                    // 带上状态码与请求路径，避免裸响应体（如网关 404 页面）无法定位问题端点。
                     emit(GenerateChunk.Failed(TellevError(
                         code = "gemini_http_${response.code}",
-                        message = response.body?.string().orEmpty().ifBlank { response.message },
+                        message = ProviderCallLog.formatFailure(
+                            response.code,
+                            httpRequest.method,
+                            httpRequest.url.toString(),
+                            response.body?.string().orEmpty(),
+                            fallback = response.message,
+                        ),
                         retryable = response.code in 429..599,
                     )))
                     return@use

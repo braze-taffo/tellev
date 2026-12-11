@@ -3,6 +3,7 @@ package app.tellev.core.regex
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.CharacterCard
+import app.tellev.core.model.GenerationPreset
 import kotlinx.serialization.json.*
 import java.util.UUID
 
@@ -93,6 +94,18 @@ object RegexImport {
         val updated = JsonObject(data + ("extensions" to JsonObject(extensions + ("regex_scripts" to scripts))))
         return card.copy(raw = if (card.raw["data"] is JsonObject) JsonObject(card.raw + ("data" to updated)) else updated)
     }
+
+    /** SillyTavern preset-embedded scripts (`extensions.regex_scripts`). */
+    fun scripts(preset: GenerationPreset): JsonArray =
+        preset.extensions["regex_scripts"] as? JsonArray ?: JsonArray(emptyList())
+
+    /**
+     * Keeps the emptied array on purpose: `PresetRepository.savePreset` only
+     * writes `extensions` when it is non-empty, so removing the last script
+     * must still replace the stale array stored in [preset]'s raw JSON.
+     */
+    fun withScripts(preset: GenerationPreset, scripts: JsonArray): GenerationPreset =
+        preset.copy(extensions = JsonObject(preset.extensions + ("regex_scripts" to scripts)))
 
     fun toggle(scripts: JsonArray, id: String): JsonArray {
         require(scripts.withIndex().any { (i, v) -> v is JsonObject && CharacterRegexApplier.scriptIdentifier(v, i) == id }) {

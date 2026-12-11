@@ -65,6 +65,10 @@ internal class ChatGenerationCoordinator(
     private val runtimeResolver: GenerationRuntimeResolver,
     private val memoryService: MemoryService,
     private val awaitMessagePreparations: suspend () -> Unit = {},
+    /** Invoked after a generated message is committed; null where the media pipeline is unused. */
+    private val onMessageFinalized: (suspend (session: ChatSession, messageId: String) -> Unit)? = null,
+    /** Periodic streaming hook (accumulated body, throttled); null where the media pipeline is unused. */
+    private val onStreamingText: (suspend (session: ChatSession, text: String, isRegeneration: Boolean) -> Unit)? = null,
 ) {
     @Volatile
     var generationJob: Job? = null
@@ -78,6 +82,12 @@ internal class ChatGenerationCoordinator(
 
     private var streamingPublisher: StreamingTextPublisher? = null
     private val activeExtensionGenerations = ConcurrentHashMap<String, Job>()
+
+    companion object {
+        /** 流式媒体触发的节流间隔（原版插件的 500ms 轮询）。 */
+        private const val STREAM_TRIGGER_INTERVAL_MILLIS = 500L
+    }
+
 
     val isGenerating: Boolean
         get() = generationJob?.isActive == true
@@ -178,7 +188,8 @@ internal class ChatGenerationCoordinator(
 
                 val processedInput = if (regenerationInput == null) withContext(Dispatchers.Default) { promptEngine.processChatText(
                     messageText, messageRole, character, preset,
-                    ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts),
+                    ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
+                        worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, state.currentSession)),
                     isEdit = regexIsEdit,
                 ) } else null
                 val inputMessage = regenerationInput ?: CharacterRegexApplier.markNormalProcessed(ChatMessage(
@@ -328,7 +339,13 @@ internal class ChatGenerationCoordinator(
                     ),
                 )
 
+                // The phone's time-tag reminder is for the story reply only, never for a
+                // script's background request (summaries and the like).
                 val promptResult = ChatPromptBuilder.buildPromptWithSessionScope(promptRequest, promptSession, promptEngine)
+                    .let { result ->
+                        runtime.activeWorldBooks.firstNotNullOfOrNull { it.tailPrompt }
+                            ?.let { result.copy(tailPrompt = it) } ?: result
+                    }
                 ChatPromptBuilder.persistPromptTemplateVariableUpdates(
                     updates = promptResult.promptTemplateVariableUpdates,
                     targetSessionId = updatedSession.id,
@@ -348,6 +365,17 @@ internal class ChatGenerationCoordinator(
                     attachments = promptInput.attachments,
                     stream = true,
                 ), adapter)
+                // The post-script EJS pass may have written variables as well.
+                ChatPromptBuilder.persistPromptTemplateVariableUpdates(
+                    updates = prepared.request.prompt.promptTemplateVariableUpdates,
+                    targetSessionId = updatedSession.id,
+                    getCurrentSession = { uiState.value.currentSession },
+                    sessionRuntime = sessionRuntime,
+                    onSessionUpdated = { updated ->
+                        uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
+                    },
+                    promptEngine = promptEngine,
+                )
                 val flow = adapter.streamGenerate(prepared.config, prepared.request)
 
                 val publisher = StreamingTextPublisher(CoroutineScope(coroutineContext)) { body, reasoning ->
@@ -356,10 +384,23 @@ internal class ChatGenerationCoordinator(
                 }
                 streamingPublisher = publisher
 
+                // 流式媒体触发(原版 GENERATION_STARTED 的 500ms 轮询)：节流地把累积正文交给钩子扫描
+                var lastStreamTriggerAt = 0L
+                val streamScanText = StringBuilder()
                 flow.collect { chunk ->
                     when (chunk) {
                         is GenerateChunk.Delta -> {
                             publisher.append(chunk.text, chunk.reasoning)
+                            streamScanText.append(chunk.text)
+                            val streamHook = onStreamingText
+                            if (streamHook != null) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastStreamTriggerAt >= STREAM_TRIGGER_INTERVAL_MILLIS) {
+                                    lastStreamTriggerAt = now
+                                    val snapshot = streamScanText.toString()
+                                    scope.launch { runCatching { streamHook(session, snapshot, isRegeneration) } }
+                                }
+                            }
                         }
                         is GenerateChunk.Completed -> {
                             publisher.flush()
@@ -370,7 +411,8 @@ internal class ChatGenerationCoordinator(
                             val parts = MessageReasoning.fromResponse(rawFinalText, chunk.reasoning)
                             val finalBase = uiState.value.currentSession?.takeIf { it.id == updatedSession.id } ?: updatedSession
                             val processedFinal = withContext(Dispatchers.Default) { promptEngine.processChatText(parts.body, MessageRole.Character, character, preset,
-                                ChatTextProcessing.context(character, finalBase, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts),
+                                ChatTextProcessing.context(character, finalBase, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
+                                    worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, finalBase)),
                                 expandMacros = false) }
                             val finalText = processedFinal.text
                             if (finalText.isBlank()) {
@@ -422,7 +464,7 @@ internal class ChatGenerationCoordinator(
                                     // ST clones the generated floor's variables from the
                                     // previous message; message-scope writes performed by
                                     // the generate-phase templates land on the new floor.
-                                    variables = listOfNotNull(promptResult.promptTemplateVariableUpdates.message),
+                                    variables = listOfNotNull(ChatPromptBuilder.templateMessageVariables(promptResult, prepared.request.prompt)),
                                 ).withGenerationReasoning(parts, rawFinalText, chunk.reasoning, chunk.finishReason, false))
                             }
                             val finalSession = (latestSession?.takeIf { it.id == updatedSession.id } ?: updatedSession)
@@ -458,6 +500,9 @@ internal class ChatGenerationCoordinator(
                                 ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHARACTER_MESSAGE_RENDERED, assistantMessageIndex, eventType)
                             }
                             sessionRuntime.flushSessionWrites(finalSession.id, extensionHost)
+                            onMessageFinalized?.let { hook ->
+                                scope.launch { runCatching { hook(committedSession, generatedMessageId) } }
+                            }
                             scope.launch {
                                 try {
                                     memoryService.processPending(finalSession.id) { stage ->
@@ -845,6 +890,16 @@ internal class ChatGenerationCoordinator(
             val generationRequest = ExtensionGenerationOptions.request(options, promptResult, preset, shouldStream)
             ExtensionGenerationOptions.validateCapabilities(options, config, generationRequest, adapter)
             val prepared = ChatCompletionEvents.prepare(extensionHost, config, generationRequest, adapter)
+            ChatPromptBuilder.persistPromptTemplateVariableUpdates(
+                updates = prepared.request.prompt.promptTemplateVariableUpdates,
+                targetSessionId = state.currentSession?.id,
+                getCurrentSession = { uiState.value.currentSession },
+                sessionRuntime = sessionRuntime,
+                onSessionUpdated = { updated ->
+                    uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
+                },
+                promptEngine = promptEngine,
+            )
             adapter.streamGenerate(prepared.config, prepared.request).collect { chunk ->
                 when (chunk) {
                     is GenerateChunk.Delta -> {

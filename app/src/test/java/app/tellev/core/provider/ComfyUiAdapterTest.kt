@@ -24,6 +24,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
@@ -160,6 +161,50 @@ class ComfyUiAdapterTest {
     }
 
     @Test
+    fun `video nodes report through gifs array and finish as video_generated`() = runBlocking {
+        var viewQuery: String? = null
+        var historyCalls = 0
+        val interceptor = Interceptor { chain ->
+            val path = chain.request().url.encodedPath
+            when {
+                path.endsWith("/prompt") ->
+                    response(chain, 200, """{"prompt_id": "job-1", "number": 1, "node_errors": {}}""")
+                path.startsWith("/history/") -> {
+                    historyCalls++
+                    if (historyCalls == 1) {
+                        response(chain, 200, "{}")
+                    } else {
+                        // VHS_VideoCombine emits its results under `gifs`, not `images`.
+                        response(
+                            chain,
+                            200,
+                            """{"job-1": {
+                                "status": {"status_str": "success", "completed": true, "messages": []},
+                                "outputs": {"23": {"gifs": [
+                                    {"filename": "VHS_00001.mp4", "subfolder": "video", "type": "output"}
+                                ]}}
+                            }}""",
+                        )
+                    }
+                }
+                path.endsWith("/view") -> {
+                    viewQuery = chain.request().url.query
+                    response(chain, 200, "MP4DATA", "video/mp4")
+                }
+                else -> response(chain, 404, "{}")
+            }
+        }
+        val adapter = ComfyUiAdapter(client = client(interceptor))
+        val chunks = adapter.streamGenerate(config(), request(ComfyUiSettings(workflowJson = workflow))).toList()
+
+        assertEquals(1, chunks.size)
+        val completed = chunks.single() as GenerateChunk.Completed
+        assertEquals("video_generated", completed.finishReason)
+        assertEquals(java.util.Base64.getEncoder().encodeToString("MP4DATA".toByteArray()), completed.text)
+        assertEquals("filename=VHS_00001.mp4&subfolder=video&type=output", viewQuery)
+    }
+
+    @Test
     fun `fails with comfy_workflow_missing when no workflow configured`() = runBlocking {
         val adapter = ComfyUiAdapter(client = client(Interceptor { response(it, 500, "{}") }))
         val chunks = adapter.streamGenerate(config(), request(ComfyUiSettings())).toList()
@@ -260,6 +305,106 @@ class ComfyUiAdapterTest {
         val chunks = adapter.streamGenerate(config(), request(ComfyUiSettings(workflowJson = workflow))).toList()
         val failed = chunks.single() as GenerateChunk.Failed
         assertEquals("comfy_no_images", failed.error.code)
+    }
+
+    @Test
+    fun `malformed base url is captured as failures instead of crashing`() = runBlocking {
+        val adapter = ComfyUiAdapter()
+        val bad = config().copy(baseUrl = "httpwe-no-scheme")
+        assertEquals(emptyList<ProviderModel>(), adapter.listModels(bad))
+        assertFalse(adapter.checkStatus(bad).available)
+        val lists = adapter.fetchConnectionLists(bad)
+        assertEquals(5, lists.failures.size)
+        assertTrue(lists.failures.values.first().contains("scheme"))
+    }
+
+    @Test
+    fun `fetchConnectionLists collects samplers schedulers and reports per-list failures`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val path = chain.request().url.encodedPath
+            when {
+                // Real ComfyUI payload: legacy combos nest the list under field[0] and may
+                // carry a trailing tooltip object; the new ["COMBO", {...}] shape coexists.
+                path.endsWith("/object_info/KSampler") ->
+                    response(
+                        chain,
+                        200,
+                        """{"KSampler": {"input": {"required": {
+                            "sampler_name": [["euler", "dpm++2m"]],
+                            "scheduler": [["karras", "normal"], {"tooltip": "how noise is scheduled"}]
+                        }}}}""",
+                    )
+                path.endsWith("/object_info/CheckpointLoaderSimple") ->
+                    response(chain, 200, """{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["a.safetensors", "b.safetensors"]]}}}}""")
+                // diffusion_models folder: ST backend merges UNETLoader entries into /models.
+                path.endsWith("/object_info/UNETLoader") ->
+                    response(chain, 200, """{"UNETLoader": {"input": {"required": {"unet_name": [["flux1-dev.safetensors"]]}}}}""")
+                // GGUF extension absent on this server: contributes nothing, never fails the merge.
+                path.endsWith("/object_info/UnetLoaderGGUF") ->
+                    response(chain, 404, "{}")
+                path.endsWith("/object_info/LoraLoader") ->
+                    response(chain, 404, "{}")
+                // LoraLoaderModelOnly + UpscaleModelLoader: network-level failure.
+                else -> throw java.io.IOException("boom")
+            }
+        }
+        val adapter = ComfyUiAdapter(client = client(interceptor))
+        val lists = adapter.fetchConnectionLists(config())
+        assertEquals(listOf("a.safetensors", "b.safetensors", "flux1-dev.safetensors"), lists.checkpoints)
+        assertEquals(mapOf("flux1-dev.safetensors" to "UNet: flux1-dev.safetensors"), lists.checkpointLabels)
+        assertEquals(listOf("euler", "dpm++2m"), lists.samplers)
+        assertEquals(listOf("karras", "normal"), lists.schedulers)
+        assertTrue(lists.loras.isEmpty())
+        assertTrue("loras" in lists.failures || "upscaleModels" in lists.failures)
+        assertFalse("checkpoints" in lists.failures)
+        assertEquals(listOf("euler", "dpm++2m"), adapter.fetchSamplers(config()))
+        assertEquals(listOf("karras", "normal"), adapter.fetchSchedulers(config()))
+    }
+
+    @Test
+    fun `fetchCheckpoints stays checkpoint-only and GGUF entries carry their own label`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val path = chain.request().url.encodedPath
+            when {
+                path.endsWith("/object_info/CheckpointLoaderSimple") ->
+                    response(chain, 200, """{"CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["sd15.safetensors"]]}}}}""")
+                path.endsWith("/object_info/UNETLoader") ->
+                    response(chain, 200, """{"UNETLoader": {"input": {"required": {"unet_name": [["flux1-dev.safetensors"]]}}}}""")
+                path.endsWith("/object_info/UnetLoaderGGUF") ->
+                    response(chain, 200, """{"UnetLoaderGGUF": {"input": {"required": {"unet_name": [["qwen.gguf"]]}}}}""")
+                else -> response(chain, 404, "{}")
+            }
+        }
+        val adapter = ComfyUiAdapter(client = client(interceptor))
+        assertEquals(listOf("sd15.safetensors"), adapter.fetchCheckpoints(config()))
+        val lists = adapter.fetchConnectionLists(config())
+        assertEquals(listOf("sd15.safetensors", "flux1-dev.safetensors", "qwen.gguf"), lists.checkpoints)
+        assertEquals(
+            mapOf(
+                "flux1-dev.safetensors" to "UNet: flux1-dev.safetensors",
+                "qwen.gguf" to "GGUF: qwen.gguf",
+            ),
+            lists.checkpointLabels,
+        )
+    }
+
+    @Test
+    fun `combo reader handles flat legacy arrays and the new COMBO shape`() = runBlocking {
+        val interceptor = Interceptor { chain ->
+            val path = chain.request().url.encodedPath
+            when {
+                // Older servers expose the bare flat string array; UpscaleModelLoader on
+                // current servers ships the tagged ["COMBO", {options}] schema.
+                path.endsWith("/object_info/KSampler") ->
+                    response(chain, 200, """{"KSampler": {"input": {"required": {"sampler_name": ["euler", "heun"]}}}}""")
+                path.endsWith("/object_info/UpscaleModelLoader") ->
+                    response(chain, 200, """{"UpscaleModelLoader": {"input": {"required": {"model_name": ["COMBO", {"options": ["1x.pth", "2x.pth"]}]}}}}""")
+                else -> response(chain, 404, "{}")
+            }
+        }
+        val adapter = ComfyUiAdapter(client = client(interceptor))
+        assertEquals(listOf("euler", "heun"), adapter.fetchSamplers(config()))
+        assertEquals(listOf("1x.pth", "2x.pth"), adapter.fetchUpscaleModels(config()))
     }
 
     // ── helpers ─────────────────────────────────────────────────────────

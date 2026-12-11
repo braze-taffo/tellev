@@ -26,6 +26,12 @@ class GenerationRuntimeResolver(
     private val dataStore: StDataStore,
     private val providerRegistry: ProviderRegistry,
     private val secretStore: SecretStore,
+    /**
+     * World books that ride along with every request without being in the user's list — the
+     * WeChat phone's story rules (see WechatStoryBridge). Evaluated per resolve, since their
+     * content depends on the current conversation.
+     */
+    private val extraActiveWorldBooks: (suspend () -> List<WorldBook>)? = null,
 ) {
     suspend fun resolve(selectedPersonaId: String? = null): GenerationRuntimeSnapshot {
         val storedProviderId = secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
@@ -71,7 +77,8 @@ class GenerationRuntimeResolver(
             persona = persona,
             worldBooks = worldBooks,
             disabledWorldIds = disabledWorldIds,
-            activeWorldBooks = worldBooks.filterNot { it.id in disabledWorldIds },
+            activeWorldBooks = (worldBooks.filterNot { it.id in disabledWorldIds } +
+                (extraActiveWorldBooks?.invoke().orEmpty())).distinctBy { it.id },
         )
     }
 }
@@ -83,4 +90,24 @@ fun presetCategoryForProvider(providerType: String): PresetCategory = when (prov
         PresetCategory.Kobold
     ProviderCatalog.NOVELAI -> PresetCategory.NovelAi
     else -> PresetCategory.OpenAi
+}
+
+/**
+ * The preset chat currently runs, resolved like [GenerationRuntimeResolver.resolve]:
+ * the selected named preset of the active provider's category, preferring its
+ * working copy (`in_use.json`) because that is what generation and rendering
+ * read. The result carries the named preset's id/name so callers can write
+ * back to the saved file. Null when the category has no preset at all.
+ */
+suspend fun resolveActivePreset(dataStore: StDataStore, secretStore: SecretStore): GenerationPreset? {
+    val providerId = secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
+        ?: ProviderCatalog.OPENAI_COMPATIBLE
+    val category = presetCategoryForProvider(ProviderConfigPersistence.loadProviderConfig(secretStore, providerId).providerType)
+    val selectedName = dataStore.readSelectedPresetName(category)
+    val named = selectedName?.let { dataStore.readPreset(category, it) }
+        ?: dataStore.listPresets().firstOrNull { it.category == category }
+        ?: return null
+    val working = if (named.id == selectedName) dataStore.readPreset(category, "in_use") else null
+    return working?.copy(id = named.id, name = named.name, providerType = named.providerType, category = named.category)
+        ?: named
 }

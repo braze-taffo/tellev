@@ -6,6 +6,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,12 +20,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
@@ -29,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -71,6 +80,7 @@ import androidx.navigation.navArgument
 import app.tellev.LocalTellevGraph
 import app.tellev.R
 import app.tellev.core.guide.GuideKind
+import app.tellev.core.prompt.worldInfoBudgetFor
 import app.tellev.core.guide.StartupGuide
 import app.tellev.core.guide.decideStartupGuide
 import app.tellev.core.guide.hasAnyUserData
@@ -89,6 +99,10 @@ import app.tellev.feature.chat.ChatViewModelFactory
 import app.tellev.feature.extensions.ExtensionsScreen
 import app.tellev.feature.extensions.ExtensionsViewModel
 import app.tellev.feature.extensions.ExtensionsViewModelFactory
+import app.tellev.feature.wechat.WxGlobalBannerHost
+import app.tellev.feature.wechat.WechatScreen
+import app.tellev.feature.wechat.WechatViewModel
+import app.tellev.feature.wechat.WechatViewModelFactory
 import app.tellev.feature.guide.GuideOverlay
 import app.tellev.feature.settings.SettingsScreen
 import app.tellev.feature.settings.SettingsViewModel
@@ -116,6 +130,7 @@ private enum class TellevTab(
     val contentDescription: String = label,
 ) {
     Chat("chat", "聊天", Icons.Default.ChatBubble),
+    Wechat("wechat", "微信", Icons.Default.Forum),
     Characters("characters", "角色", Icons.Default.People),
     World("world", "世界书", Icons.Default.Public),
     Extensions("extensions", "扩展", Icons.Default.Extension),
@@ -137,6 +152,10 @@ fun TellevRoot() {
             extensionHost = graph.extensionHost,
             permissionManager = graph.permissionManager,
             externalChatWritePort = graph.apiRouter.externalChatWrites,
+            // The WeChat phone's rules and state go into every story request as a world book.
+            extraActiveWorldBooks = { listOfNotNull(graph.wechatStoryBridge.storyWorldBook()) },
+            // 设置页媒体设置保存 → 聊天侧补扫最新楼层（错误模式自愈）。
+            mediaSettingsChanges = graph.mediaSettingsChanges,
         ),
     )
 
@@ -172,6 +191,7 @@ fun TellevRoot() {
             themeAccentFlow = graph.themeAccentFlow,
             chatBubbleAlphaFlow = graph.chatBubbleAlphaFlow,
             chatFontSizeSpFlow = graph.chatFontSizeSpFlow,
+            chatImmersiveFlow = graph.chatImmersiveFlow,
             interfaceStyleFlow = graph.interfaceStyleFlow,
         ),
     )
@@ -182,7 +202,22 @@ fun TellevRoot() {
             extensionHost = graph.extensionHost,
             permissionManager = graph.permissionManager,
             settingsStore = graph.extensionSettingsStore,
+            secretStore = graph.secretStore,
             promptEngine = graph.promptEngine,
+        ),
+    )
+
+    val wechatViewModel: WechatViewModel = viewModel(
+        factory = WechatViewModelFactory(
+            dataStore = graph.dataStore,
+            comms = graph.wechatComms,
+            settingsStore = graph.wechatSettingsStore,
+            store = graph.wechatStore,
+            secretStore = graph.secretStore,
+            storyBridge = graph.wechatStoryBridge,
+            // The phone's injection is counted in the story's world-book budget.
+            storyWorldInfoBudget = { worldInfoBudgetFor(chatViewModel.uiState.value.selectedPreset?.maxContextTokens) },
+            enabled = graph.wechatEnabledFlow,
         ),
     )
 
@@ -245,11 +280,72 @@ fun TellevRoot() {
 
     // Hide bottom bar on detail/edit screens.
     val showBottomBar = isTopLevelScreen(currentDestination?.route)
+
+    // 沉浸式聊天：开启后底栏压缩且背景贴到屏幕最下沿（手势条叠在底栏上，微信式），
+    // 聊天页三栏也切换到紧凑尺寸并支持滚动收起。
+    val chatImmersive by graph.chatImmersiveFlow.collectAsState()
+
+    // 微信手机是覆盖层而不是导航目的地：整页盖在 app 内容之上，这样无会话遮罩的
+    // 半透明 scrim 透出的是真实的 app 页面。底栏在覆盖层期间隐藏（微信有自己的 tab 栏）。
+    var wechatOpen by rememberSaveable { mutableStateOf(false) }
     val chatState by chatViewModel.uiState.collectAsState()
+
+    // 聊天页三栏的显隐由 ChatScreen 内的状态机驱动，这里只镜像导航栏那份。
+    var chatBarsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(chatImmersive, wechatOpen, currentTab, chatState.selectedCharacter) {
+        // 开关关闭 / 微信覆盖层打开 / 离开聊天页 / 退出对话回到选角页：回到显示。
+        // 聊天页内部的三栏状态机会随会话清空自行复位，但那份镜像（本变量）不会
+        // 收到回调（新状态机从显示态起步，没有转换），必须在导航层补上复位。
+        if (!chatImmersive || wechatOpen || currentTab != TellevTab.Chat || chatState.selectedCharacter == null) {
+            chatBarsVisible = true
+        }
+    }
+
+    // The WeChat phone belongs to the conversation open in the chat tab: switching to or
+    // starting a session there switches the phone's contacts and chats with it, and deleting
+    // the session deletes its phone. The selected persona rides along so the phone's "我"
+    // inherits the description of the persona this story is actually played with.
+    val chatSession = chatState.currentSession
+    // key 带上身份的名称/描述：改身份内容（id 不变）也要把新身份递给微信侧，
+    // 否则「我」页的不一致询问拿到的还是改名前的旧对象，内容变更测不出来。
+    LaunchedEffect(
+        chatSession?.id,
+        chatState.selectedPersona?.id,
+        chatState.selectedPersona?.name,
+        chatState.selectedPersona?.description,
+    ) {
+        wechatViewModel.bindTo(chatSession, chatState.selectedPersona)
+    }
+    // Floors added, regenerated or deleted in the story are read into the phone (debounced in
+    // the view model: the session changes on every streamed token).
+    LaunchedEffect(
+        chatSession?.id,
+        chatSession?.messages?.size,
+        chatSession?.messages?.lastOrNull()?.id,
+        // A regenerated last floor keeps its id and the count: only its text tells.
+        chatSession?.messages?.lastOrNull()?.content?.hashCode(),
+    ) {
+        wechatViewModel.onStoryChanged(chatSession)
+    }
+    LaunchedEffect(Unit) {
+        chatViewModel.onSessionDeleted = { wechatViewModel.deletePhone(it) }
+    }
     var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
     val pageBackEnabled = !currentDestination?.route.isNullOrBlank() &&
         startupGuide == null && manualGuide == null &&
         !showPresetLimitUpgradeNotice && !showQqGroupNotice
+
+    // 底部 tab 与「进设置」统一的导航选项。注意不能用裸 navigate 把 tab 级目的地
+    // 压到栈顶（如从聊天页 ⚙️ / 微信遮罩「去设置」进设置页）：那样 tab 的
+    // saveState/restoreState 会被污染，之后点 tab 时 navigate 报成功但栈顶不变，
+    // 界面卡在原地。
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
     fun returnToChatHome() {
         chatViewModel.deselectCharacter()
@@ -267,42 +363,57 @@ fun TellevRoot() {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBottomBar) {
+            val navBarVisible = showBottomBar && !wechatOpen &&
+                (!chatImmersive || currentTab != TellevTab.Chat || chatBarsVisible)
+            AnimatedVisibility(
+                visible = navBarVisible,
+                enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(200)),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(200)) + fadeOut(tween(200)),
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    shape = RoundedCornerShape(
+                        topStart = if (chatImmersive) 20.dp else 24.dp,
+                        topEnd = if (chatImmersive) 20.dp else 24.dp,
+                    ),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shadowElevation = 8.dp,
                 ) {
-                NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    // 沉浸模式：压掉 NavigationBar 自带的底部 inset，改由外层
+                    // navigationBarsPadding 撑出这段高度——Surface 背景随之画到
+                    // 屏幕最下沿，手势条叠在底栏上而不是露出一截黑边。
+                    windowInsets = if (chatImmersive) WindowInsets(0, 0, 0, 0) else NavigationBarDefaults.windowInsets,
+                    modifier = if (chatImmersive) Modifier.navigationBarsPadding().height(64.dp) else Modifier,
+                ) {
                     TellevTab.entries.forEach { tab ->
                         val tabLabelRes = when (tab) {
                             TellevTab.Chat -> R.string.nav_tab_chat
+                            TellevTab.Wechat -> R.string.nav_tab_wechat
                             TellevTab.Characters -> R.string.nav_tab_characters
                             TellevTab.World -> R.string.nav_tab_world
                             TellevTab.Extensions -> R.string.nav_tab_extensions
                             TellevTab.Settings -> R.string.nav_tab_settings
                         }
                         NavigationBarItem(
-                            selected = currentTab == tab,
+                            // 微信 tab：覆盖层打开时点亮（底栏此时隐藏，回来时保持选中一致）。
+                            selected = (tab == TellevTab.Wechat && wechatOpen) || currentTab == tab,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 selectedTextColor = MaterialTheme.colorScheme.primary,
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             ),
                             onClick = {
-                                navController.navigate(tab.route) {
-                                    // Pop up to the graph's start destination to avoid
-                                    // building up a large stack of destinations
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    // Avoid multiple copies of the same destination
-                                    launchSingleTop = true
-                                    // Restore state when re-selecting a previously selected item
-                                    restoreState = true
-                                }
+                                if (tab == TellevTab.Wechat) wechatOpen = true else navigateToTab(tab.route)
                             },
-                            icon = { Icon(tab.icon, contentDescription = stringResource(tabLabelRes)) },
+                            icon = {
+                                Icon(
+                                    tab.icon,
+                                    contentDescription = stringResource(tabLabelRes),
+                                    modifier = Modifier.size(if (chatImmersive) 22.dp else 24.dp),
+                                )
+                            },
                             label = {
                                 Text(
                                     text = stringResource(tabLabelRes),
@@ -355,8 +466,10 @@ fun TellevRoot() {
                     bubbleAlpha = bubbleAlpha,
                     chatFontSizeSp = chatFontSizeSp,
                     interfaceStyle = interfaceStyle,
-                    onOpenSettings = { navController.navigate(TellevTab.Settings.route) },
-                    onOpenPlugins = { navController.navigate(TellevTab.Extensions.route) },
+                    immersive = chatImmersive,
+                    onBarsVisibleChange = { chatBarsVisible = it },
+                    onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
+                    onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
                     onOpenProviderSettings = { navController.navigate("settings/providers") },
                 )
             }
@@ -590,6 +703,34 @@ fun TellevRoot() {
         }
     }
 
+    // 微信覆盖层：盖在 app 内容（含底栏位置）之上。back 先被子页（聊天窗口/朋友圈）
+    // 的 BackHandler 吃掉，这里兜底关层。无会话时微信页的遮罩是半透明的，
+    // 底下这个真实 app 页面就是透出来的内容。
+    if (wechatOpen) {
+        BackHandler { wechatOpen = false }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = wechatOpen,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+    ) {
+        val wechatThemeAccent by graph.themeAccentFlow.collectAsState()
+        // 在微信期间新消息走页内横幅；离开后才走全局横幅。
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            wechatViewModel.setTabActive(true)
+            onDispose { wechatViewModel.setTabActive(false) }
+        }
+        WechatScreen(
+            viewModel = wechatViewModel,
+            themeAccent = wechatThemeAccent,
+            onExit = { wechatOpen = false },
+            onOpenAppSettings = {
+                wechatOpen = false
+                navigateToTab(TellevTab.Settings.route)
+            },
+        )
+    }
+
     // 首次打开指引排在所有启动弹窗最前面：它是本版本发布的主角。看到它时
     // 下面几个通知与更新提示都让位，保证一次只弹一个。
     val guide = startupGuide
@@ -615,6 +756,15 @@ fun TellevRoot() {
     manualGuide?.let { kind ->
         GuideOverlay(kind = kind, onDismiss = { manualGuide = null })
     }
+
+    // 微信的全局顶部横幅（新单聊/群聊消息、朋友圈生成成功）：只在用户不在微信 tab
+    // 时排队显示（队列由 ViewModel 控制），点横幅跳进微信对应位置。
+    val wechatData by wechatViewModel.data.collectAsState()
+    WxGlobalBannerHost(
+        viewModel = wechatViewModel,
+        data = wechatData,
+        onNavigateToWechat = { wechatOpen = true },
+    )
     }
 
     if (showExitConfirmation) {
@@ -657,11 +807,7 @@ fun TellevRoot() {
                     onClick = {
                         closeNotice()
                         presetFocusRequest += 1
-                        navController.navigate(TellevTab.Settings.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navigateToTab(TellevTab.Settings.route)
                     },
                 ) { Text(stringResource(R.string.nav_go_to_preset_settings)) }
             },

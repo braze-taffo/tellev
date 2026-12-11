@@ -235,7 +235,9 @@ class OpenAiCompatibleAdapterTest {
         )
 
         assertFalse(status.available)
-        assertEquals("chat payload rejected", status.message)
+        // 失败消息现在带状态码与请求路径（见 ProviderCallLog.formatFailure），
+        // 便于直接看出是哪个端点 404/400；断言覆盖路径与响应体两部分。
+        assertEquals("HTTP 400 (POST /chat/completions): chat payload rejected", status.message)
         assertEquals(listOf("GET /models", "POST /chat/completions"), paths)
     }
 

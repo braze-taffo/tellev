@@ -37,7 +37,8 @@ android {
     // (-P on CLI / ~/.gradle/gradle.properties) → local.properties.
     // The keystore itself lives under .keystore/ (gitignored).
     fun prop(name: String): String? =
-        (project.findProperty(name) as String?) ?: localProps.getProperty(name)
+        (project.findProperty(name) as String?)
+            ?: localProps.getProperty(name)
 
     val tellevStoreFile = prop("tellevStoreFile")
     val tellevStorePassword = prop("tellevStorePassword")

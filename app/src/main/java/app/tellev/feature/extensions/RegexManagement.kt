@@ -13,9 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.core.model.PresetCategory
 import app.tellev.core.regex.CharacterRegexApplier
 
-internal data class RegexDeleteTarget(val characterId: String?, val id: String, val name: String)
+/** Where a regex script lives; decides which store a toggle or delete writes back to. */
+sealed interface RegexScope {
+    data object Global : RegexScope
+    data class Character(val characterId: String) : RegexScope
+    data class Preset(val category: PresetCategory, val presetId: String) : RegexScope
+}
+
+internal data class RegexDeleteTarget(val scope: RegexScope, val id: String, val name: String)
 
 @Composable
 internal fun RegexRuleRow(
@@ -43,8 +51,31 @@ internal fun GlobalRegexCard(state: ExtensionsUiState, viewModel: ExtensionsView
             summaries.forEach { script ->
                 key(script.id) {
                     RegexRuleRow(script, state.regexBusy,
-                        onToggle = { viewModel.toggleRegexScript(null, script.id) },
-                        onDelete = { onDelete(RegexDeleteTarget(null, script.id, script.name)) })
+                        onToggle = { viewModel.toggleRegexScript(RegexScope.Global, script.id) },
+                        onDelete = { onDelete(RegexDeleteTarget(RegexScope.Global, script.id, script.name)) })
+                }
+            }
+        }
+    }
+}
+
+/** Scripts shipped inside the active preset (SillyTavern `extensions.regex_scripts`). */
+@Composable
+internal fun PresetRegexCard(state: ExtensionsUiState, viewModel: ExtensionsViewModel, onDelete: (RegexDeleteTarget) -> Unit) {
+    val info = state.presetRegex ?: return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ri_preset_title, info.presetName, info.scripts.size), style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(if (info.scripts.isEmpty()) R.string.ri_preset_empty else R.string.ri_preset_hint),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val scope = RegexScope.Preset(info.category, info.presetId)
+            info.scripts.forEach { script ->
+                key(script.id) {
+                    RegexRuleRow(script, state.regexBusy,
+                        onToggle = { viewModel.toggleRegexScript(scope, script.id) },
+                        onDelete = { onDelete(RegexDeleteTarget(scope, script.id, script.name)) })
                 }
             }
         }
