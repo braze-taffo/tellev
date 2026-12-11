@@ -1,9 +1,16 @@
 package app.tellev.feature.chat
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -19,15 +26,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -75,13 +87,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight.Companion.Bold
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -92,6 +107,10 @@ import app.tellev.ui.CharacterAvatar
 import app.tellev.core.extension.WebViewJsExtensionHost
 import app.tellev.core.model.Attachment
 import app.tellev.core.memory.MemoryMode
+import app.tellev.core.quickreply.QuickReplyConfig
+import app.tellev.core.quickreply.QuickReplyInsert
+import app.tellev.core.quickreply.QuickReplyNode
+import app.tellev.core.quickreply.QuickReplyStore
 import app.tellev.core.storage.GeneratedImage
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +118,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +131,8 @@ fun ChatScreen(
     chatFontSizeSp: Int = 16,
     modifier: Modifier = Modifier,
     interfaceStyle: InterfaceStyle = InterfaceStyle.Classic,
+    immersive: Boolean = false,
+    onBarsVisibleChange: (Boolean) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenPlugins: () -> Unit = {},
     onOpenProviderSettings: () -> Unit = {},
@@ -121,6 +145,18 @@ fun ChatScreen(
         if (error != null) {
             snackbarHostState.showSnackbar(error)
             viewModel.clearError()
+        }
+    }
+
+    // 重新生成的成败走 Snackbar：成功「已重新生成」，失败报原因（旧图保留在卡片上）。
+    val ctx = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    LaunchedEffect(Unit) {
+        viewModel.mediaRegenEvents.collect { event ->
+            snackbarHostState.showSnackbar(
+                if (event.success) ctx.getString(R.string.mediagen_regen_done)
+                else ctx.getString(R.string.mediagen_regen_failed, event.errorMessage ?: "")
+            )
         }
     }
 
@@ -145,9 +181,12 @@ fun ChatScreen(
                 bubbleAlpha = bubbleAlpha,
                 chatFontSizeSp = chatFontSizeSp,
                 useDsh = interfaceStyle == InterfaceStyle.Dsh,
+                immersive = immersive,
+                onBarsVisibleChange = onBarsVisibleChange,
                 onOpenSettings = onOpenSettings,
                 onOpenPlugins = onOpenPlugins,
                 onOpenProviderSettings = onOpenProviderSettings,
+                pageSnackbarHostState = snackbarHostState,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -163,11 +202,24 @@ private fun ChatContentScreen(
     bubbleAlpha: Float,
     chatFontSizeSp: Int,
     useDsh: Boolean,
+    immersive: Boolean,
+    onBarsVisibleChange: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenProviderSettings: () -> Unit,
+    /** Page-level snackbar (the outer Scaffold's host); the preview dialog covers it. */
+    pageSnackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val mediaRecords by viewModel.mediaRecords.collectAsState()
+    val streamingMediaRecords by viewModel.streamingMediaRecords.collectAsState()
+    val mediaTagRegexes by viewModel.mediaTagRegexes.collectAsState()
+    val mediaVideoDefaultSound by viewModel.mediaVideoDefaultSound.collectAsState()
+    val mediaDeclareTagNames by viewModel.mediaDeclareTagNames.collectAsState()
+    val mediaRegeneratingIds by viewModel.mediaRegeneratingIds.collectAsState()
+    val floorRegenBusy by viewModel.mediaFloorRegenBusy.collectAsState()
+    val ctx = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val globalVariables = viewModel.messageGlobalVariables()
     val renderMacroContext = remember(state.currentSession, state.selectedCharacter, state.selectedPersona,
         state.selectedPreset, state.providerConfig, globalVariables, state.globalRegexScripts) { viewModel.messageMacroContext(state) }
@@ -183,8 +235,8 @@ private fun ChatContentScreen(
     var followLatest by remember(state.currentSession?.id) { mutableStateOf(true) }
     val keyboardController = LocalSoftwareKeyboardController.current
     var inputText by rememberSaveable { mutableStateOf("") }
-    var showSessionMenu by remember { mutableStateOf(false) }
-    var sessionPendingDelete by remember { mutableStateOf<ChatSessionSummary?>(null) }
+    var showSessionPanel by rememberSaveable { mutableStateOf(false) }
+    var sessionsPendingDelete by remember { mutableStateOf<List<ChatSessionSummary>>(emptyList()) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showMemoryDialog by remember(state.currentSession?.id) { mutableStateOf(false) }
     var showCharacterInterface by remember(state.currentSession?.id) { mutableStateOf(false) }
@@ -194,6 +246,40 @@ private fun ChatContentScreen(
     var editingMessageIndex by remember { mutableStateOf<Int?>(null) }
     var editTextField by remember { mutableStateOf("") }
     var pendingAttachments by rememberSaveable(stateSaver = ChatAttachmentStateSaver) { mutableStateOf(listOf<Attachment>()) }
+    var showMediaPreview by remember { mutableStateOf(false) }
+    // 全屏媒体预览的状态在重开之间保持（tab / 过滤态）；模型由数据变化触发后台重建。
+    var mediaPreviewTab by remember { mutableStateOf(0) }
+    var mediaPreviewPendingOnly by remember { mutableStateOf(false) }
+    var mediaPreviewModel by remember { mutableStateOf<MediaPreviewModel?>(null) }
+    val mediaPreviewSnackbar = remember { SnackbarHostState() }
+    LaunchedEffect(
+        showMediaPreview,
+        state.messages,
+        state.isGenerating,
+        mediaRecords,
+        streamingMediaRecords,
+        mediaTagRegexes,
+        mediaDeclareTagNames,
+    ) {
+        if (!showMediaPreview) return@LaunchedEffect
+        kotlinx.coroutines.delay(150) // collapse rapid stream-tick rebuilds
+        viewModel.buildMediaPreview(state.messages, state.isGenerating) { mediaPreviewModel = it }
+    }
+    // 整层重生成的汇总提示：预览开着走预览内的 Snackbar（对话框盖住了页面），关着走页面。
+    LaunchedEffect(showMediaPreview) {
+        viewModel.mediaFloorRegenEvents.collect { event ->
+            val text = if (event.fail == 0) {
+                ctx.getString(R.string.mediagen_floor_regen_done, event.floorIndex, event.ok)
+            } else {
+                ctx.getString(R.string.mediagen_floor_regen_partial, event.floorIndex, event.ok, event.fail)
+            }
+            (if (showMediaPreview) mediaPreviewSnackbar else pageSnackbarHostState).showSnackbar(text)
+        }
+    }
+    var showQuickReplyMenu by remember { mutableStateOf(false) }
+    var quickReplyMenuFolder by remember { mutableStateOf<QuickReplyNode?>(null) }
+    var showQuickReplyEdit by remember { mutableStateOf(false) }
+    var quickReplyPromptNode by remember { mutableStateOf<QuickReplyNode?>(null) }
     var showImageDialog by remember { mutableStateOf(false) }
     var showImageGallery by remember(state.currentSession?.id) { mutableStateOf(false) }
     // 画廊删空后必须复位标志：否则下次生成新图时对话框会凭空自动弹出。
@@ -271,6 +357,11 @@ private fun ChatContentScreen(
     // st-data 根：用于把消息里的图片附件相对路径解析成本地文件。
     val dataRoot = graph.dataStore.layout.root.toFile()
 
+    // 快速回复：全局配置，启动时载入，编辑 sheet 内每次变更即存。
+    val quickReplyStore = remember { QuickReplyStore(graph.extensionSettingsStore) }
+    var quickReplyConfig by remember { mutableStateOf(QuickReplyConfig()) }
+    LaunchedEffect(Unit) { quickReplyConfig = quickReplyStore.load() }
+
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -342,6 +433,60 @@ private fun ChatContentScreen(
     val imeExtraPx = maxOf(WindowInsets.ime.getBottom(density) - bottomBarReservePx, 0f)
     val imeExtraPadding = with(density) { imeExtraPx.toDp() }
 
+    // ── 沉浸模式：三栏（顶栏 / 底部导航栏 / 输入栏）显隐 ──
+    // 状态机是唯一事实来源：顶部/输入栏直接读 barsVisible，底部导航栏由
+    // onBarsVisibleChange 同步到 TellevRoot（转换发生在手势处理里，同步回调
+    // 落在下一帧重组之前，三栏同帧联动，不会错帧）。
+    val barsVisibility = remember(state.currentSession?.id) { ChatBarsVisibility() }
+    var barsVisible by remember(state.currentSession?.id) { mutableStateOf(true) }
+    val onBarsVisibleChangeState = rememberUpdatedState(onBarsVisibleChange)
+    LaunchedEffect(barsVisibility) {
+        barsVisibility.onTransition = { visible ->
+            barsVisible = visible
+            onBarsVisibleChangeState.value(visible)
+        }
+    }
+    // 键盘弹出强制显示（关闭不改变状态）。
+    val imeOpen = rememberUpdatedState(WindowInsets.ime.getBottom(density) > 0)
+    LaunchedEffect(barsVisibility) {
+        snapshotFlow { imeOpen.value }
+            .collect { open -> barsVisibility.onImeChanged(open) }
+    }
+    // 脚本「选项」/ 快捷回复等把内容写进输入框时，三栏若收起则恢复显示——
+    // 写入要让用户看得见、可编辑；键盘弹出的强制显示覆盖不到这条路径。
+    LaunchedEffect(barsVisibility) {
+        snapshotFlow { inputText }
+            .drop(1)
+            .collect { text ->
+                if (text.isNotEmpty() && !barsVisibility.visible) barsVisibility.reset(true)
+            }
+    }
+    // 沉浸模式下的手势监听只对「非键盘弹出」时的用户拖动/点击生效。
+    val barsGestureEnabled = rememberUpdatedState(immersive && !imeOpen.value)
+
+    // 三栏显隐的滚动补偿：顶栏收起/展开会让列表顶边移动 56dp，内容在屏幕上跟着
+    // 跳，用等量反向滚动把内容钉回原位。停在最底部时的显隐由 scrollToItem 钉底
+    // 处理：显示时在三栏动画期间逐帧把最底部钉在视口底（否则最后一条消息会被
+    // 滑入的输入栏盖住），隐藏时接受底部让出的空白。
+    var lastBarsVisible by remember(state.currentSession?.id) { mutableStateOf(true) }
+    LaunchedEffect(barsVisible) {
+        if (barsVisible == lastBarsVisible) return@LaunchedEffect
+        val showing = barsVisible
+        lastBarsVisible = barsVisible
+        val topBarPx = with(density) { 56.dp.toPx() }
+        val lastIndex = state.messages.lastIndex.coerceAtLeast(0)
+        if (showing && barsVisibility.settledAtBottom) {
+            repeat(14) {
+                if (listTouch) return@LaunchedEffect
+                runCatching { listState.scrollToItem(lastIndex, Int.MAX_VALUE) }
+                withFrameNanos { }
+            }
+        } else if (!listState.isScrollInProgress) {
+            // 用户正在拖动/惯性中时不抢滚动权，让手势自己决定位置。
+            listState.scrollBy(if (showing) topBarPx else -topBarPx)
+        }
+    }
+
     DshDrawer(
         enabled = useDsh,
         sessions = state.sessions,
@@ -352,14 +497,34 @@ private fun ChatContentScreen(
                 if (id != state.currentSession?.id) viewModel.switchSession(id)
             }
         },
-        onDeleteSession = { session -> closeDrawerThen { sessionPendingDelete = session } },
+        onDeleteSession = { session -> closeDrawerThen { sessionsPendingDelete = listOf(session) } },
+        onManageSessions = { closeDrawerThen { showSessionPanel = true } },
         onOpenPlugins = { closeDrawerThen(onOpenPlugins) },
         onOpenSettings = { closeDrawerThen(onOpenSettings) },
         drawerState = drawerState,
         chatState = state,
     ) { state ->
     Column(modifier = modifier.fillMaxSize().padding(bottom = imeExtraPadding)) {
+        AnimatedVisibility(
+            visible = barsVisible,
+            enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(200)) + fadeIn(tween(200)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(200)) + fadeOut(tween(200)),
+        ) {
+        Column {
+        // 紧凑顶栏不能直接 Modifier.height(56)：TopAppBar 内部按「状态栏 inset +
+        // 64dp」自排，外部压缩会把内容裁没。改为清零自身 inset，状态栏区域用
+        // 同色条垫出，顶栏本体拿干净的高度。
+        if (immersive) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .height(with(density) { WindowInsets.statusBars.getTop(density).toDp() }),
+            )
+        }
         TopAppBar(
+            modifier = if (immersive) Modifier.height(56.dp) else Modifier,
+            windowInsets = if (immersive) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -401,43 +566,9 @@ private fun ChatContentScreen(
                         Text(stringResource(R.string.chat_card_interface))
                     }
                 }
-                if (!useDsh && state.sessions.isNotEmpty()) {
-                    Box {
-                        TextButton(onClick = { showSessionMenu = true }) {
-                            Text(stringResource(R.string.chat_sessions))
-                        }
-                        DropdownMenu(
-                            expanded = showSessionMenu,
-                            onDismissRequest = { showSessionMenu = false },
-                        ) {
-                            state.sessions.forEach { session ->
-                                DropdownMenuItem(
-                                    text = { Text(session.title) },
-                                    onClick = {
-                                        // 点击当前会话不触发切换：切换会停掉进行中的生成。
-                                        if (session.id != state.currentSession?.id) {
-                                            viewModel.switchSession(session.id)
-                                        }
-                                        showSessionMenu = false
-                                    },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = {
-                                                sessionPendingDelete = session
-                                                showSessionMenu = false
-                                            },
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = stringResource(R.string.chat_delete_session),
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.error,
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                if (!useDsh) {
+                    TextButton(onClick = { showSessionPanel = true }) {
+                        Text(stringResource(R.string.chat_sessions))
                     }
                 }
 
@@ -473,6 +604,13 @@ private fun ChatContentScreen(
                                 },
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.qr_manage)) },
+                            onClick = {
+                                showQuickReplyEdit = true
+                                showMoreMenu = false
+                            },
+                        )
                         if (state.presets.isNotEmpty()) {
                             state.presets.forEach { preset ->
                                 DropdownMenuItem(
@@ -539,6 +677,19 @@ private fun ChatContentScreen(
                 }.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
+        }
+        }
+
+        // 顶栏收起后正文仍不进入状态栏区域：垫一条与顶栏同色的状态栏条，
+        // 避免时间/电量图标压在消息文字上，也避免顶部出现色差。
+        if (!barsVisible) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .height(with(density) { WindowInsets.statusBars.getTop(density).toDp() }),
+            )
+        }
 
         BoxWithConstraints(
             modifier = Modifier
@@ -551,8 +702,14 @@ private fun ChatContentScreen(
             val panelViewportHeight = with(density) {
                 (constraints.maxHeight + imeExtraPx).toDp()
             }
+            // 沉浸模式三栏全收起时视口就是整个屏幕，卡片面板不再扣掉工具栏高度，
+            // 竖图能接近整屏显示。
             val htmlPanelMaxHeight =
-                if (panelViewportHeight > 112.dp) panelViewportHeight - 112.dp else panelViewportHeight
+                when {
+                    immersive && !barsVisible -> panelViewportHeight
+                    panelViewportHeight > 112.dp -> panelViewportHeight - 112.dp
+                    else -> panelViewportHeight
+                }
 
             // Per-session background: full-bleed image with a surface-tinted
             // scrim so bubbles of both roles keep readable contrast.
@@ -570,23 +727,108 @@ private fun ChatContentScreen(
                 )
             }
 
+            // 沉浸模式「到底」判定阈值：惯性减速常停在真正的底端之前几十像素，
+            // 严格判底会漏触发；停点距底端该距离内即视为到达底部。
+            val nearEndPx = with(density) { 48.dp.toPx() }
+
+            // 逐帧采样滑回收起：列表滑离底部阈值后固定 300ms 且仍在阈值外，
+            // 即收起三栏——不等惯性停稳（WebView 卡片接管触摸后经 View 层嵌套
+            // 滚动驱动列表时，DragInteraction 不会发出、isScrollInProgress 被它
+            // 握到惯性结束，停点判定要陪等整个惯性段）。0.3s 内滑回底部则不收。
+            // 双击手动唤出的三栏只听双击；键盘弹出时不抢；流式跟随钉在底部不会触发。
+            LaunchedEffect(barsVisibility) {
+                var awaySince = Long.MAX_VALUE
+                while (true) {
+                    val frame = withFrameNanos { it }
+                    val away = barsGestureEnabled.value && barsVisibility.visible &&
+                        !barsVisibility.isManualShow && !listState.settledNearEnd(nearEndPx)
+                    if (away) {
+                        if (awaySince == Long.MAX_VALUE) awaySince = frame
+                        if (frame - awaySince >= 300_000_000L) barsVisibility.onUserScrolledAway()
+                    } else {
+                        awaySince = Long.MAX_VALUE
+                    }
+                }
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(state.currentSession?.id) {
+                        // 双击切换三栏显隐：间隔超过系统双击窗口的单击不算数。
+                        var lastTapAt = 0L
+                        // 上一手势遗留的停点判定协程：钉底补偿的逐帧滚动会让它在
+                        // 新手势中途醒来抢跑判定（消耗掉 dragging，真正停点反被丢），
+                        // 新手势开始拖动时必须取消它。
+                        var settleJob: kotlinx.coroutines.Job? = null
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             followLatest = false
                             listTouch = true
+                            var dragged = false
+                            var travelled = 0f
+                            val slop = viewConfiguration.touchSlop
                             try {
-                                do { val event = awaitPointerEvent(PointerEventPass.Initial) }
-                                while (event.changes.any { it.pressed })
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (barsGestureEnabled.value) {
+                                        // 拖动（含长卡片内被 WebView 接管的触摸）→ 通知状态机；
+                                        // 程序化滚动（流式跟随）不会进入这里。位移按手势累计，
+                                        // 慢速拖动（单帧位移小于 slop）也能被识别。
+                                        event.changes.forEach { travelled += it.positionChange().getDistance() }
+                                        if (!dragged && travelled > slop) {
+                                            dragged = true
+                                            settleJob?.cancel()
+                                            settleJob = null
+                                            barsVisibility.onDragStart(!listState.canScrollForward)
+                                        }
+                                        if (dragged) barsVisibility.onDragMove(!listState.canScrollForward)
+                                    }
+                                } while (event.changes.any { it.pressed })
+                                if (barsGestureEnabled.value) {
+                                    if (!dragged) {
+                                        // 读取收尾事件在 Final pass 的消费情况：图片、按钮
+                                        // 等子节点吃掉的点击不触发沉浸切换。
+                                        val upEvent = awaitPointerEvent(PointerEventPass.Final)
+                                        if (!upEvent.changes.any { it.isConsumed }) {
+                                            val now = SystemClock.uptimeMillis()
+                                            if (now - lastTapAt <= viewConfiguration.doubleTapTimeoutMillis) {
+                                                lastTapAt = 0L
+                                                barsVisibility.onTap()
+                                            } else {
+                                                lastTapAt = now
+                                            }
+                                        }
+                                    } else {
+                                        // 等惯性滚动结束再判定停点是否在最底部。
+                                        // awaitEachGesture 是受限挂起作用域，等待要放到
+                                        // 子协程里做。
+                                        settleJob = scope.launch {
+                                            // 松手时「拖动」先结束、惯性下一拍才起跑，中间有一拍
+                                            // 是停止状态：那一拍不算停点，隔一帧确认仍是停止
+                                            // 才判定，否则惯性已经起跑就继续等它结束。
+                                            do {
+                                                snapshotFlow { listState.isScrollInProgress }.first { !it }
+                                                withFrameNanos { }
+                                            } while (listState.isScrollInProgress)
+                                            // 停点判定放宽到距底端 nearEndPx 以内：惯性停在
+                                            // 底端前几十像素也算「到底」，不再漏触发退出。
+                                            barsVisibility.onDragSettled(listState.settledNearEnd(nearEndPx))
+                                        }
+                                    }
+                                }
                             } finally { listTouch = false }
                         }
                     }
-                    .padding(horizontal = 12.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                    .padding(horizontal = if (immersive) 2.dp else 12.dp),
+                // 三栏收起时列表直抵屏幕下沿，末尾留白要含手势条高度，最后一条
+                // 消息的操作按钮不被手势条压住；显示时保持现状。
+                contentPadding = PaddingValues(
+                    bottom = if (barsVisible) 16.dp else with(density) {
+                        16.dp + WindowInsets.navigationBars.getBottom(density).toDp()
+                    },
+                ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(state.messages, key = { _, msg -> msg.id }) { index, message ->
@@ -603,6 +845,12 @@ private fun ChatContentScreen(
                         ChatBubble(
                             macroContext = renderMacroContext,
                             message = message,
+                            mediaRecords = mediaRecords.filter { it.messageId == message.id },
+                            onRegenerateMedia = { viewModel.regenerateMedia(it) },
+                            mediaTagRegexes = mediaTagRegexes,
+                            videoDefaultSound = mediaVideoDefaultSound,
+                            declareTagNames = mediaDeclareTagNames,
+                            regeneratingMediaIds = mediaRegeneratingIds,
                             character = state.selectedCharacter,
                             characterAvatar = state.characterAvatarFile,
                             dataRoot = dataRoot,
@@ -656,6 +904,12 @@ private fun ChatContentScreen(
                             macroContext = renderMacroContext,
                             text = state.streamingText,
                             reasoning = state.streamingReasoning,
+                            mediaRecords = streamingMediaRecords,
+                            onRegenerateMedia = { viewModel.regenerateMedia(it) },
+                            mediaTagRegexes = mediaTagRegexes,
+                            videoDefaultSound = mediaVideoDefaultSound,
+                            declareTagNames = mediaDeclareTagNames,
+                            dataRoot = dataRoot,
                             characterName = state.selectedCharacter?.name ?: stringResource(R.string.chat_default_character_name),
                             character = state.selectedCharacter,
                             preset = state.selectedPreset,
@@ -701,7 +955,7 @@ private fun ChatContentScreen(
             }
         }
 
-        if (state.generatedImages.isNotEmpty()) {
+        if (state.generatedImages.isNotEmpty() && barsVisible) {
             TextButton(onClick = { showImageGallery = true }) {
                 Text(stringResource(R.string.chat_view_generated_images, state.generatedImages.size))
             }
@@ -754,20 +1008,46 @@ private fun ChatContentScreen(
                 )
             }
         }
-        sessionPendingDelete?.let { session ->
+        if (sessionsPendingDelete.isNotEmpty()) {
             AlertDialog(
-                onDismissRequest = { sessionPendingDelete = null },
+                onDismissRequest = { sessionsPendingDelete = emptyList() },
                 title = { Text(stringResource(R.string.chat_delete_session)) },
-                text = { Text(stringResource(R.string.chat_delete_session_message, session.title)) },
+                text = {
+                    if (sessionsPendingDelete.size == 1) {
+                        Text(stringResource(R.string.chat_delete_session_message, sessionsPendingDelete.first().title))
+                    } else {
+                        Text(stringResource(R.string.chat_delete_sessions_message, sessionsPendingDelete.size))
+                    }
+                },
                 confirmButton = {
                     TextButton(onClick = {
-                        viewModel.deleteSession(session.id)
-                        sessionPendingDelete = null
+                        viewModel.deleteSessions(sessionsPendingDelete.map { it.id })
+                        sessionsPendingDelete = emptyList()
                     }) { Text(stringResource(R.string.chat_delete), color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { sessionPendingDelete = null }) { Text(stringResource(R.string.chat_cancel)) }
+                    TextButton(onClick = { sessionsPendingDelete = emptyList() }) { Text(stringResource(R.string.chat_cancel)) }
                 },
+            )
+        }
+        if (showSessionPanel) {
+            ChatSessionSheet(
+                sessions = state.sessions,
+                currentSessionId = state.currentSession?.id,
+                busy = state.isLoading,
+                onOpenSession = { id ->
+                    showSessionPanel = false
+                    // 点击当前会话不触发切换：切换会停掉进行中的生成。
+                    if (id != state.currentSession?.id) viewModel.switchSession(id)
+                },
+                onRenameSession = viewModel::renameSession,
+                onDeleteSessions = { ids -> sessionsPendingDelete = state.sessions.filter { it.id in ids } },
+                onNewSession = {
+                    showSessionPanel = false
+                    viewModel.createNewSession()
+                },
+                onRefresh = viewModel::refreshSessions,
+                onDismiss = { showSessionPanel = false },
             )
         }
         if (state.imageGenError != null && state.imageGenDiagnostic == null) {
@@ -779,7 +1059,13 @@ private fun ChatContentScreen(
             )
         }
 
+        AnimatedVisibility(
+            visible = barsVisible,
+            enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(200)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(200)) + fadeOut(tween(200)),
+        ) {
         ChatInputBar(
+            compact = immersive,
             text = inputText,
             onTextChange = { inputText = it },
             isGenerating = state.isGenerating,
@@ -790,6 +1076,7 @@ private fun ChatContentScreen(
             isGeneratingImage = state.isGeneratingImage,
             imageGenStatus = state.imageGenStatus,
             onGenerateImage = { showImageDialog = true },
+            onOpenMediaPreview = { showMediaPreview = true },
             onPickImage = {
                 pickImageLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -825,7 +1112,52 @@ private fun ChatContentScreen(
             onStopImage = { viewModel.stopImageGeneration() },
             useDsh = useDsh,
             onOpenModelSettings = onOpenProviderSettings,
+            quickReplies = if (quickReplyConfig.enabled) quickReplyConfig.root else emptyList(),
+            onQuickReplyTap = { node ->
+                when {
+                    node.isFolder -> {
+                        quickReplyMenuFolder = node
+                        showQuickReplyMenu = true
+                    }
+                    node.promptInput -> quickReplyPromptNode = node
+                    else -> inputText = QuickReplyInsert.insertToInput(inputText, node.fixedContent)
+                }
+            },
         )
+        }
+
+        if (showQuickReplyMenu) {
+            // 点击了 folder chip 时直接落在该子菜单层。
+            QuickReplyMenuSheet(
+                root = quickReplyConfig.root,
+                initialPath = listOfNotNull(quickReplyMenuFolder),
+                onDismiss = {
+                    showQuickReplyMenu = false
+                    quickReplyMenuFolder = null
+                },
+                onInsert = { text -> inputText = QuickReplyInsert.insertToInput(inputText, text) },
+            )
+        }
+        if (showQuickReplyEdit) {
+            QuickReplyEditSheet(
+                config = quickReplyConfig,
+                onDismiss = { showQuickReplyEdit = false },
+                onChange = { newConfig ->
+                    quickReplyConfig = newConfig
+                    scope.launch { quickReplyStore.save(newConfig) }
+                },
+            )
+        }
+        quickReplyPromptNode?.let { node ->
+            QuickReplyPromptDialog(
+                node = node,
+                onConfirm = { text ->
+                    inputText = QuickReplyInsert.insertToInput(inputText, text)
+                    quickReplyPromptNode = null
+                },
+                onDismiss = { quickReplyPromptNode = null },
+            )
+        }
 
         if (showImageDialog) {
             ImageGenerationDialog(
@@ -839,6 +1171,53 @@ private fun ChatContentScreen(
                     viewModel.generateImage(prompt, negative, summarizeScene, engine)
                 },
                 onDismiss = { showImageDialog = false },
+            )
+        }
+        if (showMediaPreview) {
+            MediaPreviewScreen(
+                model = mediaPreviewModel,
+                tab = mediaPreviewTab,
+                onTabChange = { mediaPreviewTab = it },
+                pendingOnly = mediaPreviewPendingOnly,
+                onPendingOnlyChange = { mediaPreviewPendingOnly = it },
+                dataRoot = dataRoot,
+                videoDefaultSound = mediaVideoDefaultSound,
+                regeneratingIds = mediaRegeneratingIds,
+                floorRegenBusy = floorRegenBusy,
+                snackbarHostState = mediaPreviewSnackbar,
+                onRetryPending = { item ->
+                    val accepted = viewModel.retryMediaPending(state.messages, state.isGenerating, item)
+                    if (!accepted) {
+                        scope.launch {
+                            mediaPreviewSnackbar.showSnackbar(
+                                ctx.getString(R.string.mediagen_retry_streaming)
+                            )
+                        }
+                    }
+                },
+                onRegenerateFloor = { floor ->
+                    viewModel.regenerateMediaFloor(floor.index, floor.messageId)
+                },
+                onCopyFloor = { floor ->
+                    val session = state.currentSession ?: return@MediaPreviewScreen
+                    viewModel.mediaFloorTagsText(session, floor.messageId) { text ->
+                        scope.launch {
+                            if (text.isBlank()) {
+                                mediaPreviewSnackbar.showSnackbar(
+                                    ctx.getString(R.string.mediagen_floor_copy_empty)
+                                )
+                            } else {
+                                clipboardManager.setText(AnnotatedString(text))
+                                mediaPreviewSnackbar.showSnackbar(
+                                    ctx.getString(R.string.mediagen_copied_floor)
+                                )
+                            }
+                        }
+                    }
+                },
+                sessionMedia = mediaRecords,
+                onDeleteMedia = { viewModel.deleteMediaRecords(it) },
+                onClose = { showMediaPreview = false },
             )
         }
         if (showImageDiagnostic && state.imageGenDiagnostic != null) {
@@ -872,4 +1251,16 @@ private fun ChatContentScreen(
     }
     MemoryChatDialogs(state, viewModel, showMemoryDialog) { showMemoryDialog = false }
     } // DSH drawer content
+}
+
+/**
+ * 列表是否停在距最底端 [extraPx] 以内：最后一个 item 已进入视口、且其末尾距
+ * 视口底沿不超过阈值即算到底（惯性减速常停在严格底端之前，严格判底会漏触发）。
+ * 列表本来就停在最底端时距离为 0，同样命中。
+ */
+private fun LazyListState.settledNearEnd(extraPx: Float): Boolean {
+    val info = layoutInfo
+    val items = info.visibleItemsInfo
+    if (items.isEmpty() || items.last().index != info.totalItemsCount - 1) return false
+    return items.last().offset + items.last().size - info.viewportEndOffset <= extraPx
 }

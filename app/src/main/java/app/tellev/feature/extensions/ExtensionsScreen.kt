@@ -85,7 +85,7 @@ fun ExtensionsScreen(
             title = { Text(stringResource(R.string.ri_delete)) },
             text = { Text(stringResource(R.string.ri_delete_body, target.name)) },
             confirmButton = { TextButton(onClick = {
-                viewModel.deleteRegexScript(target.characterId, target.id)
+                viewModel.deleteRegexScript(target.scope, target.id)
                 deleteTarget = null
             }, enabled = !state.regexBusy) { Text(stringResource(R.string.ri_delete)) } },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.ri_cancel)) } })
@@ -144,6 +144,7 @@ fun ExtensionsScreen(
                 contentPadding = PaddingValues(16.dp),
             ) {
                 item(key = "global_regex") { GlobalRegexCard(state, viewModel) { deleteTarget = it } }
+                item(key = "preset_regex") { PresetRegexCard(state, viewModel) { deleteTarget = it } }
                 item(key = "memory_module") { MemoryExtensionCard() }
 
                 item(key = "built_in_header") {
@@ -183,9 +184,9 @@ fun ExtensionsScreen(
                         CharacterAssetCard(
                             asset = asset,
                             regexBusy = state.regexBusy,
-                            onDeleteScript = { id, name -> deleteTarget = RegexDeleteTarget(asset.characterId, id, name) },
+                            onDeleteScript = { id, name -> deleteTarget = RegexDeleteTarget(RegexScope.Character(asset.characterId), id, name) },
                             disabledScriptIds = state.disabledRegexScripts[asset.characterId] ?: emptySet(),
-                            onToggleScript = { viewModel.toggleRegexScript(asset.characterId, it) },
+                            onToggleScript = { viewModel.toggleRegexScript(RegexScope.Character(asset.characterId), it) },
                         )
                     }
                 }

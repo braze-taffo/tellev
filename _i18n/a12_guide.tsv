@@ -10,3 +10,21 @@ guide_load_failed	指引内容加载失败
 guide_close	关闭指引
 setabout_guide_update	更新内容指引
 setabout_guide_onboarding	新手引导
+setabout_run_log	运行日志
+runlog_title	运行日志（最近 %1$d 条）
+runlog_hint	记录每次模型请求的状态码、地址与响应体，用于排查 API 报错；点条目可展开输入输出。
+runlog_detail_switch	记录请求与回复内容
+runlog_detail_hint	开启后完整保留发给模型的内容（含聊天记录）与回复，仅存内存、保留最近 30 次，重启后清空。
+runlog_copy_input	复制输入
+runlog_copy_output	复制输出
+runlog_input	发送内容
+runlog_reply	回复内容（已合并）
+runlog_raw_response	响应原文
+runlog_no_input	（未记录请求内容）
+runlog_receiving	接收中…
+runlog_empty	暂无日志，发起一次对话后再来看
+runlog_refresh	刷新
+runlog_copy	复制全部
+runlog_clear	清空
+runlog_close	关闭
+runlog_copied	已复制到剪贴板

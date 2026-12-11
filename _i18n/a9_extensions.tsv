@@ -175,6 +175,9 @@ ri_global	全局
 ri_character	指定角色
 ri_global_title	全局正则（%1$d）
 ri_global_empty	尚无全局正则。导入后可在所有角色聊天中使用。
+ri_preset_title	预设正则 · %1$s（%2$d）
+ri_preset_hint	随当前预设一起生效；开关和删除会写回该预设文件。
+ri_preset_empty	当前预设没有内嵌正则。SillyTavern 预设自带的正则会显示在这里。
 ri_preview	导入正则（%1$d 条）
 ri_rule_enabled	%1$s · 启用
 ri_rule_disabled	%1$s · 停用

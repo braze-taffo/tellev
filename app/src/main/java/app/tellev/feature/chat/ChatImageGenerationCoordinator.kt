@@ -12,6 +12,10 @@ import app.tellev.core.model.MessageRole
 import app.tellev.core.model.Persona
 import app.tellev.core.model.TellevError
 import app.tellev.core.model.reasoningParts
+import app.tellev.core.media.ComfyWorkflowSurgery
+import app.tellev.core.media.MediaGenSettingsStore
+import app.tellev.core.media.MediaPromptPipeline
+import app.tellev.core.media.toComfyUiSettings
 import app.tellev.core.prompt.PromptBuildResult
 import app.tellev.core.prompt.PromptDiagnostics
 import app.tellev.core.prompt.PromptMessage
@@ -51,6 +55,7 @@ internal class ChatImageGenerationCoordinator(
     private val providerRegistry: ProviderRegistry,
     private val secretStore: SecretStore,
     private val generatedImageStore: GeneratedImageStore,
+    private val mediaSettingsStore: MediaGenSettingsStore,
 ) {
     private var imageGenerationJob: Job? = null
 
@@ -70,9 +75,18 @@ internal class ChatImageGenerationCoordinator(
     suspend fun refreshImageGenAvailability(
         onAvailabilityUpdated: (available: Boolean, configured: Set<String>, engine: String?) -> Unit,
     ) {
-        val configured = ProviderConfigPersistence.configuredImageEngines(secretStore)
+        val configured = configuredImageEngines()
         val engine = ProviderConfigPersistence.availableImageEngine(secretStore, configured)
         onAvailabilityUpdated(configured.isNotEmpty(), configured, engine)
+    }
+
+    /**
+     * ComfyUI counts as configured when the active media preset carries a workflow — the
+     * merged settings surface backs the manual button with the media preset system.
+     */
+    private suspend fun configuredImageEngines(): Set<String> = buildSet {
+        if (mediaSettingsStore.load().comfyGenerationReady()) add(ProviderCatalog.COMFYUI)
+        if (ProviderConfigPersistence.isNovelAiImageConfigured(secretStore)) add(ProviderCatalog.NOVELAI_IMAGE)
     }
 
     suspend fun refreshGeneratedImages(
@@ -143,7 +157,7 @@ internal class ChatImageGenerationCoordinator(
                 val engine = (selectedEngine ?: state.imageEngine)?.let(ChatImageEngine::fromProviderId)
                     ?: error(UiStrings.get(S.chatimgco_select_engine))
                 val engineId = engine.providerId
-                val configured = ProviderConfigPersistence.configuredImageEngines(secretStore)
+                val configured = configuredImageEngines()
                 check(engine.providerId in configured) { UiStrings.get(S.chatimgco_engine_unconfigured_detail, engine.label) }
                 ProviderConfigPersistence.saveImageEngine(secretStore, engine.providerId)
                 onEngineUpdated(engine.providerId, configured)
@@ -163,6 +177,7 @@ internal class ChatImageGenerationCoordinator(
                 } else {
                     userPrompt
                 }
+                var requestPrompt = finalPrompt
 
                 onStatusUpdated(
                     true,
@@ -172,7 +187,7 @@ internal class ChatImageGenerationCoordinator(
                 )
 
                 val adapter: ProviderAdapter = providerRegistry.require(engineId)
-                val config: ProviderConfig
+                var config: ProviderConfig
                 val metadata: kotlinx.serialization.json.JsonObject
                 if (useNovelAiEngine) {
                     val novelSettings = ProviderConfigPersistence.loadNovelAiImageSettings(secretStore)
@@ -188,20 +203,55 @@ internal class ChatImageGenerationCoordinator(
                         if (character.name.isNotBlank()) put("macro_char", character.name)
                     }
                 } else {
-                    val comfySettings = ProviderConfigPersistence.loadComfySettings(secretStore)
+                    // 手动按钮与媒体自动生成共用同一套激活预设（插件「测试生成」语义）：
+                    // prompt 走完整风格/美颜管线，upscale 注入，参数取自预设。
+                    val mediaSettings = mediaSettingsStore.load()
+                    val preset = mediaSettings.activePreset()
+                    check(preset != null && preset.workflowJson.isNotBlank()) {
+                        UiStrings.get(S.chatimgco_engine_unconfigured_detail, engine.label)
+                    }
+                    val stylePick = MediaPromptPipeline.pickPromptStyle(preset)
+                    if (stylePick.updatedPreset != preset) {
+                        mediaSettingsStore.save(
+                            mediaSettings.copy(
+                                presets = mediaSettings.presets.map {
+                                    if (it.name == preset.name) stylePick.updatedPreset else it
+                                },
+                            ),
+                        )
+                    }
+                    requestPrompt = MediaPromptPipeline.buildFinalPrompt(
+                        finalPrompt,
+                        stylePick.style,
+                        mediaSettings.effectiveBeautyPack(),
+                    )
+                    // Dialog negative first, then the style entry; no preset-level fallback.
+                    val negative = negativePrompt.trim().ifBlank { stylePick.style.negative }
+                    val workflowJson = if (preset.upscaleModel.isNotBlank()) {
+                        ComfyWorkflowSurgery.injectUpscale(preset.workflowJson, preset.upscaleModel)
+                    } else {
+                        preset.workflowJson
+                    }
                     config = ProviderConfigPersistence.loadProviderConfig(secretStore, ProviderCatalog.COMFYUI)
+                    config = config.copy(
+                        baseUrl = mediaSettings.comfyUrl.trim().ifBlank { config.baseUrl },
+                        model = preset.model.ifBlank { config.model },
+                    )
                     metadata = buildJsonObject {
-                        put("negative_prompt", negativePrompt.trim())
+                        put("negative_prompt", negative)
                         put(
                             "comfy_settings",
-                            Json.encodeToJsonElement(ComfyUiSettings.serializer(), comfySettings),
+                            Json.encodeToJsonElement(
+                                ComfyUiSettings.serializer(),
+                                preset.toComfyUiSettings(negative, workflowJson),
+                            ),
                         )
                     }
                 }
 
                 val imageRequest = GenerateRequest(
                     prompt = PromptBuildResult(
-                        messages = listOf(PromptMessage(role = MessageRole.User, content = finalPrompt)),
+                        messages = listOf(PromptMessage(role = MessageRole.User, content = requestPrompt)),
                         stop = emptyList(),
                         maxTokens = null,
                         providerType = engineId,
@@ -261,7 +311,7 @@ internal class ChatImageGenerationCoordinator(
                         relativePath = relativePath,
                         source = AttachmentSource.Chat,
                     )),
-                    prompt = finalPrompt,
+                    prompt = requestPrompt,
                     negativePrompt = negativePrompt.trim(),
                     engine = engine.providerId,
                 )

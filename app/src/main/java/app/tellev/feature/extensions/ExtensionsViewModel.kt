@@ -13,8 +13,11 @@ import app.tellev.core.extension.TavernHelperSettings
 import app.tellev.core.extension.withCompatDefaultPermissions
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
+import app.tellev.core.model.PresetCategory
 import app.tellev.core.prompt.DefaultPromptEngine
+import app.tellev.core.provider.resolveActivePreset
 import app.tellev.core.regex.RegexImport
+import app.tellev.core.security.SecretStore
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
@@ -58,8 +61,18 @@ data class CharacterAssetInfo(
     val tavernHelperData: Int,
 )
 
+/** Regex scripts embedded in the active preset (`extensions.regex_scripts`). */
+data class PresetRegexInfo(
+    val category: PresetCategory,
+    /** File stem of the saved preset, so mutations can write back to it. */
+    val presetId: String,
+    val presetName: String,
+    val scripts: List<CharacterRegexApplier.RegexScriptSummary>,
+)
+
 data class ExtensionsUiState(
     val globalRegexScripts: JsonArray = JsonArray(emptyList()),
+    val presetRegex: PresetRegexInfo? = null,
     val regexImportPreview: JsonArray? = null,
     val regexImportCharacters: List<app.tellev.core.model.CharacterSummary> = emptyList(),
     val regexBusy: Boolean = false,
@@ -84,6 +97,7 @@ class ExtensionsViewModel(
     private val extensionHost: ExtensionHost,
     private val permissionManager: ExtensionPermissionManager,
     private val settingsStore: ExtensionSettingsStore,
+    private val secretStore: SecretStore,
     private val promptEngine: app.tellev.core.prompt.PromptEngine? = null,
 ) : ViewModel() {
 
@@ -138,6 +152,7 @@ class ExtensionsViewModel(
                     dataStore.readDisabledRegexScriptIds()
                 }
                 val globalScripts = dataStore.readGlobalRegexScripts()
+                val presetRegex = readPresetRegex()
                 val runtimeSnapshot = _uiState.value.runtime
                 val installed = withContext(Dispatchers.IO) { scanInstalledExtensions(runtimeSnapshot) }
                 _uiState.update { state ->
@@ -153,6 +168,7 @@ class ExtensionsViewModel(
                     state.copy(
                         extensions = builtInExtensions() + currentInstalled,
                         globalRegexScripts = globalScripts,
+                        presetRegex = presetRegex,
                         characterAssets = assets,
                         disabledRegexScripts = disabledRegex,
                         isLoading = false,
@@ -274,19 +290,51 @@ class ExtensionsViewModel(
 
     private suspend fun refreshRegexAssets() {
         val globals = dataStore.readGlobalRegexScripts()
+        val presetRegex = readPresetRegex()
         val assets = readCharacterAssets()
-        _uiState.update { it.copy(globalRegexScripts = globals, characterAssets = assets, disabledRegexScripts = emptyMap()) }
+        _uiState.update { it.copy(globalRegexScripts = globals, presetRegex = presetRegex, characterAssets = assets, disabledRegexScripts = emptyMap()) }
     }
 
-    fun toggleRegexScript(characterId: String?, scriptId: String) = mutateRegex(characterId, scriptId, false)
-    fun deleteRegexScript(characterId: String?, scriptId: String) = mutateRegex(characterId, scriptId, true)
+    /** Scripts of the preset chat currently runs (its working copy when selected). */
+    private suspend fun readPresetRegex(): PresetRegexInfo? {
+        val preset = resolveActivePreset(dataStore, secretStore) ?: return null
+        return PresetRegexInfo(
+            category = preset.category,
+            presetId = preset.id,
+            presetName = preset.name,
+            scripts = CharacterRegexApplier.summarizeScripts(RegexImport.scripts(preset)),
+        )
+    }
 
-    private fun mutateRegex(characterId: String?, scriptId: String, delete: Boolean) = regexOperation {
-        val card = characterId?.let { dataStore.readCharacter(it) }
-        val current = card?.let(RegexImport::scripts) ?: dataStore.readGlobalRegexScripts()
-        val updated = if (delete) RegexImport.delete(current, scriptId) else RegexImport.toggle(current, scriptId)
-        if (card != null) dataStore.saveCharacter(RegexImport.withScripts(card, updated))
-        else dataStore.saveGlobalRegexScripts(updated)
+    fun toggleRegexScript(scope: RegexScope, scriptId: String) = mutateRegex(scope, scriptId, delete = false)
+    fun deleteRegexScript(scope: RegexScope, scriptId: String) = mutateRegex(scope, scriptId, delete = true)
+
+    private fun mutateRegex(scope: RegexScope, scriptId: String, delete: Boolean) = regexOperation {
+        fun patch(scripts: JsonArray): JsonArray = if (delete) RegexImport.delete(scripts, scriptId) else RegexImport.toggle(scripts, scriptId)
+        when (scope) {
+            is RegexScope.Preset -> {
+                val category = scope.category
+                val named = dataStore.readPreset(category, scope.presetId)
+                    ?: error(UiStrings.get(S.prrepo_error_not_found, category.name.lowercase(), scope.presetId))
+                val updated = RegexImport.withScripts(named, patch(RegexImport.scripts(named)))
+                // Chat renders from the working copy, so it is updated first;
+                // the saved file follows so the switch survives re-selecting
+                // the preset. Each keeps its own unrelated content, so unsaved
+                // working tweaks are not clobbered by a whole-file copy.
+                if (dataStore.readSelectedPresetName(category) == scope.presetId) {
+                    dataStore.readPreset(category, "in_use")?.let { working ->
+                        dataStore.saveWorkingPreset(category, RegexImport.withScripts(working, RegexImport.scripts(updated)))
+                    }
+                }
+                dataStore.savePreset(updated)
+            }
+            is RegexScope.Character -> {
+                val card = dataStore.readCharacter(scope.characterId)
+                    ?: error(UiStrings.get(S.extvm_regex_script_not_found, scriptId))
+                dataStore.saveCharacter(RegexImport.withScripts(card, patch(RegexImport.scripts(card))))
+            }
+            RegexScope.Global -> dataStore.saveGlobalRegexScripts(patch(dataStore.readGlobalRegexScripts()))
+        }
         refreshRegexAssets()
     }
 
@@ -678,12 +726,13 @@ class ExtensionsViewModelFactory(
     private val extensionHost: ExtensionHost,
     private val permissionManager: ExtensionPermissionManager,
     private val settingsStore: ExtensionSettingsStore,
+    private val secretStore: SecretStore,
     private val promptEngine: app.tellev.core.prompt.PromptEngine? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ExtensionsViewModel::class.java)) {
-            return ExtensionsViewModel(dataStore, extensionHost, permissionManager, settingsStore, promptEngine) as T
+            return ExtensionsViewModel(dataStore, extensionHost, permissionManager, settingsStore, secretStore, promptEngine) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")
     }

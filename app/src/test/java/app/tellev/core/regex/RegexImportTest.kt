@@ -132,4 +132,48 @@ class RegexImportTest {
         assertTrue(result.messages.any { it.content == "B" && it.role == MessageRole.User })
         assertTrue(result.messages.any { it.content == "B" && it.role == MessageRole.Assistant })
     }
+
+    @Test fun `preset helpers keep sibling extensions and persist an emptied script array`() = runBlocking {
+        val store = store("preset-scripts")
+        val original = rules("[${rule()},${rule("Other").replace("source-id", "other-id")}]")
+        val sibling = buildJsonObject { put("SPreset", "keep") }
+        val preset = GenerationPreset(
+            id = "preset-a", name = "preset-a", providerType = "openai-compatible",
+            extensions = buildJsonObject { put("regex_scripts", original); put("SPreset", sibling) },
+        )
+        store.savePreset(preset)
+        val stored = requireNotNull(store.readPreset(PresetCategory.OpenAi, "preset-a"))
+        assertEquals(original, RegexImport.scripts(stored))
+        assertEquals(JsonArray(emptyList()), RegexImport.scripts(stored.copy(extensions = buildJsonObject { })))
+
+        // Toggling must not disturb the other extension fields the preset ships.
+        val toggled = RegexImport.withScripts(stored, RegexImport.toggle(RegexImport.scripts(stored), "other-id"))
+        store.savePreset(toggled)
+        val reread = requireNotNull(store.readPreset(PresetCategory.OpenAi, "preset-a"))
+        assertTrue(RegexImport.scripts(reread)[1].jsonObject["disabled"]!!.jsonPrimitive.boolean)
+        assertEquals(sibling, reread.extensions["SPreset"])
+
+        // Deleting the last rule must write an empty array rather than keep the stale one from raw JSON.
+        var remaining = RegexImport.delete(RegexImport.scripts(reread), "source-id")
+        remaining = RegexImport.delete(remaining, "other-id")
+        store.savePreset(RegexImport.withScripts(reread, remaining))
+        val emptied = requireNotNull(store.readPreset(PresetCategory.OpenAi, "preset-a"))
+        assertEquals(JsonArray(emptyList()), RegexImport.scripts(emptied))
+        assertEquals(sibling, emptied.extensions["SPreset"])
+    }
+
+    @Test fun `preset scripts run after global rules and before character rules`() {
+        val global = rules("[${rule(from = "A", to = "B")}]")
+        val card = CharacterCard(id = "c", name = "C", raw = buildJsonObject {
+            putJsonObject("data") { putJsonObject("extensions") { put("regex_scripts", rules("[${rule(from = "C", to = "D")}]")) } }
+        })
+        fun preset(script: String) = GenerationPreset(id = "p", name = "p", providerType = "openai",
+            extensions = buildJsonObject { put("regex_scripts", rules("[$script]")) })
+        // A→B (global) → C (preset) → D (card); any other order stops earlier.
+        assertEquals("D", CharacterRegexApplier.applyForDisplay("A", MessageRole.Character, card, globalScripts = global,
+            preset = preset(rule(from = "B", to = "C"))))
+        // The Extensions page persists its switch as `disabled` inside the preset.
+        assertEquals("B", CharacterRegexApplier.applyForDisplay("A", MessageRole.Character, card, globalScripts = global,
+            preset = preset(rule(from = "B", to = "C", extra = ",\"disabled\":true"))))
+    }
 }

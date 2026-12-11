@@ -4,6 +4,27 @@ chat_back	返回
 chat_card_interface	卡片界面
 chat_sessions	会话
 chat_delete_session	删除会话
+chat_session_count	共 %1$d 个
+chat_session_manage	管理
+chat_session_done	完成
+chat_session_selected	已选 %1$d 个
+chat_session_select_all	全选
+chat_session_delete_selected	删除（%1$d）
+chat_session_current	当前
+chat_session_meta_messages	%1$d 条消息
+chat_session_meta_created	创建于 %1$s
+chat_session_meta_modified	修改于 %1$s
+chat_session_sort	排序方式
+chat_session_sort_recent	最近活动
+chat_session_sort_created	创建时间
+chat_session_sort_title	名称
+chat_session_more	更多操作
+chat_rename_session	重命名会话
+chat_rename_session_hint	新名称只显示在会话列表里，不影响聊天内容。
+chat_session_save	保存
+chat_delete_sessions_message	将永久删除选中的 %1$d 个会话及其全部消息、图片与聊天背景，无法恢复。
+chat_sessions_deleted	已删除 %1$d 个会话
+chat_drawer_manage_sessions	会话管理
 chat_new_session	新建会话
 chat_more_options	更多选项
 chat_long_term_memory	长期记忆…
@@ -47,6 +68,7 @@ chat_generating_image	正在生成图片…
 chat_cancel_image_gen	取消生图
 chat_remove_attachment	移除附件
 chat_add_image	添加图片
+chat_more_tools	更多功能
 chat_generate_image	生成图片
 chat_input_hint	输入消息
 chat_stop_generation	停止生成

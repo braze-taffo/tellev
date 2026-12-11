@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +40,8 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,13 +60,13 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
-import app.tellev.core.provider.ComfyWorkflowTemplate
+import app.tellev.core.provider.ComfyUiAdapter
 import app.tellev.core.provider.NovelAiImageSettings
 import app.tellev.core.provider.NovelAiImageRelay
 import app.tellev.core.provider.ProviderCatalog
 
 /** 主设置页生图入口卡片的摘要行：当前引擎与各引擎配置状态。 */
-internal fun imageGenSummary(state: SettingsUiState): String {
+internal fun imageGenSummary(state: SettingsUiState, mediaConfigured: Boolean): String {
     val engineName = when (state.imageEngine) {
         ProviderCatalog.NOVELAI_IMAGE -> "NovelAI"
         else -> "ComfyUI"
@@ -73,7 +74,7 @@ internal fun imageGenSummary(state: SettingsUiState): String {
     val configured = UiStrings.get(S.setimg_state_configured)
     val unconfigured = UiStrings.get(S.setimg_state_unconfigured)
     val parts = listOf(
-        "ComfyUI " + if (state.comfySettings.workflowJson.isNotBlank()) configured else unconfigured,
+        "ComfyUI " + if (mediaConfigured) configured else unconfigured,
         "NovelAI " + if ((if (state.novelAiSettings.useRelay) state.novelAiRelayToken else state.novelAiToken).isNotBlank() &&
             runCatching { NovelAiImageRelay.validate(state.novelAiSettings) }.isSuccess) configured else unconfigured,
     )
@@ -83,6 +84,7 @@ internal fun imageGenSummary(state: SettingsUiState): String {
 @Composable
 internal fun ImageGenEntryCard(
     state: SettingsUiState,
+    mediaConfigured: Boolean,
     onClick: () -> Unit,
 ) {
     Card(
@@ -108,7 +110,7 @@ internal fun ImageGenEntryCard(
             ) {
                 Text(stringResource(R.string.setimg_entry_title), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    imageGenSummary(state),
+                    imageGenSummary(state, mediaConfigured),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -126,11 +128,14 @@ internal fun ImageGenEntryCard(
 internal fun LazyListScope.imageGenDetailsItems(
     state: SettingsUiState,
     viewModel: SettingsViewModel,
-    onOpenComfyWorkflowDialog: () -> Unit,
-    onOpenComfyParamsDialog: () -> Unit,
+    mediaGen: MediaGenEditState,
+    comfyAdapter: ComfyUiAdapter,
+    comfyTab: Int,
+    onComfyTabChange: (Int) -> Unit,
     onOpenNovelAiParamsDialog: () -> Unit,
     novelAiTokenVisible: Boolean,
     onToggleNovelAiTokenVisible: () -> Unit,
+    onNotify: (String) -> Unit = {},
 ) {
     // ── 生图引擎：聊天「生成图片」按钮走哪个引擎，各引擎配置见下方对应区块 ──
     item(key = "image_engine_header") {
@@ -164,158 +169,43 @@ internal fun LazyListScope.imageGenDetailsItems(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     }
 
-    // ── 生图模型（ComfyUI）；未配置时聊天界面不出现生图入口 ──
+    // ── 生图模型（ComfyUI）：媒体预设系统，区块内四页签（自动 / 连接 / 风格 / 测试）；
+    //    激活预设带工作流时聊天界面才出现生图入口 ──
     item(key = "comfy_header") {
         SectionHeader(
             icon = Icons.Default.Palette,
             title = stringResource(R.string.setimg_comfy_header),
         )
     }
-    item(key = "comfy_url") {
-        OutlinedTextField(
-            value = state.comfyBaseUrl,
-            onValueChange = viewModel::updateComfyBaseUrl,
-            label = { Text(stringResource(R.string.setimg_comfy_url_label)) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("http://192.168.1.100:8188") },
-            supportingText = {
-                Text(stringResource(R.string.setimg_comfy_url_help))
-            },
-        )
-    }
-    item(key = "comfy_model") {
-        var comfyModelMenu by remember { mutableStateOf(false) }
-        ExposedDropdownMenuBox(
-            expanded = comfyModelMenu && state.comfyModels.isNotEmpty(),
-            onExpandedChange = {
-                comfyModelMenu = it && state.comfyModels.isNotEmpty()
-            },
-        ) {
-            OutlinedTextField(
-                value = state.comfyModel,
-                onValueChange = {
-                    viewModel.updateComfyModel(it)
-                    comfyModelMenu = state.comfyModels.isNotEmpty()
-                },
-                label = { Text(stringResource(R.string.setimg_comfy_model_label)) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryEditable),
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.setimg_comfy_model_placeholder)) },
-                trailingIcon = {
-                    if (state.comfyModels.isNotEmpty()) {
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = comfyModelMenu)
-                    }
-                },
-                supportingText = {
-                    Text(
-                        if (state.comfyModels.isEmpty()) {
-                            stringResource(R.string.setimg_comfy_model_help_empty)
-                        } else {
-                            stringResource(R.string.setimg_comfy_model_help_count, state.comfyModels.size)
-                        },
-                    )
-                },
+    item(key = "comfy_tabs") {
+        TabRow(selectedTabIndex = comfyTab) {
+            Tab(
+                selected = comfyTab == 0,
+                onClick = { onComfyTabChange(0) },
+                text = { Text(stringResource(R.string.mediagen_tab_auto), maxLines = 1) },
             )
-            ExposedDropdownMenu(
-                expanded = comfyModelMenu && state.comfyModels.isNotEmpty(),
-                onDismissRequest = { comfyModelMenu = false },
-            ) {
-                val filter = state.comfyModel
-                state.comfyModels
-                    .filter { it.contains(filter, ignoreCase = true) || it == state.comfyModel }
-                    .take(100)
-                    .forEach { model ->
-                        DropdownMenuItem(
-                            text = { Text(model) },
-                            onClick = {
-                                viewModel.updateComfyModel(model)
-                                comfyModelMenu = false
-                            },
-                        )
-                    }
-            }
-        }
-    }
-    item(key = "comfy_workflow") {
-        OutlinedButton(
-            onClick = onOpenComfyWorkflowDialog,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                if (state.comfySettings.workflowJson.isBlank()) {
-                    stringResource(R.string.setimg_workflow_unconfigured)
-                } else {
-                    stringResource(R.string.setimg_workflow_configured)
-                },
+            Tab(
+                selected = comfyTab == 1,
+                onClick = { onComfyTabChange(1) },
+                text = { Text(stringResource(R.string.mediagen_tab_connection), maxLines = 1) },
+            )
+            Tab(
+                selected = comfyTab == 2,
+                onClick = { onComfyTabChange(2) },
+                text = { Text(stringResource(R.string.mediagen_tab_style), maxLines = 1) },
+            )
+            Tab(
+                selected = comfyTab == 3,
+                onClick = { onComfyTabChange(3) },
+                text = { Text(stringResource(R.string.mediagen_tab_test), maxLines = 1) },
             )
         }
     }
-    item(key = "comfy_params") {
-        OutlinedButton(
-            onClick = onOpenComfyParamsDialog,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.setimg_comfy_params_button))
-        }
-    }
-    item(key = "comfy_actions") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(
-                onClick = viewModel::testComfyConnection,
-                modifier = Modifier.weight(1f),
-                enabled = !state.isTestingComfy,
-            ) {
-                if (state.isTestingComfy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(if (state.isTestingComfy) stringResource(R.string.setimg_testing) else stringResource(R.string.setimg_test_connection))
-            }
-            FilledTonalButton(
-                onClick = viewModel::saveComfyConfig,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.setimg_save))
-            }
-        }
-    }
-    if (state.comfyStatus != null) {
-        item(key = "comfy_status") {
-            val status = state.comfyStatus!!
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (status.available) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.errorContainer,
-                ),
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = if (status.available) stringResource(R.string.setimg_status_connected) else stringResource(R.string.setimg_status_failed),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (status.available) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    Text(
-                        text = status.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (status.available) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
-            }
-        }
+    when (comfyTab) {
+        0 -> mediaGenAutoItems(mediaGen)
+        1 -> mediaGenConnectionItems(mediaGen, comfyAdapter, onNotify)
+        2 -> mediaGenStyleItems(mediaGen)
+        else -> mediaGenTestItems(mediaGen, viewModel)
     }
 
     item(key = "comfy_divider") {
@@ -509,203 +399,6 @@ internal fun LazyListScope.imageGenDetailsItems(
     item(key = "novelai_divider") {
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     }
-}
-
-
-@Composable
-internal fun ComfyWorkflowDialog(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    onDismiss: () -> Unit,
-) {
-    var text by remember(state.comfySettings.workflowJson) {
-        mutableStateOf(state.comfySettings.workflowJson)
-    }
-    var jsonError by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setimg_workflow_dialog_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.setimg_workflow_dialog_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        jsonError = false
-                    },
-                    label = { Text(stringResource(R.string.setimg_workflow_field_label)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 240.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    isError = jsonError,
-                    supportingText = if (jsonError) {
-                        { Text(stringResource(R.string.setimg_workflow_json_error)) }
-                    } else {
-                        null
-                    },
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (text.isNotBlank() && ComfyWorkflowTemplate.parse(text.trim()) == null) {
-                        jsonError = true
-                    } else {
-                        viewModel.updateComfySettings { it.copy(workflowJson = text) }
-                        onDismiss()
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.setimg_ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.setimg_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-internal fun ComfyParamsDialog(
-    state: SettingsUiState,
-    viewModel: SettingsViewModel,
-    onDismiss: () -> Unit,
-) {
-    val settings = state.comfySettings
-    var steps by remember { mutableStateOf(settings.steps.toString()) }
-    var cfg by remember { mutableStateOf(settings.cfgScale.toString()) }
-    var width by remember { mutableStateOf(settings.width.toString()) }
-    var height by remember { mutableStateOf(settings.height.toString()) }
-    var sampler by remember { mutableStateOf(settings.sampler) }
-    var scheduler by remember { mutableStateOf(settings.scheduler) }
-    var seed by remember { mutableStateOf(settings.seed.toString()) }
-    var negative by remember { mutableStateOf(settings.negativePrompt) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setimg_params_dialog_title)) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.setimg_params_dialog_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = steps,
-                        onValueChange = { steps = it },
-                        label = { Text(stringResource(R.string.setimg_steps_label)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    OutlinedTextField(
-                        value = cfg,
-                        onValueChange = { cfg = it },
-                        label = { Text("CFG") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = width,
-                        onValueChange = { width = it },
-                        label = { Text(stringResource(R.string.setimg_width_label)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                    OutlinedTextField(
-                        value = height,
-                        onValueChange = { height = it },
-                        label = { Text(stringResource(R.string.setimg_height_label)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = sampler,
-                        onValueChange = { sampler = it },
-                        label = { Text(stringResource(R.string.setimg_sampler_label)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.setimg_sampler_placeholder)) },
-                    )
-                    OutlinedTextField(
-                        value = scheduler,
-                        onValueChange = { scheduler = it },
-                        label = { Text(stringResource(R.string.setimg_scheduler_label)) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.setimg_scheduler_placeholder)) },
-                    )
-                }
-                OutlinedTextField(
-                    value = seed,
-                    onValueChange = { seed = it },
-                    label = { Text(stringResource(R.string.setimg_seed_label)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    supportingText = { Text(stringResource(R.string.setimg_seed_help)) },
-                )
-                OutlinedTextField(
-                    value = negative,
-                    onValueChange = { negative = it },
-                    label = { Text(stringResource(R.string.setimg_negative_label)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("lowres, bad anatomy, bad hands, blurry") },
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    viewModel.updateComfySettings { current ->
-                        current.copy(
-                            steps = steps.trim().toIntOrNull() ?: current.steps,
-                            cfgScale = cfg.trim().toDoubleOrNull() ?: current.cfgScale,
-                            width = width.trim().toIntOrNull() ?: current.width,
-                            height = height.trim().toIntOrNull() ?: current.height,
-                            sampler = sampler.trim(),
-                            scheduler = scheduler.trim(),
-                            seed = seed.trim().toLongOrNull() ?: -1L,
-                            negativePrompt = negative,
-                        )
-                    }
-                    onDismiss()
-                },
-            ) {
-                Text(stringResource(R.string.setimg_ok))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.setimg_cancel))
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

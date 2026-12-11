@@ -853,7 +853,9 @@
 
   // Character writes must patch raw.data.extensions, which is what the native
   // regex reader consumes. The old whole-card write used an ignored data field.
-  const regexCharacterId = async option => {
+  // Validation shared by the sync reader and the async writer; resolves to a
+  // character name (or "current") that the storage bridge accepts directly.
+  const regexCharacterName = option => {
     if (option && typeof option === 'object') {
       const c = context(['characterId']);
       // tavern_regex.ts: deprecated scope defaults to all, not character.
@@ -862,19 +864,22 @@
       if (type !== 'character') {
         throw new Error(`Tellev does not support ${type} regex access through this API`);
       }
-      if (option.name && option.name !== 'current') {
-        const listing = await api('GET', '/api/characters');
-        const character = listing.characters.find(x => x.name === option.name || x.id === option.name);
-        if (!character) throw new Error(`Unknown character: ${option.name}`);
-        return character.id;
-      }
+      if (option.name && option.name !== 'current') return option.name;
       if (!c.characterId) throw new Error('No current character');
-      return c.characterId;
+      return 'current';
     }
     if (typeof option !== 'string' || !option) {
       throw new Error('Tellev does not support the default all-regex scope; specify {type:"character"}');
     }
     return option;
+  };
+  const regexCharacterId = async option => {
+    const name = regexCharacterName(option);
+    if (name === 'current') return context(['characterId']).characterId;
+    const listing = await api('GET', '/api/characters');
+    const character = listing.characters.find(x => x.name === name || x.id === name);
+    if (!character) throw new Error(`Unknown character: ${name}`);
+    return character.id;
   };
   const toHelperRegex = r => ({
     id: r.id, script_name: r.scriptName ?? '', enabled: !r.disabled,
@@ -892,13 +897,17 @@
     markdownOnly: !!r.destination?.display, promptOnly: !!r.destination?.prompt, runOnEdit: !!r.run_on_edit,
     minDepth: r.min_depth ?? null, maxDepth: r.max_depth ?? null,
   });
-  expose('getTavernRegexes', async option => {
+  // tavern_regex.ts: `getTavernRegexes` is a plain synchronous function, and
+  // scripts rely on that — Plot-Advancement's SN3.js does
+  // `getTavernRegexes({scope:'character'}).find(...)` without await. An async
+  // stub hands them a Promise ("regexes.find is not a function"), so the data
+  // must come through the synchronous storage bridge instead of api().
+  expose('getTavernRegexes', option => {
     const legacy = option && typeof option === 'object' && option.type === undefined;
     if (legacy && !['all', 'enabled', 'disabled'].includes(option.enable_state ?? 'all')) {
       throw new Error(`Invalid enable_state: ${option.enable_state}`);
     }
-    const charId = await regexCharacterId(option);
-    const result = await api('GET', `/api/characters/${encodeURIComponent(charId)}/regex`);
+    const result = compatStorage('getCharacterRegexScripts', { name: regexCharacterName(option) });
     if (typeof option === 'string') return result.regex_scripts;
     let regexes = result.regex_scripts.map(toHelperRegex);
     if (legacy) {

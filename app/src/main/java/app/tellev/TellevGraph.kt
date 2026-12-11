@@ -9,6 +9,15 @@ import app.tellev.core.extension.VariableStore
 import app.tellev.core.extension.EjsTemplateSettings
 import app.tellev.core.extension.TavernHelperSettings
 import app.tellev.core.extension.WebViewJsExtensionHost
+import app.tellev.core.media.MediaGenSettings
+import app.tellev.core.media.MediaGenSettingsStore
+import app.tellev.core.media.MediaGenerationRunner
+import app.tellev.core.media.migrateLegacyComfyImageConfig
+import app.tellev.core.wechat.WechatComms
+import app.tellev.core.wechat.WechatSettingsStore
+import app.tellev.core.wechat.WechatStore
+import app.tellev.core.wechat.WechatStoryBridge
+import app.tellev.feature.chat.AndroidMediaPosterExtractor
 import app.tellev.core.prompt.DefaultMacroEngine
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.MacroEngine
@@ -46,9 +55,11 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class TellevGraph private constructor(
@@ -65,6 +76,56 @@ class TellevGraph private constructor(
     val updateChecker: UpdateChecker,
 ) {
     val importedCardSignal = MutableStateFlow(0L)
+
+    /**
+     * Media-gen settings saved from the settings screen (the only emitter — runner-side
+     * cursor/preset writes go straight to the store and don't emit). The chat ViewModel
+     * collects it to rescan the latest floor when the generation gate flips (master switch
+     * on, image↔video), healing a floor finalized under the wrong mode.
+     */
+    val mediaSettingsChanges = MutableSharedFlow<MediaGenSettings>(extraBufferCapacity = 1)
+
+    // WeChat phone module: settings store, per-session document store, and the
+    // comms engine (built lazily since it owns its own MediaGenerationRunner).
+    val wechatSettingsStore by lazy { WechatSettingsStore(extensionSettingsStore) }
+    val wechatStore by lazy { WechatStore(dataStore.layout) }
+    val wechatStoryBridge by lazy {
+        WechatStoryBridge(
+            wechatStore,
+            wechatSettingsStore,
+            enabled = { appPreferences.wechatEnabled },
+        )
+    }
+    val wechatComms by lazy {
+        WechatComms(
+            dataStore = dataStore,
+            providerRegistry = providerRegistry,
+            secretStore = secretStore,
+            settingsStore = wechatSettingsStore,
+            store = wechatStore,
+            mediaRunner = MediaGenerationRunner(
+                dataStore,
+                providerRegistry,
+                secretStore,
+                MediaGenSettingsStore(extensionSettingsStore),
+                AndroidMediaPosterExtractor,
+            ),
+            mediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore),
+            enabled = { appPreferences.wechatEnabled },
+        )
+    }
+
+    /**
+     * 「使用微信」总开关的运行时镜像（同 themeModeFlow 的模式）：设置页开关写
+     * [setWechatEnabled]，微信 ViewModel 与微信页面收集它即时生效。
+     */
+    val wechatEnabledFlow = MutableStateFlow(appPreferences.wechatEnabled)
+
+    /** Persist the WeChat master switch and push it to every reader. */
+    fun setWechatEnabled(value: Boolean) {
+        appPreferences.wechatEnabled = value
+        wechatEnabledFlow.value = value
+    }
 
     /**
      * Current theme preference, mirrored into a StateFlow so MainActivity
@@ -87,6 +148,7 @@ class TellevGraph private constructor(
     val chatBubbleAlphaFlow = MutableStateFlow(appPreferences.chatBubbleAlpha)
     val interfaceStyleFlow = MutableStateFlow(app.tellev.ui.theme.parseInterfaceStyle(appPreferences.interfaceStyleName))
     val chatFontSizeSpFlow = MutableStateFlow(appPreferences.chatFontSizeSp)
+    val chatImmersiveFlow = MutableStateFlow(appPreferences.chatImmersive)
 
     /**
      * Persist updated compat-module settings and push them to every
@@ -127,12 +189,26 @@ class TellevGraph private constructor(
             // timeouts: reasoning models can stay silent between SSE bytes
             // for minutes, and OkHttp's default 10s read timeout kills those
             // streams mid-generation.
-            val providerClient = OkHttpClient.Builder()
-                .connectTimeout(5, TimeUnit.MINUTES)
-                .writeTimeout(5, TimeUnit.MINUTES)
-                .readTimeout(5, TimeUnit.MINUTES)
-                .callTimeout(0, TimeUnit.MILLISECONDS)
-                .build()
+            // ProviderCallLog 落盘路径：filesDir/logs/provider-log.txt（512KB 自动截断）。
+            // 偏好只存"记录请求/回复全文"开关；正文本身仅驻内存，不落盘。
+            app.tellev.core.provider.ProviderCallLog.install(
+                File(context.filesDir, "logs/provider-log.txt"),
+                context.getSharedPreferences("provider-log", Context.MODE_PRIVATE),
+            )
+            fun providerHttp(logged: Boolean): OkHttpClient {
+                val builder = OkHttpClient.Builder()
+                    .connectTimeout(5, TimeUnit.MINUTES)
+                    .writeTimeout(5, TimeUnit.MINUTES)
+                    .readTimeout(5, TimeUnit.MINUTES)
+                    .callTimeout(0, TimeUnit.MILLISECONDS)
+                // 运行日志只记录对话/文本模型调用（logcat tag tellev-provider + 内存环形缓冲）；
+                // 图片/视频/语音/翻译等媒体请求走同一个超时配置但不上拦截器，
+                // ComfyUI 之类的轮询和取图不会把运行日志刷满。
+                if (logged) builder.addInterceptor(app.tellev.core.provider.ProviderCallLog.interceptor)
+                return builder.build()
+            }
+            val providerClient = providerHttp(logged = true)
+            val mediaClient = providerHttp(logged = false)
 
             // 视觉附件以文件形式存于数据根下，适配器在构建请求时读回并编码为 base64。
             // 与删除侧的校验对齐：只允许读取 user/images 下的聊天图片。
@@ -190,12 +266,13 @@ class TellevGraph private constructor(
                     AzureAdapter(client = providerClient),
                     HordeAdapter(client = providerClient),
                     LlamaCppAdapter(client = providerClient),
-                    StableDiffusionAdapter(client = providerClient),
-                    ComfyUiAdapter(client = providerClient),
-                    NovelAiImageAdapter(client = providerClient),
-                    OpenAiImageAdapter(client = providerClient),
-                    OpenAiSpeechAdapter(client = providerClient),
-                    GoogleTranslateAdapter(client = providerClient),
+                    // 媒体与辅助类适配器：请求不进运行日志（见 providerHttp 的注释）。
+                    StableDiffusionAdapter(client = mediaClient),
+                    ComfyUiAdapter(client = mediaClient),
+                    NovelAiImageAdapter(client = mediaClient),
+                    OpenAiImageAdapter(client = mediaClient),
+                    OpenAiSpeechAdapter(client = mediaClient),
+                    GoogleTranslateAdapter(client = mediaClient),
                 ),
             )
 
@@ -258,6 +335,17 @@ class TellevGraph private constructor(
             extensionScope.launch {
                 val ejsSettings = extensionSettingsStore.readEjsTemplateSettings()
                 (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(ejsSettings)
+            }
+
+            // One-time: fold the legacy single-workflow ComfyUI image config into the default
+            // media preset (the ComfyUI settings tab is now backed by media presets).
+            extensionScope.launch {
+                runCatching {
+                    migrateLegacyComfyImageConfig(
+                        secretStore,
+                        MediaGenSettingsStore(extensionSettingsStore),
+                    )
+                }
             }
 
             return TellevGraph(

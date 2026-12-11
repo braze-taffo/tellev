@@ -190,16 +190,51 @@ enum class ThemeAccent {
 
     /** Blue accent with matching cool surfaces. */
     Classic,
+
+    /** 墨黑 — neutral gray on near-white / near-black. */
+    Mono,
+
+    /** 樱粉 — dusty rose. */
+    Sakura,
+
+    /** 森绿 — deep green with minty surfaces. */
+    Forest,
+
+    /** 海青 — teal. */
+    Ocean,
+
+    /** 薰衣草 — violet. */
+    Lavender,
+
+    /** 琥珀 — amber/brown. */
+    Amber,
+
+    /** 夜幕 — desaturated navy; dark-leaning light mode. */
+    Midnight,
 }
 
 fun ThemeAccent.lightColors(): ColorScheme = when (this) {
     ThemeAccent.Warm -> WarmLightColors
     ThemeAccent.Classic -> ClassicLightColors
+    ThemeAccent.Mono -> MonoLight
+    ThemeAccent.Sakura -> SakuraLight
+    ThemeAccent.Forest -> ForestLight
+    ThemeAccent.Ocean -> OceanLight
+    ThemeAccent.Lavender -> LavenderLight
+    ThemeAccent.Amber -> AmberLight
+    ThemeAccent.Midnight -> MidnightLight
 }
 
 fun ThemeAccent.darkColors(): ColorScheme = when (this) {
     ThemeAccent.Warm -> WarmDarkColors
     ThemeAccent.Classic -> ClassicDarkColors
+    ThemeAccent.Mono -> MonoDark
+    ThemeAccent.Sakura -> SakuraDark
+    ThemeAccent.Forest -> ForestDark
+    ThemeAccent.Ocean -> OceanDark
+    ThemeAccent.Lavender -> LavenderDark
+    ThemeAccent.Amber -> AmberDark
+    ThemeAccent.Midnight -> MidnightDark
 }
 
 /** Tolerant parse for values read from storage; unknown names fall back to Warm. */

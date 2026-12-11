@@ -7,10 +7,16 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
+import app.tellev.core.extension.ExtensionSettingsStore
+import app.tellev.core.media.MediaGenSettingsStore
+import app.tellev.core.media.MediaGenStatus
+import app.tellev.core.media.MediaGenerationRunner
+import app.tellev.core.media.MediaGenerationStore
+import app.tellev.core.media.MediaPromptPipeline
+import app.tellev.core.media.MediaRecord
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.Persona
 import app.tellev.core.model.PresetCategory
-import app.tellev.core.provider.ComfyUiSettings
 import app.tellev.core.provider.CustomProviderConfig
 import app.tellev.core.provider.NovelAiImageSettings
 import app.tellev.core.provider.OpenAiCompatibilitySettings
@@ -24,6 +30,7 @@ import app.tellev.core.provider.supportsChatGeneration
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.AppPreferences
 import app.tellev.core.storage.StDataStore
+import app.tellev.feature.chat.AndroidMediaPosterExtractor
 import app.tellev.feature.settings.controller.AppearanceSettingsController
 import app.tellev.feature.settings.controller.BackupSettingsController
 import app.tellev.feature.settings.controller.ImageGenSettingsController
@@ -36,14 +43,20 @@ import app.tellev.ui.theme.InterfaceStyle
 import app.tellev.ui.theme.parseInterfaceStyle
 import app.tellev.ui.theme.parseThemeAccent
 import app.tellev.ui.theme.parseThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+
+/** messageId shared by all test-tab records (kept out of real chat sessions by sessionId=preset name). */
+private const val TEST_MESSAGE_ID = "media-test"
 
 data class SettingsUiState(
     val providers: List<ProviderAdapter> = emptyList(),
@@ -67,18 +80,14 @@ data class SettingsUiState(
     val themeAccent: ThemeAccent = ThemeAccent.Warm,
     val chatBubbleAlpha: Float = 0.6f,
     val chatFontSizeSp: Int = 16,
+    val chatImmersive: Boolean = false,
     val languageTag: String = "",
     val isLoading: Boolean = false,
     val error: String? = null,
     val info: String? = null,
     val availableModels: List<String> = emptyList(),
-    // ── 生图模型（ComfyUI）──
-    val comfyBaseUrl: String = "",
-    val comfyModel: String = "",
-    val comfySettings: ComfyUiSettings = ComfyUiSettings(),
-    val comfyStatus: ProviderStatus? = null,
-    val isTestingComfy: Boolean = false,
-    val comfyModels: List<String> = emptyList(),
+    // True when the media-backed ComfyUI preset system has a usable active preset.
+    val mediaConfigured: Boolean = false,
     // ── 生图引擎选择与 NovelAI 生图（远程）──
     val imageEngine: String = ProviderCatalog.COMFYUI,
     val novelAiToken: String = "",
@@ -97,10 +106,14 @@ class SettingsViewModel(
     private val themeAccentFlow: MutableStateFlow<ThemeAccent>,
     private val chatBubbleAlphaFlow: MutableStateFlow<Float>,
     private val chatFontSizeSpFlow: MutableStateFlow<Int>,
+    private val chatImmersiveFlow: MutableStateFlow<Boolean>,
     private val interfaceStyleFlow: MutableStateFlow<InterfaceStyle> = MutableStateFlow(parseInterfaceStyle(appPreferences.interfaceStyleName)),
 ) : ViewModel() {
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+
+    // Media-backed ComfyUI preset store (shared storage layout with the chat coordinators).
+    private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions))
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -141,6 +154,7 @@ class SettingsViewModel(
         themeAccentFlow = themeAccentFlow,
         chatBubbleAlphaFlow = chatBubbleAlphaFlow,
         chatFontSizeSpFlow = chatFontSizeSpFlow,
+        chatImmersiveFlow = chatImmersiveFlow,
         interfaceStyleFlow = interfaceStyleFlow,
         stateFlow = _uiState,
     )
@@ -201,11 +215,7 @@ class SettingsViewModel(
 
                 val fields = providerController.loadConfigFields(selectedId, customConfigs)
 
-                val comfySettings = ProviderConfigPersistence.loadComfySettings(secretStore)
-                val comfyBaseUrl = secretStore.readSecret("provider-${ProviderCatalog.COMFYUI}-baseurl")
-                    ?: ProviderDefaults.baseUrl(ProviderCatalog.COMFYUI)
-                val comfyModel = secretStore.readSecret("provider-${ProviderCatalog.COMFYUI}-model") ?: ""
-
+                val mediaConfigured = mediaSettingsStore.load().comfyGenerationReady()
                 val imageEngine = ProviderConfigPersistence.loadImageEngine(secretStore)
                 val novelAiSettings = ProviderConfigPersistence.loadNovelAiImageSettings(secretStore)
                 val novelAiToken =
@@ -227,6 +237,7 @@ class SettingsViewModel(
                         themeAccent = parseThemeAccent(appPreferences.themeAccentName),
                         chatBubbleAlpha = appPreferences.chatBubbleAlpha,
                         chatFontSizeSp = appPreferences.chatFontSizeSp,
+                        chatImmersive = appPreferences.chatImmersive,
                         languageTag = appPreferences.languageTag,
                         baseUrl = fields.baseUrl,
                         apiKey = fields.apiKey,
@@ -235,9 +246,7 @@ class SettingsViewModel(
                         extraHeadersJson = json.encodeToString(fields.compatibility.headers),
                         extraBodyJson = json.encodeToString(JsonObject.serializer(), fields.compatibility.extraBody),
                         isLoading = false,
-                        comfyBaseUrl = comfyBaseUrl,
-                        comfyModel = comfyModel,
-                        comfySettings = comfySettings,
+                        mediaConfigured = mediaConfigured,
                         imageEngine = imageEngine,
                         novelAiToken = novelAiToken,
                         novelAiRelayToken = novelAiRelayToken,
@@ -283,17 +292,101 @@ class SettingsViewModel(
 
     // ── Image Generation Actions ──
 
-    fun updateComfyBaseUrl(value: String) = imageGenController.updateComfyBaseUrl(value)
-    fun updateComfyModel(value: String) = imageGenController.updateComfyModel(value)
-    fun updateComfySettings(transform: (ComfyUiSettings) -> ComfyUiSettings) = imageGenController.updateComfySettings(transform)
-    fun testComfyConnection() = imageGenController.testComfyConnection()
-    fun saveComfyConfig() = imageGenController.saveComfyConfig()
+    /** Re-read the media preset store into [SettingsUiState.mediaConfigured] for the entry summary. */
+    fun refreshMediaConfigured() {
+        viewModelScope.launch {
+            val configured = runCatching { mediaSettingsStore.load().comfyGenerationReady() }.getOrDefault(false)
+            _uiState.update { it.copy(mediaConfigured = configured) }
+        }
+    }
+
     fun selectImageEngine(engine: String) = imageGenController.selectImageEngine(engine)
     fun updateNovelAiToken(value: String) = imageGenController.updateNovelAiToken(value)
     fun updateNovelAiRelayToken(value: String) = imageGenController.updateNovelAiRelayToken(value)
     fun updateNovelAiSettings(transform: (NovelAiImageSettings) -> NovelAiImageSettings) = imageGenController.updateNovelAiSettings(transform)
     fun testNovelAiImage() = imageGenController.testNovelAiImage()
     fun saveNovelAiImageConfig() = imageGenController.saveNovelAiImageConfig()
+
+    // ── Media test generation (plugin「测试生成」tab) ──
+
+    /** Shared one-shot engine; poster extraction uses the Android first-frame decoder. */
+    private val mediaRunner by lazy {
+        MediaGenerationRunner(
+            dataStore = dataStore,
+            providerRegistry = providerRegistry,
+            secretStore = secretStore,
+            settingsStore = mediaSettingsStore,
+            posterExtractor = AndroidMediaPosterExtractor,
+        )
+    }
+    private val mediaStore by lazy { MediaGenerationStore(dataStore.layout) }
+
+    /** Data root for resolving generated-media relative paths in the test tab UI. */
+    val mediaDataRoot: java.io.File get() = dataStore.layout.root.toFile()
+
+    data class MediaTestRun(
+        val mediaType: String,
+        val running: Boolean,
+        /** Elapsed seconds while [running] (UI countdown base). */
+        val startedAtMillis: Long,
+        /** Terminal record on completion: DONE carries the file, ERROR the message. */
+        val record: MediaRecord?,
+    )
+
+    private val _mediaTestRun = MutableStateFlow<MediaTestRun?>(null)
+    val mediaTestRun: StateFlow<MediaTestRun?> = _mediaTestRun.asStateFlow()
+
+    /**
+     * One-shot generation from the test tab: full style/beauty/upscale pipeline, no character
+     * tags and no cooldown bookkeeping (plugin runTestGenerate). The record lands in a
+     * per-preset media store so the chat gallery picks it up via readAll.
+     */
+    fun runMediaTest(prompt: String, mediaType: String) {
+        val trimmed = prompt.trim()
+        if (trimmed.isBlank() || _mediaTestRun.value?.running == true) return
+        _mediaTestRun.value = MediaTestRun(mediaType, running = true, startedAtMillis = System.currentTimeMillis(), record = null)
+        viewModelScope.launch {
+            val settings = runCatching { mediaSettingsStore.load() }.getOrNull()
+            val storeId = settings?.activePreset()?.name?.trim().takeUnless { it.isNullOrEmpty() } ?: "test"
+            val occurrence = withContext(Dispatchers.IO) {
+                (mediaStore.read(storeId).maxOfOrNull { it.occurrence } ?: -1) + 1
+            }
+            val record = MediaRecord(
+                id = MediaRecord.slotKey(storeId, TEST_MESSAGE_ID, occurrence),
+                sessionId = storeId,
+                messageId = TEST_MESSAGE_ID,
+                occurrence = occurrence,
+                // Unique hash: test runs share no cooldown/lock state with chat floors.
+                promptHash = MediaPromptPipeline.promptHash(
+                    MediaPromptPipeline.normalizePrompt(trimmed) + "#" + System.currentTimeMillis(),
+                ),
+                rawPrompt = trimmed,
+                status = MediaGenStatus.GENERATING,
+                mediaType = mediaType,
+                createdAtMillis = System.currentTimeMillis(),
+            )
+            try {
+                val output = mediaRunner.generate(trimmed, mediaType)
+                val done = record.copy(
+                    status = MediaGenStatus.DONE,
+                    finalPrompt = output.finalPrompt,
+                    prefixName = output.prefixName,
+                    relativePath = output.relativePath,
+                    mediaType = output.mediaType,
+                    format = output.format,
+                    posterPath = output.posterPath,
+                )
+                withContext(Dispatchers.IO) { mediaStore.upsert(done) }
+                _mediaTestRun.value = MediaTestRun(mediaType, false, 0L, done)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failed = record.copy(status = MediaGenStatus.ERROR, error = e.message ?: "generation failed")
+                withContext(Dispatchers.IO) { mediaStore.upsert(failed) }
+                _mediaTestRun.value = MediaTestRun(mediaType, false, 0L, failed)
+            }
+        }
+    }
 
     // ── Preset Actions ──
 
@@ -321,6 +414,7 @@ class SettingsViewModel(
     fun setThemeAccent(accent: ThemeAccent) = appearanceController.setThemeAccent(accent)
     fun setChatBubbleAlpha(alpha: Float) = appearanceController.setChatBubbleAlpha(alpha)
     fun setChatFontSizeSp(size: Int) = appearanceController.setChatFontSizeSp(size)
+    fun setChatImmersive(enabled: Boolean) = appearanceController.setChatImmersive(enabled)
     fun setLanguage(tag: String) = appearanceController.setLanguage(tag)
 
     // ── Backup Actions ──
@@ -348,6 +442,7 @@ class SettingsViewModelFactory(
     private val themeAccentFlow: MutableStateFlow<ThemeAccent>,
     private val chatBubbleAlphaFlow: MutableStateFlow<Float>,
     private val chatFontSizeSpFlow: MutableStateFlow<Int>,
+    private val chatImmersiveFlow: MutableStateFlow<Boolean>,
     private val interfaceStyleFlow: MutableStateFlow<InterfaceStyle> = MutableStateFlow(parseInterfaceStyle(appPreferences.interfaceStyleName)),
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
@@ -362,6 +457,7 @@ class SettingsViewModelFactory(
                 themeAccentFlow = themeAccentFlow,
                 chatBubbleAlphaFlow = chatBubbleAlphaFlow,
                 chatFontSizeSpFlow = chatFontSizeSpFlow,
+                chatImmersiveFlow = chatImmersiveFlow,
         interfaceStyleFlow = interfaceStyleFlow,
             ) as T
         }
