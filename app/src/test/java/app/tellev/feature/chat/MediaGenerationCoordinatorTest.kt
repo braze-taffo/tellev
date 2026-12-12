@@ -26,6 +26,7 @@ import app.tellev.core.model.TellevError
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.FileStDataStore
 import app.tellev.core.storage.StDirectoryLayout
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -437,5 +438,78 @@ class MediaGenerationCoordinatorTest {
             kotlinx.coroutines.withTimeoutOrNull(5_000) { coordinator.floorRegenEvents.first() }
         }
         assertEquals(MediaGenerationCoordinator.FloorRegenEvent(0, ok = 1, fail = 1), event)
+    }
+
+    @Test fun `no workflow leaves paired tags untouched in stream and final message`() = runBlocking {
+        val root = Files.createTempDirectory("tellev-unconfigured")
+        val adapter = FakeComfyAdapter(GenerateChunk.Completed("eA==", "ok"))
+        val coordinator = newCoordinator(root, adapter)
+        coordinator.loadSession("s1")
+        val text = "[image]cloud[/image]"
+        coordinator.onStreamingText("s1", text, false)
+        coordinator.onMessageFinalized(session(message(text)), "m1").join()
+        assertTrue(coordinator.mediaRecords.value.isEmpty())
+        assertTrue(coordinator.streamingRecords.value.isEmpty())
+        assertTrue(adapter.requests.isEmpty())
+    }
+
+    @Test fun `interrupted stream cannot hand off to a different session with the same prompt`() {
+        val root = Files.createTempDirectory("tellev-media-switch")
+        val adapter = FakeComfyAdapter(GenerateChunk.Completed("eA==", "ok"))
+        val coordinator = newCoordinator(root, adapter, settings())
+        coordinator.loadSession("s1")
+        val text = "[image]cloud[/image]"
+        coordinator.onStreamingText("s1", text, false)
+        waitUntil { coordinator.streamingRecords.value.singleOrNull()?.status == MediaGenStatus.DONE }
+        val old = coordinator.streamingRecords.value.single().relativePath!!
+        coordinator.loadSession("s2")
+        coordinator.onMessageFinalized(session(message(text)).copy(id = "s2"), "m1")
+        waitUntil { coordinator.mediaRecords.value.singleOrNull()?.status == MediaGenStatus.DONE }
+        val new = coordinator.mediaRecords.value.single()
+        assertEquals("s2", new.sessionId)
+        assertTrue(old != new.relativePath)
+        assertEquals(2, adapter.requests.size)
+        waitUntil { !Files.exists(root.resolve(old)) }
+    }
+
+    @Test fun `editing a tag in the same slot replaces its image`() {
+        val root = Files.createTempDirectory("tellev-media-edit")
+        val adapter = FakeComfyAdapter(GenerateChunk.Completed("eA==", "ok"))
+        val coordinator = newCoordinator(root, adapter, settings())
+        coordinator.loadSession("s1")
+        for (word in listOf("cloud", "lake")) {
+            coordinator.onMessageFinalized(session(message("[image]$word[/image]")), "m1")
+            waitUntil { coordinator.mediaRecords.value.singleOrNull()?.let {
+                it.status == MediaGenStatus.DONE && it.rawPrompt == word
+            } == true }
+        }
+        assertEquals(2, adapter.requests.size)
+        assertEquals("lake", MediaGenerationStore(StDirectoryLayout.fromRoot(root)).read("s1").single().rawPrompt)
+    }
+
+    @Test fun `a late job cannot recreate a deleted session or leave an orphan image`() = runBlocking {
+        val root = Files.createTempDirectory("tellev-media-delete")
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val adapter = object : ProviderAdapter by FakeComfyAdapter(GenerateChunk.Completed("eA==", "ok")) {
+            override fun streamGenerate(config: ProviderConfig, request: GenerateRequest) = kotlinx.coroutines.flow.flow {
+                started.complete(Unit)
+                resume.await()
+                emit(GenerateChunk.Completed("eA==", "ok"))
+            }
+        }
+        val coordinator = newCoordinator(root, adapter, settings())
+        val layout = StDirectoryLayout.fromRoot(root)
+        coordinator.loadSession("s1")
+        coordinator.onMessageFinalized(session(message("[image]cloud[/image]")), "m1")
+        waitUntil { started.isCompleted }
+        coordinator.deleteSessionMedia("s1")
+        coordinator.loadSession("s2")
+        coordinator.onMessageFinalized(session(message("[image]lake[/image]")).copy(id = "s2"), "m1")
+        resume.complete(Unit)
+        // The second queued job completing is a barrier for all writes from the first.
+        waitUntil { coordinator.mediaRecords.value.singleOrNull()?.status == MediaGenStatus.DONE }
+        assertTrue(MediaGenerationStore(layout).read("s1").isEmpty())
+        assertEquals(1, layout.userImages.toFile().listFiles()!!.count { it.name.startsWith("mag-") })
     }
 }

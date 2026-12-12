@@ -31,9 +31,9 @@ class GenerationRuntimeResolver(
      * WeChat phone's story rules (see WechatStoryBridge). Evaluated per resolve, since their
      * content depends on the current conversation.
      */
-    private val extraActiveWorldBooks: (suspend () -> List<WorldBook>)? = null,
+    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
 ) {
-    suspend fun resolve(selectedPersonaId: String? = null): GenerationRuntimeSnapshot {
+    suspend fun resolve(selectedPersonaId: String? = null, sessionId: String? = null): GenerationRuntimeSnapshot {
         val storedProviderId = secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
             ?: ProviderCatalog.OPENAI_COMPATIBLE
         val adapterId = ProviderConfigPersistence.adapterIdFor(storedProviderId)
@@ -78,7 +78,7 @@ class GenerationRuntimeResolver(
             worldBooks = worldBooks,
             disabledWorldIds = disabledWorldIds,
             activeWorldBooks = (worldBooks.filterNot { it.id in disabledWorldIds } +
-                (extraActiveWorldBooks?.invoke().orEmpty())).distinctBy { it.id },
+                sessionId?.let { extraActiveWorldBooks?.invoke(it) }.orEmpty()).distinctBy { it.id },
         )
     }
 }

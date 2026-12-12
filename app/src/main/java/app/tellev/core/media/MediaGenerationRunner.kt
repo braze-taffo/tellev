@@ -89,7 +89,7 @@ class MediaGenerationRunner(
 
         val stylePick = MediaPromptPipeline.pickPromptStyle(preset)
         if (consumeStyle && stylePick.updatedPreset != preset) {
-            settingsStore.save(replacePreset(settings, stylePick.updatedPreset))
+            settingsStore.advanceStyle(preset, stylePick.updatedPreset)
         }
         val finalPrompt = MediaPromptPipeline.buildFinalPrompt(
             modifiedPrompt,
@@ -184,19 +184,16 @@ class MediaGenerationRunner(
             posterPath = writtenName?.let { "user/images/$it" },
         )
     }
+}
 
-    /** `user:password` → HTTP basic auth header (ST `getBasicAuthHeader` semantics). */
-    private fun comfyAuthHeaders(auth: String): Map<String, String> {
-        val trimmed = auth.trim()
-        if (trimmed.isEmpty()) return emptyMap()
-        return if (trimmed.contains(':')) {
-            val encoded = Base64.getEncoder().encodeToString(trimmed.toByteArray(Charsets.UTF_8))
-            mapOf("Authorization" to "Basic $encoded")
-        } else {
-            mapOf("Authorization" to "Bearer $trimmed")
-        }
+/** `user:password` → HTTP basic auth header (ST `getBasicAuthHeader` semantics). */
+internal fun comfyAuthHeaders(auth: String): Map<String, String> {
+    val trimmed = auth.trim()
+    if (trimmed.isEmpty()) return emptyMap()
+    return if (trimmed.contains(':')) {
+        val encoded = Base64.getEncoder().encodeToString(trimmed.toByteArray(Charsets.UTF_8))
+        mapOf("Authorization" to "Basic $encoded")
+    } else {
+        mapOf("Authorization" to "Bearer $trimmed")
     }
-
-    private fun replacePreset(settings: MediaGenSettings, updated: MediaGenPreset): MediaGenSettings =
-        settings.copy(presets = settings.presets.map { if (it.name == updated.name) updated else it })
 }

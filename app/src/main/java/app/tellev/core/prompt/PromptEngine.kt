@@ -66,15 +66,17 @@ class DefaultPromptEngine(
         var scoped = context
         var source = text
         if (promptTemplateProcessor.isGenerateActive && text.contains("<%")) {
+            val store = (macroEngine as? DefaultMacroEngine)?.variableStore
+            val before = context.globalVariables ?: store?.globalObject() ?: JsonObject(emptyMap())
             val rendered = promptTemplateProcessor.renderMessage(
-                text, messageTemplateRequest(character, context),
+                text, messageTemplateRequest(character, context.copy(globalVariables = before)),
                 PromptTemplateMessageContext(isLast = true, isUser = role == MessageRole.User, isSystem = role == MessageRole.System),
             )
             source = rendered.content
             rendered.variableUpdates.local?.let { local ->
-                scoped = context.copy(localVariables = JsonObject((context.localVariables ?: JsonObject(emptyMap())) + local))
+                scoped = context.copy(localVariables = local)
             }
-            rendered.variableUpdates.global?.let(::persistGlobalPromptTemplateVariables)
+            rendered.variableUpdates.global?.let { store?.applyGlobalChanges(before, it) }
         }
         return ChatTextProcessing.process(source, role, character, preset, scoped, macroEngine,
             expandMacros, depth, isEdit, includeNormal)

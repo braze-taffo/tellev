@@ -63,7 +63,7 @@ class ProviderCallLogTest {
     }
 
     @Test
-    fun `interceptor records failed calls with redacted query and body sample`() = runBlocking {
+    fun `interceptor records failed calls with no response or URL secrets`() = runBlocking {
         ProviderCallLog.clear()
         val client = clientWith(cannedResponse(404, "<html><h1>Page not found</h1></html>"))
         client.newCall(
@@ -78,8 +78,8 @@ class ProviderCallLogTest {
         entry!!
         assertEquals(404, entry.code)
         assertEquals("POST", entry.method)
-        assertTrue("query key must be redacted: ${entry.url}", entry.url.contains("key=***"))
-        assertTrue("html body should be readable: ${entry.bodySample}", entry.bodySample.contains("Page not found"))
+        assertTrue("SECRET" !in entry.url)
+        assertTrue("Page not found" !in ProviderCallLog.exportText())
         assertTrue(entry.durationMs >= 0)
     }
 
@@ -93,7 +93,7 @@ class ProviderCallLogTest {
         val entry = ProviderCallLog.lastFailure()
         assertNull("2xx must not count as failure", entry)
         assertTrue(ProviderCallLog.recent().isNotEmpty())
-        assertTrue(ProviderCallLog.recent().last().bodySample.isEmpty())
+        assertNull(ProviderCallLog.recent().last().detail)
 
         ProviderCallLog.clear()
         assertTrue(ProviderCallLog.recent().isEmpty())
@@ -147,6 +147,26 @@ class ProviderCallLogTest {
                 .build(),
         ).execute().use { it.body!!.string() }
         assertNull("no detail must be kept while disabled", ProviderCallLog.recent().last().detail)
+    }
+
+    @Test fun `failure content stays out of persistent and exported logs even with detail enabled`() {
+        val file = java.nio.file.Files.createTempFile("tellev-log", ".txt").toFile()
+        ProviderCallLog.install(file)
+        try {
+            for (enabled in listOf(false, true)) {
+                ProviderCallLog.clear()
+                ProviderCallLog.setDetailEnabled(enabled)
+                val client = clientWith(cannedResponse(400, "test-private-body"))
+                val request = Request.Builder().url("https://user:test-private-password@relay.invalid/test-private-path?custom=test-private-key").build()
+                client.newCall(request).execute().use { assertEquals("test-private-body", it.body!!.string()) }
+                assertTrue("test-private" !in file.readText())
+                assertTrue("test-private" !in ProviderCallLog.exportText())
+                assertEquals(if (enabled) "test-private-body" else null, ProviderCallLog.lastFailure()?.detail?.response)
+            }
+        } finally {
+            ProviderCallLog.clear()
+            ProviderCallLog.install(null)
+        }
     }
 
     @Test

@@ -66,6 +66,9 @@ class WechatStore(private val layout: StDirectoryLayout) {
         mutex.withLock {
             return withContext(Dispatchers.IO) {
                 val file = fileFor(sessionId)
+                // A delayed reply or image may finish after deletion. Only an explicit restore
+                // can make a trashed phone writable again.
+                if (!file.toFile().exists() && trashFileFor(sessionId).toFile().isFile) return@withContext WechatData()
                 val current = if (file.toFile().isFile) {
                     runCatching {
                         WechatMomentsOps.withCommentNos(json.decodeFromString(WechatData.serializer(), file.toFile().readText()))
@@ -108,7 +111,11 @@ class WechatStore(private val layout: StDirectoryLayout) {
         mutex.withLock {
             withContext(Dispatchers.IO) {
                 val file = fileFor(sessionId)
-                if (file.toFile().isFile) Files.move(file, trashFileFor(sessionId), StandardCopyOption.REPLACE_EXISTING)
+                if (file.toFile().isFile) {
+                    val trash = trashFileFor(sessionId)
+                    Files.createDirectories(trash.parent)
+                    Files.move(file, trash, StandardCopyOption.REPLACE_EXISTING)
+                }
             }
         }
     }
@@ -140,7 +147,7 @@ class WechatStore(private val layout: StDirectoryLayout) {
     private fun phoneDir(): Path = layout.root.resolve(DIR_NAME).also { it.toFile().mkdirs() }
 
     private fun trashFileFor(sessionId: String): Path =
-        phoneDir().resolve(TRASH_DIR_NAME).also { it.toFile().mkdirs() }.resolve(fileFor(sessionId).fileName)
+        phoneDir().resolve(TRASH_DIR_NAME).resolve(fileFor(sessionId).fileName)
 
     /** Exposed for diagnostics/tests: the raw JSON of a session document. */
     suspend fun readRaw(sessionId: String): JsonObject? = withContext(Dispatchers.IO) {

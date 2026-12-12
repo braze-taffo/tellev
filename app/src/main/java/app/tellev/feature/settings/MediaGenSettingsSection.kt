@@ -135,7 +135,7 @@ internal class MediaGenEditState(
     var cropAspectLocked by mutableStateOf(false)
 
     suspend fun load() {
-        settings = store.load()
+        settings = store.loadForEdit()
     }
 
     suspend fun save() {
@@ -171,7 +171,10 @@ internal class MediaGenEditState(
         if (url.isBlank() || comfyConnecting) return
         comfyConnecting = true
         comfyStatusText = UiStrings.get(S.mediagen_fetching, "")
-        val config = ProviderConfig(providerType = ProviderCatalog.COMFYUI, baseUrl = url)
+        val config = ProviderConfig(
+            providerType = ProviderCatalog.COMFYUI, baseUrl = url,
+            headers = app.tellev.core.media.comfyAuthHeaders(cur.activePreset()?.comfyAuth.orEmpty()),
+        )
         val lists = try {
             kotlinx.coroutines.withTimeout(cur.fetchTimeoutSec * 1000L) {
                 adapter.fetchConnectionLists(config)
@@ -339,7 +342,9 @@ internal fun LazyListScope.mediaGenConnectionItems(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = s.comfyUrl,
-                    onValueChange = { v -> mg.update { it.copy(comfyUrl = v) } },
+                    onValueChange = { v -> mg.update { current ->
+                        current.copy(comfyUrl = v, presets = current.presets.map { it.copy(comfyAuth = "") })
+                    } },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     placeholder = { Text("http://192.168.1.10:8188") },
@@ -362,6 +367,7 @@ internal fun LazyListScope.mediaGenConnectionItems(
             LabeledSectionMediaGen(title = stringResource(R.string.mediagen_comfy_auth)) {
                 OutlinedTextField(
                     value = active.comfyAuth,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     onValueChange = { v -> mg.updatePreset { it.copy(comfyAuth = v) } },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,

@@ -179,6 +179,14 @@ class VariableStore(
     /** The full global object as extensions see it via `getVariables()`. */
     fun globalObject(): JsonObject = withGlobalState { JsonObject(global.toMap()) }
 
+    /** A template returns a complete snapshot. Preserve unrelated writes made while it ran. */
+    internal fun applyGlobalChanges(before: JsonObject, after: JsonObject) = withGlobalState {
+        requireGlobalWritable()
+        (before.keys - after.keys).forEach { global.remove(it) }
+        after.forEach { (key, value) -> if (before[key] != value) global[key] = value }
+        persistGlobal()
+    }
+
     /** Overwrite the entire global store and persist. */
     fun replaceGlobal(obj: JsonObject) = withGlobalState {
         requireGlobalWritable()

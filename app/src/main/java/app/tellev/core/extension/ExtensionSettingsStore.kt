@@ -71,6 +71,18 @@ class ExtensionSettingsStore(
             }
         }
 
+    internal suspend fun redactOriginal(extensionId: String, redact: (JsonObject) -> JsonObject) =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                recoverOnce()
+                writer.redactOriginal(settingsFile(extensionId)) transform@{ text ->
+                    val original = json.parseToJsonElement(text) as? JsonObject ?: return@transform text
+                    val clean = redact(original)
+                    if (clean == original) text else clean.toString()
+                }
+            }
+        }
+
     /**
      * Delete the settings file (and parent directory if empty) for
      * [extensionId].  No-op when nothing exists on disk.

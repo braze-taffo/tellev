@@ -1,5 +1,7 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.i18n.S
+import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenStatus
@@ -17,7 +19,11 @@ import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
 import app.tellev.core.wechat.WechatReplyParser
 import app.tellev.core.storage.StDataStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -107,39 +113,46 @@ internal class MediaGenerationCoordinator(
     private val _floorRegenEvents = Channel<FloorRegenEvent>(Channel.BUFFERED)
     val floorRegenEvents: Flow<FloorRegenEvent> = _floorRegenEvents.receiveAsFlow()
 
-    /** Prompt hash → timestamp of last trigger (plugin `promptHistory` cooldown map). */
-    private val promptHistory = ConcurrentHashMap<String, Long>()
-
-    /** In-flight lock (plugin `processingHashes`). */
-    private val processingHashes = ConcurrentHashMap.newKeySet<String>()
-
-    /** Prompt hash → last error message, capped FIFO (plugin `failedPrompts`). */
-    private val failedPrompts = object : LinkedHashMap<String, String>(0, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean = size > FAILED_PROMPTS_CAP
+    private class Triggers {
+        val history = ConcurrentHashMap<String, Long>()
+        val processing = ConcurrentHashMap.newKeySet<String>()
+        val failures = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(0, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > FAILED_PROMPTS_CAP
+        })
     }
 
-    /**
-     * Streaming-triggered generation awaiting its floor (plugin `inFlightMedia`): the tag starts
-     * generating mid-stream keyed by prompt hash, the record lands when the floor finalizes.
-     */
-    private class StreamingJob(
-        val promptHash: String,
-        val rawPrompt: String,
-        val declare: String?,
-        val mediaType: String,
-        val modifiedPrompt: String,
-    ) {
-        /** Set once the finalized floor claims the job; the runner then writes straight into it. */
-        @Volatile var record: MediaRecord? = null
-        /** Completion results kept here when the runner finishes before the floor lands. */
-        @Volatile var output: MediaGenerationRunner.Output? = null
-        @Volatile var error: String? = null
+    private val triggers = ConcurrentHashMap<String, Triggers>()
+    private fun triggersFor(sessionId: String) = triggers.computeIfAbsent(sessionId) { Triggers() }
+    private val scans = Mutex()
+    private val persistence = Mutex()
+    private val retiredSessions = ConcurrentHashMap.newKeySet<String>()
+    private val removedMessages = ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    // A provisional result has exactly one consumer: its own final message or cleanup.
+    private class Stream(val sessionId: String, val token: Any) {
+        val jobs = mutableMapOf<String, StreamingJob>()
     }
 
-    private val streamingJobs = ConcurrentHashMap<String, StreamingJob>()
+    private class StreamingJob(val record: MediaRecord, val modifiedPrompt: String) {
+        val result = CompletableDeferred<Result<MediaGenerationRunner.Output>>()
+        @Volatile var discarded = false
+    }
 
-    /** Length of the last streaming scan snapshot; a shorter snapshot means a fresh stream. */
-    @Volatile private var lastStreamScanLength = -1
+    private var activeStream: Stream? = null
+
+    private fun discard(job: StreamingJob) {
+        job.discarded = true
+        scope.launch {
+            job.result.await().getOrNull()?.let { removeOutput(it) }
+        }
+    }
+
+    fun endStream(token: Any) {
+        val stream = activeStream?.takeIf { it.token == token } ?: return
+        activeStream = null
+        _streamingRecords.value = emptyList()
+        stream.jobs.values.forEach(::discard)
+    }
 
     @Volatile
     private var loadedSessionId: String? = null
@@ -149,62 +162,47 @@ internal class MediaGenerationCoordinator(
     // ------------------------------------------------------------------
 
     fun loadSession(sessionId: String) {
+        if (loadedSessionId != sessionId) clearSession()
         loadedSessionId = sessionId
         scope.launch {
-            val records = withContext(kotlinx.coroutines.Dispatchers.IO) { mediaStore.read(sessionId) }
             val settings = settingsStore.load()
-            if (loadedSessionId == sessionId) {
-                _mediaRecords.value = records.sortedBy { it.createdAtMillis }
-                _tagRegexes.value = displayRegexes(settings)
-                _videoDefaultSound.value = settings.videoDefaultSound
-                _declareTagNames.value = settings.effectiveDeclareTags()
+            persistence.withLock {
+                val records = withContext(Dispatchers.IO) { mediaStore.read(sessionId) }
+                if (loadedSessionId == sessionId) {
+                    _mediaRecords.value = records.sortedBy { it.createdAtMillis }
+                    _tagRegexes.value = displayRegexes(settings)
+                    _videoDefaultSound.value = settings.videoDefaultSound
+                    _declareTagNames.value = settings.effectiveDeclareTags()
+                }
             }
         }
     }
 
     fun clearSession() {
+        activeStream?.let { endStream(it.token) }
         loadedSessionId = null
         _mediaRecords.value = emptyList()
         _streamingRecords.value = emptyList()
     }
 
     private fun applyRecord(record: MediaRecord) {
-        _mediaRecords.value = _mediaRecords.value.filterNot { it.id == record.id } + record
+        _mediaRecords.update { list -> list.filterNot { it.id == record.id } + record }
     }
 
     // ------------------------------------------------------------------
     // Trigger
     // ------------------------------------------------------------------
 
-    /**
-     * Scan a finalized AI message and queue a generation per media tag. Guards mirror the
-     * plugin: in-flight hash lock, cooldown, previously-failed prompts, and already-recorded
-     * slots (re-scans must not re-trigger). The scan merges both tag patterns (display parity),
-     * but only tags matching the active [MediaGenSettings.mediaType] trigger generation —
-     * inactive tags still consume an occurrence so display splitting stays aligned.
-     */
-    /**
-     * Streaming trigger (plugin's GENERATION_STARTED 500ms poll → processMessageContent(false,
-     * onlyTrigger=true)): completed paired tags start generating while the reply is still
-     * streaming, so ComfyUI works in parallel with the remaining text. Unclosed tags are ignored
-     * mid-stream — the half prompt grows every tick, so its hash changes and cooldown/locks would
-     * break (the unclosed branch only activates in the finalized scan). No records are created
-     * here; [onMessageFinalized] lands them onto the floor.
-     */
-    fun onStreamingText(sessionId: String, text: String, isRegeneration: Boolean) {
-        if (isRegeneration) return
+    fun onStreamingText(sessionId: String, text: String, isRegeneration: Boolean, token: Any = sessionId) {
+        if (isRegeneration || loadedSessionId != sessionId) return
+        val stream = activeStream?.takeIf { it.token == token && it.sessionId == sessionId } ?: run {
+            activeStream?.let { endStream(it.token) }
+            Stream(sessionId, token).also { activeStream = it }
+        }
         scope.launch {
             val settings = settingsStore.load()
-            if (!settings.enabled || settings.mediaType == app.tellev.core.media.MEDIA_TYPE_DISABLED) {
-                return@launch
-            }
-            // Text shrank since the last tick → a new stream started; drop unlanded entries of
-            // the abandoned attempt (plugin leak-prevention on swipe/rewrite).
-            if (text.length < lastStreamScanLength) {
-                streamingJobs.clear()
-                _streamingRecords.value = emptyList()
-            }
-            lastStreamScanLength = text.length
+            if (activeStream !== stream || !settings.enabled || !settings.comfyGenerationReady()) return@launch
+            val state = triggersFor(sessionId)
             val phoneRanges = WechatReplyParser.phoneBlockRanges(text)
             val tags = MediaTagScanner.scanMediaTagsMulti(
                 text,
@@ -217,26 +215,11 @@ internal class MediaGenerationCoordinator(
             for (tag in tags) {
                 val tagType = settings.tagMediaType(tag.sourceIndex)
                 if (tagType != settings.mediaType) continue
-                if (streamingJobs.containsKey(tag.promptHash) || processingHashes.contains(tag.promptHash)) continue
-                val lastTrigger = promptHistory[tag.promptHash]
-                if (lastTrigger != null && now - lastTrigger < settings.cooldownMs) continue
-                // Failed prompts stay untouched mid-stream; the finalized scan renders the error card.
-                if (failedPrompts.containsKey(tag.promptHash)) continue
-                promptHistory[tag.promptHash] = now
-                processingHashes.add(tag.promptHash)
-                val job = StreamingJob(
-                    promptHash = tag.promptHash,
-                    rawPrompt = tag.rawPrompt,
-                    declare = tag.declare,
-                    mediaType = tagType,
-                    modifiedPrompt = tag.modifiedPrompt,
-                )
-                streamingJobs[tag.promptHash] = job
-                // Provisional slot for the streaming bubble (plugin streamInstantPreview parity):
-                // same messageId the streaming bubble resolves against, occurrence from the same scan.
-                _streamingRecords.value = _streamingRecords.value.filterNot {
-                    it.promptHash == tag.promptHash
-                } + MediaRecord(
+                if (tag.promptHash in stream.jobs || tag.promptHash in state.processing) continue
+                val last = state.history[tag.promptHash]
+                if (last != null && now - last < settings.cooldownMs) continue
+                if (state.failures.containsKey(tag.promptHash)) continue
+                val record = MediaRecord(
                     id = streamingRecordId(tag.promptHash),
                     sessionId = sessionId,
                     messageId = STREAMING_MESSAGE_ID,
@@ -248,92 +231,111 @@ internal class MediaGenerationCoordinator(
                     mediaType = tagType,
                     createdAtMillis = now,
                 )
-                queue.submit { executeStreamingJob(job) }
+                startStreamingJob(stream, record, tag.modifiedPrompt)
             }
         }
     }
 
-    fun onMessageFinalized(session: ChatSession, messageId: String) {
-        scope.launch {
-            val settings = settingsStore.load()
-            if (!settings.enabled || settings.mediaType == app.tellev.core.media.MEDIA_TYPE_DISABLED) {
-                return@launch
+    fun onMessageFinalized(session: ChatSession, messageId: String, token: Any = session.id): kotlinx.coroutines.Job {
+        val stream = activeStream?.takeIf { it.sessionId == session.id && it.token == token }
+        if (stream != null) {
+            activeStream = null
+            _streamingRecords.value = emptyList()
+        }
+        return scope.launch {
+            try {
+                scans.withLock { scanFinalized(session, messageId, stream) }
+            } finally {
+                stream?.jobs?.values?.forEach(::discard)
             }
-            val message = session.messages.firstOrNull { it.id == messageId } ?: return@launch
-            if (message.role != MessageRole.Assistant && message.role != MessageRole.Character) return@launch
-            if (message.metadata["interrupted"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) return@launch
-            if (message.content.isBlank()) return@launch
+        }
+    }
 
-            // Tags inside <wechat>/<moments> blocks belong to the phone (it imports the block
-            // and generates there): the story side skips them, without renumbering the rest.
-            val phoneRanges = WechatReplyParser.phoneBlockRanges(message.content)
-            val tags = MediaTagScanner.scanMediaTagsMulti(
-                message.content,
-                displayRegexes(settings),
-                settings.characterTags,
-                declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
-            ).filter { tag -> phoneRanges.none { tag.matchIndex in it } }
-            if (tags.isEmpty()) return@launch
+    private suspend fun scanFinalized(session: ChatSession, messageId: String, stream: Stream?) {
+        val settings = settingsStore.load()
+        if (loadedSessionId == session.id) {
+            _tagRegexes.value = displayRegexes(settings)
+            _declareTagNames.value = settings.effectiveDeclareTags()
+            _videoDefaultSound.value = settings.videoDefaultSound
+        }
+        if (!settings.enabled || !settings.comfyGenerationReady() || session.id in retiredSessions) return
+        val state = triggersFor(session.id)
+        val message = session.messages.firstOrNull { it.id == messageId } ?: return
+        if (message.role != MessageRole.Assistant && message.role != MessageRole.Character) return
+        if (message.metadata["interrupted"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) return
+        if (message.content.isBlank()) return
 
-            var existing = withContext(kotlinx.coroutines.Dispatchers.IO) { mediaStore.read(session.id) }
-            // Self-heal re-key: an edited floor (or one finalized under an older misnumbering
-            // scan) can hold records whose occurrence no longer matches the text. Re-keying by
-            // promptHash moves each existing generation to the slot its prompt now occupies —
-            // nothing regenerates; only hashes without a record reach the loop below.
-            val rekeyed = MediaRecordRescan.rekey(existing, tags, session.id, messageId)
-            if (rekeyed !== existing) {
-                withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    mediaStore.mutateSession(session.id) { current ->
-                        MediaRecordRescan.rekey(current, tags, session.id, messageId)
+        // Tags inside <wechat>/<moments> blocks belong to the phone (it imports the block
+        // and generates there): the story side skips them, without renumbering the rest.
+        val phoneRanges = WechatReplyParser.phoneBlockRanges(message.content)
+        val tags = MediaTagScanner.scanMediaTagsMulti(
+            message.content,
+            displayRegexes(settings),
+            settings.characterTags,
+            declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
+        ).filter { tag -> phoneRanges.none { tag.matchIndex in it } }
+        if (tags.isEmpty()) return
+
+        val existing = persistence.withLock {
+            val records = withContext(Dispatchers.IO) {
+                mediaStore.withSessionLock(session.id) {
+                    val before = mediaStore.read(session.id)
+                    val next = MediaRecordRescan.rekey(before, tags, session.id, messageId)
+                    if (next !== before) {
+                        mediaStore.mutateSession(session.id) { next }
+                        val retained = next.mapTo(mutableSetOf()) { it.relativePath }
+                        deleteMediaFiles(before.filter { it.relativePath !in retained })
                     }
+                    next
                 }
-                existing = rekeyed
             }
-            val now = System.currentTimeMillis()
-            for (tag in tags) {
-                // Mode gating by the matched pattern: a video-regex hit only generates in
-                // video mode and vice versa, regardless of the tag's literal text.
-                val tagType = settings.tagMediaType(tag.sourceIndex)
-                if (tagType != settings.mediaType) continue
-                val slotId = MediaRecord.slotKey(session.id, messageId, tag.occurrence)
-                if (existing.any { it.id == slotId }) continue
-                // A streaming trigger may already run (or have finished) for this prompt:
-                // claim it and land the result on this floor instead of re-triggering.
-                val streaming = streamingJobs.remove(tag.promptHash)
-                if (streaming != null) {
-                    landStreamingJob(session.id, messageId, tag.occurrence, streaming)
-                    continue
-                }
-                if (processingHashes.contains(tag.promptHash)) continue
-
-                val record = MediaRecord(
-                    id = slotId,
-                    sessionId = session.id,
-                    messageId = messageId,
-                    occurrence = tag.occurrence,
-                    promptHash = tag.promptHash,
-                    rawPrompt = tag.rawPrompt,
-                    declare = tag.declare,
-                    status = MediaGenStatus.IDLE,
-                    mediaType = tagType,
-                    createdAtMillis = now,
-                )
-
-                val lastFailure = failedPrompts[tag.promptHash]
-                if (lastFailure != null) {
-                    // Surface as a retryable error card without re-attempting (plugin logic A-1).
-                    upsert(record.copy(status = MediaGenStatus.ERROR, error = lastFailure))
-                    continue
-                }
-
-                val lastTrigger = promptHistory[tag.promptHash]
-                if (lastTrigger != null && now - lastTrigger < settings.cooldownMs) continue
-
-                promptHistory[tag.promptHash] = now
-                processingHashes.add(tag.promptHash)
-                upsert(record.copy(status = MediaGenStatus.QUEUED))
-                enqueue(record, tag.modifiedPrompt)
+            if (loadedSessionId == session.id) _mediaRecords.value = records
+            records
+        }
+        val now = System.currentTimeMillis()
+        for (tag in tags) {
+            // Mode gating by the matched pattern: a video-regex hit only generates in
+            // video mode and vice versa, regardless of the tag's literal text.
+            val tagType = settings.tagMediaType(tag.sourceIndex)
+            if (tagType != settings.mediaType) continue
+            val slotId = MediaRecord.slotKey(session.id, messageId, tag.occurrence)
+            val previous = existing.firstOrNull { it.id == slotId }
+            if (previous?.promptHash == tag.promptHash && previous.mediaType == tagType) continue
+            val streaming = stream?.jobs?.get(tag.promptHash)?.takeIf { it.record.mediaType == tagType }
+            if (streaming != null) {
+                stream.jobs.remove(tag.promptHash)
+                landStreamingJob(messageId, tag.occurrence, streaming)
+                continue
             }
+            if (tag.promptHash in state.processing) continue
+
+            val record = MediaRecord(
+                id = slotId,
+                sessionId = session.id,
+                messageId = messageId,
+                occurrence = tag.occurrence,
+                promptHash = tag.promptHash,
+                rawPrompt = tag.rawPrompt,
+                declare = tag.declare,
+                status = MediaGenStatus.IDLE,
+                mediaType = tagType,
+                createdAtMillis = now,
+            )
+
+            val lastFailure = state.failures[tag.promptHash]
+            if (lastFailure != null) {
+                // Surface as a retryable error card without re-attempting (plugin logic A-1).
+                upsert(record.copy(status = MediaGenStatus.ERROR, error = lastFailure), create = true)
+                continue
+            }
+
+            val lastTrigger = state.history[tag.promptHash]
+            if (previous == null && lastTrigger != null && now - lastTrigger < settings.cooldownMs) continue
+
+            state.history[tag.promptHash] = now
+            if (!upsert(record.copy(status = MediaGenStatus.QUEUED), create = true)) continue
+            state.processing.add(tag.promptHash)
+            enqueue(record, tag.modifiedPrompt)
         }
     }
 
@@ -342,33 +344,18 @@ internal class MediaGenerationCoordinator(
         // Streaming-provisional cards retry in place (still unpersisted; lands at finalize).
         val streaming = _streamingRecords.value.firstOrNull { it.id == recordId }
         if (streaming != null) {
-            scope.launch {
-                val settings = settingsStore.load()
-                val tagModified = streaming.rawPrompt.let {
-                    MediaPromptPipeline.injectCharacterTags(it, settings.characterTags).modifiedPrompt
-                }
-                if (processingHashes.contains(streaming.promptHash)) return@launch
-                processingHashes.add(streaming.promptHash)
-                failedPrompts.remove(streaming.promptHash)
-                updateStreamingRecord(streaming.promptHash) { it.copy(status = MediaGenStatus.QUEUED, error = null) }
-                queue.submit {
-                    executeStreamingJob(StreamingJob(
-                        promptHash = streaming.promptHash,
-                        rawPrompt = streaming.rawPrompt,
-                        declare = streaming.declare,
-                        mediaType = streaming.mediaType,
-                        modifiedPrompt = tagModified,
-                    ))
-                }
-            }
+            val stream = activeStream ?: return
+            val old = stream.jobs[streaming.promptHash] ?: return
+            if (!old.result.isCompleted || streaming.status != MediaGenStatus.ERROR) return
+            startStreamingJob(stream, streaming.copy(status = MediaGenStatus.QUEUED, error = null), old.modifiedPrompt)
             return
         }
         val record = _mediaRecords.value.firstOrNull { it.id == recordId } ?: return
-        if (processingHashes.contains(record.promptHash)) return // double-click guard
+        if (triggersFor(record.sessionId).processing.contains(record.promptHash)) return // double-click guard
         // A batch floor regeneration owns this floor's queue slot; ignore single clicks meanwhile.
         if (_floorRegenBusy.value.contains(record.messageId)) return
-        processingHashes.add(record.promptHash)
-        failedPrompts.remove(record.promptHash)
+        triggersFor(record.sessionId).processing.add(record.promptHash)
+        triggers[record.sessionId]?.failures?.remove(record.promptHash)
         scope.launch {
             val settings = settingsStore.load()
             val tagModified = record.rawPrompt.let {
@@ -387,62 +374,90 @@ internal class MediaGenerationCoordinator(
         }
     }
 
-    /** Drop records of deleted floors along with their generated media files. */
     fun removeForMessages(sessionId: String, messageIds: Set<String>) {
+        messageIds.forEach { removedMessages.add(sessionId to it) }
         scope.launch {
-            val removed = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val records = mediaStore.read(sessionId).filter { it.messageId in messageIds }
-                mediaStore.removeForMessages(sessionId, messageIds)
-                records
-            }
-            withContext(kotlinx.coroutines.Dispatchers.IO) { deleteMediaFiles(removed) }
-            if (loadedSessionId == sessionId) {
-                _mediaRecords.value = _mediaRecords.value.filterNot { it.messageId in messageIds }
+            persistence.withLock {
+                withContext(Dispatchers.IO) {
+                    val removed = mediaStore.read(sessionId).filter { it.messageId in messageIds }
+                    mediaStore.removeForMessages(sessionId, messageIds)
+                    deleteMediaFiles(removed)
+                }
+                if (loadedSessionId == sessionId) {
+                    _mediaRecords.update { records -> records.filterNot { it.messageId in messageIds } }
+                }
             }
         }
     }
 
-    /** Whole-session cascade (chat deletion). */
-    fun deleteSessionMedia(sessionId: String) {
-        scope.launch {
-            val removed = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val records = mediaStore.read(sessionId)
+    /** Retire before waiting for disk. An in-flight provider may complete after deletion. */
+    suspend fun deleteSessionMedia(sessionId: String) {
+        retiredSessions.add(sessionId)
+        if (loadedSessionId == sessionId) clearSession()
+        triggers.remove(sessionId)
+        persistence.withLock {
+            withContext(Dispatchers.IO) {
+                val removed = mediaStore.read(sessionId)
                 mediaStore.delete(sessionId)
-                records
+                deleteMediaFiles(removed)
             }
-            withContext(kotlinx.coroutines.Dispatchers.IO) { deleteMediaFiles(removed) }
-            if (loadedSessionId == sessionId) clearSession()
         }
+    }
+
+    private fun deleteGeneratedFile(relative: String?) {
+        // Only the runner's own direct children are ours to remove, even after backup restore.
+        val name = relative?.removePrefix("user/images/") ?: return
+        if (!name.startsWith("mag-") || '/' in name || '\\' in name) return
+        runCatching { java.nio.file.Files.deleteIfExists(dataStore.layout.userImages.resolve(name)) }
     }
 
     private fun deleteMediaFiles(records: List<MediaRecord>) {
-        records.forEach { record ->
-            record.relativePath?.let { rel ->
-                runCatching {
-                    java.io.File(dataStore.layout.root.toFile(), rel).takeIf { it.isFile }?.delete()
-                }
-            }
+        for (record in records) {
+            deleteGeneratedFile(record.relativePath)
+            deleteGeneratedFile(record.posterPath)
         }
     }
 
-    /** Batch library delete; drops the generated media files alongside the records. */
+    private suspend fun removeOutput(output: MediaGenerationRunner.Output) = withContext(Dispatchers.IO) {
+        deleteGeneratedFile(output.relativePath)
+        deleteGeneratedFile(output.posterPath)
+    }
+
     fun deleteMedia(records: List<MediaRecord>) {
         scope.launch {
-            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                records.forEach { record -> mediaStore.remove(record.sessionId, record.id) }
-                deleteMediaFiles(records)
-            }
-            if (loadedSessionId != null) {
-                _mediaRecords.value = _mediaRecords.value.filterNot { current ->
-                    records.any { it.id == current.id }
+            persistence.withLock {
+                withContext(Dispatchers.IO) {
+                    deleteMediaFiles(records.mapNotNull { mediaStore.remove(it.sessionId, it.id) })
                 }
+                val ids = records.mapTo(mutableSetOf()) { it.id }
+                _mediaRecords.update { list -> list.filterNot { it.id in ids } }
             }
         }
     }
 
-    private suspend fun upsert(record: MediaRecord) {
-        withContext(kotlinx.coroutines.Dispatchers.IO) { mediaStore.upsert(record) }
-        if (loadedSessionId == record.sessionId) applyRecord(record)
+    /** Only a fresh scan or explicit new slot may create records. Worker results must still
+     * belong to the same prompt and creation, even if an edit moved the slot meanwhile. */
+    private suspend fun upsert(record: MediaRecord, create: Boolean = false): Boolean = persistence.withLock {
+        val id = record.sessionId
+        if (id in retiredSessions || (id to record.messageId) in removedMessages) return@withLock false
+        val committed = withContext(Dispatchers.IO) {
+            mediaStore.withSessionLock(id) {
+                val existing = mediaStore.read(id)
+                val target = if (create) record else {
+                    val owner = existing.firstOrNull {
+                        it.messageId == record.messageId && it.promptHash == record.promptHash &&
+                            it.createdAtMillis == record.createdAtMillis && it.mediaType == record.mediaType
+                    } ?: return@withSessionLock null
+                    record.copy(id = owner.id, occurrence = owner.occurrence)
+                }
+                val old = existing.firstOrNull { it.id == target.id }
+                mediaStore.upsert(target)
+                if (old != null && old.relativePath != target.relativePath) deleteMediaFiles(listOf(old))
+                target
+            }
+        } ?: return@withLock false
+        if (loadedSessionId == id) applyRecord(committed)
+        true
     }
 
     // ------------------------------------------------------------------
@@ -458,22 +473,23 @@ internal class MediaGenerationCoordinator(
     private suspend fun executeJob(record: MediaRecord, modifiedPrompt: String) {
         var working = record.copy(status = MediaGenStatus.GENERATING)
         try {
-            upsert(working) // publish GENERATING immediately so the slot shows a spinner
+            if (!upsert(working)) return
+            check(settingsStore.load().enabled) { UiStrings.get(S.wx_avatar_media_off) }
             // Re-read settings at job time: config edits made while queued apply immediately
             // (plugin `generateViaComfy` reads the active preset inside the task) — the runner
             // owns that whole pipeline: style pick → prompt assembly → upscale → adapter call.
             val output = runner.generate(modifiedPrompt, record.mediaType)
             working = working.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName)
 
-            failedPrompts.remove(record.promptHash)
-            upsert(done(working, output))
+            triggers[record.sessionId]?.failures?.remove(record.promptHash)
+            if (!upsert(done(working, output))) removeOutput(output)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            processingHashes.remove(record.promptHash)
+            triggers[record.sessionId]?.processing?.remove(record.promptHash)
             throw e
         } catch (e: Exception) {
             fail(working, e.message ?: e.javaClass.simpleName)
         } finally {
-            processingHashes.remove(record.promptHash)
+            triggers[record.sessionId]?.processing?.remove(record.promptHash)
         }
     }
 
@@ -500,26 +516,25 @@ internal class MediaGenerationCoordinator(
         emitEvent: Boolean,
     ): Boolean {
         try {
+            if (record.sessionId in retiredSessions || (record.sessionId to record.messageId) in removedMessages) return false
             val output = runner.generate(modifiedPrompt, record.mediaType, forceRandomSeed)
             val finished = done(record.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName), output)
-            upsert(finished)
-            record.relativePath?.takeIf { it.isNotBlank() && it != finished.relativePath }?.let { oldRel ->
-                runCatching {
-                    java.io.File(dataStore.layout.root.toFile(), oldRel).takeIf { it.isFile }?.delete()
-                }
+            if (!upsert(finished)) {
+                removeOutput(output)
+                return false
             }
-            failedPrompts.remove(record.promptHash)
+            triggers[record.sessionId]?.failures?.remove(record.promptHash)
             if (emitEvent) _regenEvents.send(RegenEvent(record.id, success = true, errorMessage = null))
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            failedPrompts[record.promptHash] = e.message ?: e.javaClass.simpleName
+            triggers[record.sessionId]?.failures?.put(record.promptHash, e.message ?: e.javaClass.simpleName)
             // The record stays DONE with its old image; the error only surfaces in the snackbar.
             if (emitEvent) _regenEvents.send(RegenEvent(record.id, success = false, errorMessage = e.message ?: e.javaClass.simpleName))
             return false
         } finally {
-            processingHashes.remove(record.promptHash)
+            triggers[record.sessionId]?.processing?.remove(record.promptHash)
         }
     }
 
@@ -542,8 +557,8 @@ internal class MediaGenerationCoordinator(
             try {
                 val settings = settingsStore.load()
                 for (record in records) {
-                    if (processingHashes.contains(record.promptHash)) { fail++; continue }
-                    processingHashes.add(record.promptHash)
+                    if (triggersFor(record.sessionId).processing.contains(record.promptHash)) { fail++; continue }
+                    triggersFor(record.sessionId).processing.add(record.promptHash)
                     val modified = MediaPromptPipeline
                         .injectCharacterTags(record.rawPrompt, settings.characterTags)
                         .modifiedPrompt
@@ -566,12 +581,12 @@ internal class MediaGenerationCoordinator(
             regenerate(item.recordId)
             return
         }
-        if (processingHashes.contains(item.promptHash)) return // double-tap guard
         val sessionId = loadedSessionId ?: return
         // Already retried (slot record exists): the model just hasn't rebuilt yet.
         if (_mediaRecords.value.any { it.id == MediaRecord.slotKey(sessionId, item.messageId, item.occurrence) }) return
-        processingHashes.add(item.promptHash)
-        failedPrompts.remove(item.promptHash)
+        val state = triggersFor(sessionId)
+        if (!state.processing.add(item.promptHash)) return
+        state.failures.remove(item.promptHash)
         val record = MediaRecord(
             id = MediaRecord.slotKey(sessionId, item.messageId, item.occurrence),
             sessionId = sessionId,
@@ -584,8 +599,10 @@ internal class MediaGenerationCoordinator(
             mediaType = item.mediaType,
             createdAtMillis = System.currentTimeMillis(),
         )
-        scope.launch { upsert(record) }
-        enqueue(record, item.modifiedPrompt)
+        scope.launch {
+            if (upsert(record, create = true)) enqueue(record, item.modifiedPrompt)
+            else state.processing.remove(item.promptHash)
+        }
     }
 
     /**
@@ -599,6 +616,8 @@ internal class MediaGenerationCoordinator(
     ) {
         scope.launch {
             val settings = settingsStore.load()
+            val sessionId = loadedSessionId
+            val state = sessionId?.let(::triggersFor) ?: Triggers()
             val model = withContext(Dispatchers.Default) {
                 MediaPreviewModelBuilder.build(
                     messages = messages,
@@ -608,12 +627,12 @@ internal class MediaGenerationCoordinator(
                     sourceMediaTypes = displaySourceTypes(settings),
                     characterTags = settings.characterTags,
                     declareTagNames = settings.effectiveDeclareTags(),
-                    generatingHashes = processingHashes,
-                    failedPrompts = failedPrompts.toMap(),
+                    generatingHashes = state.processing,
+                    failedPrompts = synchronized(state.failures) { state.failures.toMap() },
                     streamActive = streamActive,
                 )
             }
-            onReady(model)
+            if (loadedSessionId == sessionId) onReady(model)
         }
     }
 
@@ -642,65 +661,54 @@ internal class MediaGenerationCoordinator(
         }
     }
 
-    /**
-     * Streaming-triggered job: identical pipeline, but the record may not exist yet — results
-     * park on the job until the finalized scan lands them ([landStreamingJob]). `output` is
-     * published before reading `record` so the two completion paths can never drop a result.
-     */
-    private suspend fun executeStreamingJob(job: StreamingJob) {
-        updateStreamingRecord(job.promptHash) { it.copy(status = MediaGenStatus.GENERATING) }
-        try {
-            val output = runner.generate(job.modifiedPrompt, job.mediaType)
-            job.output = output
-            updateStreamingRecord(job.promptHash) { done(it.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName), output) }
-            job.record?.let { record ->
-                failedPrompts.remove(job.promptHash)
-                upsert(done(record, output))
+    private fun startStreamingJob(stream: Stream, record: MediaRecord, modifiedPrompt: String) {
+        val job = StreamingJob(record, modifiedPrompt)
+        stream.jobs[record.promptHash] = job
+        _streamingRecords.update { records -> records.filterNot { it.id == record.id } + record }
+        fun publish(next: MediaRecord) {
+            if (activeStream === stream && stream.jobs[record.promptHash] === job) {
+                _streamingRecords.update { records -> records.map { if (it.id == record.id) next else it } }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val message = e.message ?: e.javaClass.simpleName
-            job.error = message
-            failedPrompts[job.promptHash] = message
-            updateStreamingRecord(job.promptHash) { it.copy(status = MediaGenStatus.ERROR, error = message) }
-            job.record?.let { fail(it, message) }
-        } finally {
-            processingHashes.remove(job.promptHash)
+        }
+        queue.submit {
+            if (job.discarded) {
+                job.result.cancel()
+                return@submit
+            }
+            publish(record.copy(status = MediaGenStatus.GENERATING))
+            val result = runCatching {
+                check(settingsStore.load().enabled) { UiStrings.get(S.wx_avatar_media_off) }
+                runner.generate(modifiedPrompt, record.mediaType)
+            }
+            job.result.complete(result)
+            publish(result.fold({ done(record, it) }, {
+                record.copy(status = MediaGenStatus.ERROR, error = it.message)
+            }))
         }
     }
 
-    /** Patch the provisional record of a streaming job in place. */
-    private fun updateStreamingRecord(promptHash: String, transform: (MediaRecord) -> MediaRecord) {
-        _streamingRecords.value = _streamingRecords.value.map {
-            if (it.promptHash == promptHash) transform(it) else it
-        }
-    }
-
-    /** Claim a streaming job's result onto the finalized floor's slot (plugin `landInFlightMedia`). */
-    private suspend fun landStreamingJob(sessionId: String, messageId: String, occurrence: Int, job: StreamingJob) {
-        // The persisted record takes over; drop the provisional so the slot doesn't render twice.
-        _streamingRecords.value = _streamingRecords.value.filterNot { it.promptHash == job.promptHash }
-        val record = MediaRecord(
-            id = MediaRecord.slotKey(sessionId, messageId, occurrence),
-            sessionId = sessionId,
+    private suspend fun landStreamingJob(messageId: String, occurrence: Int, job: StreamingJob) {
+        val record = job.record.copy(
+            id = MediaRecord.slotKey(job.record.sessionId, messageId, occurrence),
             messageId = messageId,
             occurrence = occurrence,
-            promptHash = job.promptHash,
-            rawPrompt = job.rawPrompt,
-            declare = job.declare,
             status = MediaGenStatus.GENERATING,
-            mediaType = job.mediaType,
-            createdAtMillis = System.currentTimeMillis(),
         )
-        job.record = record
-        when {
-            job.error != null -> upsert(record.copy(status = MediaGenStatus.ERROR, error = job.error))
-            job.output != null -> {
-                failedPrompts.remove(job.promptHash)
-                upsert(done(record, job.output!!))
+        if (!upsert(record, create = true)) {
+            discard(job)
+            return
+        }
+        val state = triggersFor(record.sessionId)
+        state.history[record.promptHash] = System.currentTimeMillis()
+        state.processing.add(record.promptHash)
+        scope.launch {
+            try {
+                job.result.await().fold({ output ->
+                    if (!upsert(done(record, output))) removeOutput(output)
+                }, { fail(record, it.message ?: it.javaClass.simpleName) })
+            } finally {
+                state.processing.remove(record.promptHash)
             }
-            else -> upsert(record) // still running; executeStreamingJob finishes it into this record
         }
     }
 
@@ -716,8 +724,9 @@ internal class MediaGenerationCoordinator(
     )
 
     private suspend fun fail(record: MediaRecord, message: String) {
-        failedPrompts[record.promptHash] = message
-        upsert(record.copy(status = MediaGenStatus.ERROR, error = message))
+        if (upsert(record.copy(status = MediaGenStatus.ERROR, error = message))) {
+            triggers[record.sessionId]?.failures?.put(record.promptHash, message)
+        }
     }
 
     /** Image + video patterns for display splitting; blank user patterns drop out. */

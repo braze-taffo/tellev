@@ -113,7 +113,7 @@ class SettingsViewModel(
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     // Media-backed ComfyUI preset store (shared storage layout with the chat coordinators).
-    private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions))
+    private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions), secretStore)
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()

@@ -80,7 +80,8 @@ data class MediaGenPreset(
     /** Negative seed = random per generation. */
     val seed: Long = -1L,
     val forceRandomSeed: Boolean = false,
-    /** Optional HTTP basic auth passed to ComfyUI. */
+    /** In memory only. MediaGenSettingsStore keeps credentials in SecretStore. */
+    @kotlinx.serialization.Transient
     val comfyAuth: String = "",
     val styleCycle: Boolean = false,
     /** Style used when [styleCycle] is off; clamped into range at use time. */

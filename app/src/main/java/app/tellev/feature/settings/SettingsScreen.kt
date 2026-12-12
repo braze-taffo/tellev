@@ -106,7 +106,7 @@ internal fun SettingsScreen(
     // tab switcher and auto-save 600 ms after the last change (debounced).
     val graph = LocalTellevGraph.current
     val mediaGen = remember {
-        MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore)) {
+        MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore, graph.secretStore)) {
             // 设置页保存即广播：聊天侧收集后补扫最新楼层，错误模式下 finalized 的楼层自愈。
             graph.mediaSettingsChanges.emit(it)
         }
@@ -117,11 +117,25 @@ internal fun SettingsScreen(
     }
     var comfyTab by rememberSaveable { mutableIntStateOf(0) }
     if (imageGenDetailsOnly) {
-        LaunchedEffect(Unit) { mediaGen.load() }
+        LaunchedEffect(Unit) {
+            try {
+                mediaGen.load()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                snackbarHostState.showSnackbar(context.getString(R.string.provctl_load_failed, "ComfyUI"))
+            }
+        }
         LaunchedEffect(mediaGen.settings) {
             if (mediaGen.settings != null) {
                 kotlinx.coroutines.delay(600)
-                mediaGen.save()
+                try {
+                    mediaGen.save()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    snackbarHostState.showSnackbar(context.getString(R.string.provctl_save_failed, "ComfyUI"))
+                }
             }
         }
     }

@@ -35,6 +35,8 @@ class WechatStoryBridgeTest {
     @Test fun `the story is told who is on the phone and what is unanswered`() = runBlocking {
         store.write("s1", phone())
         bridge.sessionId = "s1"
+        // The chat request may already be for s2 before Compose rebinds the phone.
+        assertNull(bridge.storyWorldBook("s2"))
         val entry = bridge.storyWorldBook()!!.entries.single { it.id == WechatStoryBridge.STORY_ENTRY_ID }
         // Always sent, and counted in the world-book budget.
         assertTrue(entry.constant)

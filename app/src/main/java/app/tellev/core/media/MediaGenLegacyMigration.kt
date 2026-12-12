@@ -15,7 +15,7 @@ import app.tellev.core.security.SecretStore
 suspend fun migrateLegacyComfyImageConfig(secretStore: SecretStore, settingsStore: MediaGenSettingsStore) {
     val legacy = ProviderConfigPersistence.loadComfySettings(secretStore)
     if (legacy.workflowJson.isBlank()) return
-    val media = settingsStore.load()
+    val media = settingsStore.loadForEdit()
     if (media.presets.isNotEmpty()) return
     val preset = MediaGenPreset(
         name = "ComfyUI",

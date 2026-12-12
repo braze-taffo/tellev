@@ -153,7 +153,7 @@ fun TellevRoot() {
             permissionManager = graph.permissionManager,
             externalChatWritePort = graph.apiRouter.externalChatWrites,
             // The WeChat phone's rules and state go into every story request as a world book.
-            extraActiveWorldBooks = { listOfNotNull(graph.wechatStoryBridge.storyWorldBook()) },
+            extraActiveWorldBooks = { id -> listOfNotNull(graph.wechatStoryBridge.storyWorldBook(id)) },
             // 设置页媒体设置保存 → 聊天侧补扫最新楼层（错误模式自愈）。
             mediaSettingsChanges = graph.mediaSettingsChanges,
         ),

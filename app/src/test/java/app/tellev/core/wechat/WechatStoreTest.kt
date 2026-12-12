@@ -77,6 +77,8 @@ class WechatStoreTest {
         assertTrue(store.listIds().contains("s3") == false)
         assertEquals(listOf("s3"), store.listIds(inTrash = true))
         assertTrue(store.exists("s3") == false)
+        store.update("s3") { it.copy(userInfo = WxUserInfo(nickname = "late reply")) }
+        assertTrue(!store.exists("s3"))
         // Restoring brings the whole phone back, byte for byte.
         assertTrue(store.restoreFromTrash("s3"))
         assertEquals("甲", store.read("s3").userInfo.nickname)

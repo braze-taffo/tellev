@@ -30,9 +30,9 @@ class WechatStoryBridge(
     var sessionId: String? = null
 
     /** The world book to inject; null when there is no phone (yet) to tell the story about. */
-    suspend fun storyWorldBook(): WorldBook? {
+    suspend fun storyWorldBook(requestSessionId: String? = sessionId): WorldBook? {
         if (!enabled()) return null
-        val id = sessionId ?: return null
+        val id = requestSessionId ?: return null
         // 用户信息是微信自有存档（跟随正文身份拷贝一次），不实时读 App。
         val data = runCatching { store.read(id) }.getOrNull() ?: return null
         val settings = runCatching { settingsStore.load() }.getOrNull() ?: return null

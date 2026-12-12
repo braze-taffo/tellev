@@ -66,9 +66,10 @@ internal class ChatGenerationCoordinator(
     private val memoryService: MemoryService,
     private val awaitMessagePreparations: suspend () -> Unit = {},
     /** Invoked after a generated message is committed; null where the media pipeline is unused. */
-    private val onMessageFinalized: (suspend (session: ChatSession, messageId: String) -> Unit)? = null,
+    private val onMessageFinalized: ((session: ChatSession, messageId: String, stream: Any) -> Unit)? = null,
     /** Periodic streaming hook (accumulated body, throttled); null where the media pipeline is unused. */
-    private val onStreamingText: (suspend (session: ChatSession, text: String, isRegeneration: Boolean) -> Unit)? = null,
+    private val onStreamingText: ((session: ChatSession, text: String, isRegeneration: Boolean, stream: Any) -> Unit)? = null,
+    private val onStreamEnded: ((Any) -> Unit)? = null,
 ) {
     @Volatile
     var generationJob: Job? = null
@@ -143,12 +144,13 @@ internal class ChatGenerationCoordinator(
         }
 
         scope.launch(start = CoroutineStart.LAZY) {
+            val streamToken = Any()
             try {
                 awaitMessagePreparations()
                 characterScriptJob?.join()
                 sessionRuntime.flushSessionWrites(session.id, extensionHost)
                 check(uiState.value.currentSession?.id == session.id) { "生成所属会话已经切换" }
-                val runtime = runtimeResolver.resolve(state.selectedPersona?.id)
+                val runtime = runtimeResolver.resolve(state.selectedPersona?.id, state.currentSession?.id)
                 val config = runtime.providerConfig
                 val preset = runtime.preset
                 val runtimeState = state.copy(
@@ -398,7 +400,7 @@ internal class ChatGenerationCoordinator(
                                 if (now - lastStreamTriggerAt >= STREAM_TRIGGER_INTERVAL_MILLIS) {
                                     lastStreamTriggerAt = now
                                     val snapshot = streamScanText.toString()
-                                    scope.launch { runCatching { streamHook(session, snapshot, isRegeneration) } }
+                                    streamHook(session, snapshot, isRegeneration, streamToken)
                                 }
                             }
                         }
@@ -501,7 +503,7 @@ internal class ChatGenerationCoordinator(
                             }
                             sessionRuntime.flushSessionWrites(finalSession.id, extensionHost)
                             onMessageFinalized?.let { hook ->
-                                scope.launch { runCatching { hook(committedSession, generatedMessageId) } }
+                                hook(committedSession, generatedMessageId, streamToken)
                             }
                             scope.launch {
                                 try {
@@ -568,6 +570,7 @@ internal class ChatGenerationCoordinator(
                 }
                 ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
             } finally {
+                onStreamEnded?.invoke(streamToken)
                 // A cancelled request may finish after a new request has started.
                 // Only the job that still owns generation may clear its state.
                 if (generationJob === coroutineContext[Job]) {
@@ -812,7 +815,7 @@ internal class ChatGenerationCoordinator(
         val state = uiState.value
         val character = state.selectedCharacter
             ?: throw IllegalStateException("No character is selected")
-        val runtime = runtimeResolver.resolve(state.selectedPersona?.id)
+        val runtime = runtimeResolver.resolve(state.selectedPersona?.id, state.currentSession?.id)
         val preset = ExtensionGenerationOptions.preset(options, runtime.preset, dataStore)
         val config = ExtensionGenerationOptions.config(options, runtime.providerConfig)
         val runtimeState = state.copy(

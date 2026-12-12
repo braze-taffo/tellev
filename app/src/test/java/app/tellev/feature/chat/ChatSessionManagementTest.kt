@@ -82,7 +82,7 @@ class ChatSessionManagementTest {
             withContext(main) { vm.selectCharacter("a") }
             waitUntil { vm.uiState.value.currentSession?.id == "s3" && !vm.uiState.value.isLoading }
             withContext(main) { vm.deleteSessions(listOf("s1", "s2", "s3")) }
-            waitUntil { !vm.uiState.value.isLoading }
+            waitUntil { !vm.uiState.value.isLoading && vm.uiState.value.currentSession == null }
             assertNull(vm.uiState.value.currentSession)
             assertNull(vm.uiState.value.selectedCharacter)
             // 最后一个会话删掉后空目录也可能被级联清掉
@@ -116,8 +116,9 @@ class ChatSessionManagementTest {
             withContext(main) { vm.selectCharacter("a") }
             waitUntil { vm.uiState.value.currentSession?.id == "s3" && !vm.uiState.value.isLoading }
             withContext(main) { vm.renameSession("s3", "改名") }
-            waitUntil { vm.uiState.value.currentSession?.title == "改名" }
-            waitUntil { !vm.uiState.value.isLoading }
+            // The current title is optimistic. The list is refreshed after the write receipt.
+            waitUntil { vm.uiState.value.sessions.firstOrNull { it.id == "s3" }?.title == "改名" }
+            assertEquals("改名", vm.uiState.value.currentSession?.title)
             assertEquals("改名", disk.readChatSession("s3").title)
             assertEquals(1, vm.uiState.value.messages.size)
             withContext(main) { vm.deselectCharacter() }

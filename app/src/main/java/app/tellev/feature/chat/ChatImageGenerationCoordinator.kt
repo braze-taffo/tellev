@@ -212,13 +212,7 @@ internal class ChatImageGenerationCoordinator(
                     }
                     val stylePick = MediaPromptPipeline.pickPromptStyle(preset)
                     if (stylePick.updatedPreset != preset) {
-                        mediaSettingsStore.save(
-                            mediaSettings.copy(
-                                presets = mediaSettings.presets.map {
-                                    if (it.name == preset.name) stylePick.updatedPreset else it
-                                },
-                            ),
-                        )
+                        mediaSettingsStore.advanceStyle(preset, stylePick.updatedPreset)
                     }
                     requestPrompt = MediaPromptPipeline.buildFinalPrompt(
                         finalPrompt,
@@ -236,6 +230,7 @@ internal class ChatImageGenerationCoordinator(
                     config = config.copy(
                         baseUrl = mediaSettings.comfyUrl.trim().ifBlank { config.baseUrl },
                         model = preset.model.ifBlank { config.model },
+                        headers = config.headers + app.tellev.core.media.comfyAuthHeaders(preset.comfyAuth),
                     )
                     metadata = buildJsonObject {
                         put("negative_prompt", negative)

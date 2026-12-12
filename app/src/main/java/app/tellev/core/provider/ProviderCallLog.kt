@@ -25,35 +25,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 统一的 provider HTTP 调用日志。
- *
- * 背景：provider 请求失败时，界面只显示服务器响应体（例如中转站返回的
- * HTML "Page not found"），既没有 HTTP 状态码也没有请求路径，用户无从排查。
- * 本模块在 OkHttpClient 上挂一个拦截器，把每次调用记录为
- * 一条日志（时间 / 方法 / URL / 状态码 / 耗时 / 失败时的响应体样本），并
- * 输出到三个地方：
- *   1. logcat（tag `tellev-provider`，可用 `adb logcat -s tellev-provider` 查看）
- *   2. 文件（`filesDir/logs/provider-log.txt`，超过 512KB 自动截断保留后半段，
- *      可通过设置 → 关于 → 运行日志复制或 adb pull）
- *   3. 内存环形缓冲（最近 [MAX_ENTRIES] 条，供应用内日志查看页展示）
- *
- * 接线范围（TellevGraph）：只有对话/文本模型适配器（OpenAI 兼容、Anthropic、
- * Gemini、Ollama、Kobold、NAI 文本等）的 client 挂了本拦截器；图片/视频/语音/
- * 翻译等媒体请求（ComfyUI、SD、NAI 图、OpenAI 图/语音、谷歌翻译）走不带拦截器
- * 的同配置 client——运行日志只保留模型 API 的请求与响应，其他请求不出现。
- *   1. logcat（tag `tellev-provider`，可用 `adb logcat -s tellev-provider` 查看）
- *   2. 文件（`filesDir/logs/provider-log.txt`，超过 512KB 自动截断保留后半段，
- *      可通过设置 → 关于 → 运行日志复制或 adb pull）
- *   3. 内存环形缓冲（最近 [MAX_ENTRIES] 条，供应用内日志查看页展示）
- *
- * 隐私约定：默认只记录 URL（query 中疑似密钥的参数会被脱敏）、状态码与响应体
- * 样本；不记录请求头与请求体。用户在查看页打开 [detailEnabled] 后，额外在
- * **内存**中保留最近 [MAX_DETAIL_ENTRIES] 次调用的请求体与完整响应体
- * （各截断到 [DETAIL_LIMIT] 字符），供展开查看和复制；这部分不写文件、
- * 不进 logcat，重启即清空。请求头（含密钥）任何情况下都不记录。
- *
- * JVM 单测环境没有 android.util.Log 与应用文件系统：Log 调用用 runCatching
- * 兜底，未调用 [install] 时不写文件。
+ * Model calls only. Persistent logs, logcat and summary exports contain metadata only.
+ * Opt-in request and response details stay in the in-memory ring, including on HTTP errors.
  */
 object ProviderCallLog {
 
@@ -97,7 +70,6 @@ object ProviderCallLog {
         val url: String,
         val code: Int?,
         val durationMs: Long,
-        val bodySample: String,
         val seq: Long = 0,
         /** 仅详细记录开启时非空；被淘汰出 [MAX_DETAIL_ENTRIES] 窗口后会置回 null。 */
         var detail: Detail? = null,
@@ -143,8 +115,6 @@ object ProviderCallLog {
         try {
             val response = chain.proceed(request)
             val duration = System.currentTimeMillis() - startAt
-            // 失败时读取响应体样本；peekBody 不消费流，适配器自己的错误分支仍能读到完整 body。
-            val sample = if (response.isSuccessful) "" else peekBodySample(response)
             record(
                 Entry(
                     timeMs = System.currentTimeMillis(),
@@ -152,7 +122,6 @@ object ProviderCallLog {
                     url = sanitizeUrl(request.url.toString()),
                     code = response.code,
                     durationMs = duration,
-                    bodySample = sample,
                     seq = sequence.incrementAndGet(),
                     detail = detail,
                 ),
@@ -170,7 +139,6 @@ object ProviderCallLog {
                     url = sanitizeUrl(request.url.toString()),
                     code = null,
                     durationMs = duration,
-                    bodySample = if (cancelled) "" else "${failure::class.simpleName}: ${failure.message.orEmpty()}".take(BODY_SAMPLE_LIMIT),
                     seq = sequence.incrementAndGet(),
                     detail = detail,
                 ),
@@ -178,11 +146,6 @@ object ProviderCallLog {
             )
             throw failure
         }
-    }
-
-    private fun peekBodySample(response: Response): String {
-        val raw = runCatching { response.peekBody(BODY_SAMPLE_LIMIT.toLong()).string() }.getOrNull().orEmpty()
-        return readableBody(raw, BODY_SAMPLE_LIMIT)
     }
 
     /**
@@ -323,8 +286,7 @@ object ProviderCallLog {
     /** 单条记录的一行文本表示（查看页与文件共用此格式）。 */
     fun formatLine(entry: Entry): String {
         val status = if (entry.code != null) "HTTP ${entry.code}" else "ERR"
-        val head = "$status ${entry.method} ${entry.url} (${entry.durationMs}ms)"
-        return if (entry.bodySample.isBlank()) head else "$head body: ${entry.bodySample}"
+        return "$status ${entry.method} ${entry.url} (${entry.durationMs}ms)"
     }
 
     /** 最近一条失败记录（含 HTTP 4xx/5xx 与网络异常），无失败时返回 null。 */
@@ -400,18 +362,6 @@ object ProviderCallLog {
         return if (readable.isBlank()) "HTTP $code ($method $path)" else "HTTP $code ($method $path): $readable"
     }
 
-    /** URL 脱敏：query 里疑似密钥的参数值替换为 ***。 */
-    private fun sanitizeUrl(url: String): String {
-        val sensitive = setOf("key", "api_key", "apikey", "api-key", "token", "access_token", "auth", "signature", "sig")
-        return runCatching {
-            val parsed = url.toHttpUrlOrNull() ?: return url
-            val builder = parsed.newBuilder()
-            for (name in parsed.queryParameterNames) {
-                if (name != null && name.lowercase() in sensitive) {
-                    builder.setQueryParameter(name, "***")
-                }
-            }
-            builder.build().toString()
-        }.getOrDefault(url)
-    }
+    // Custom routes, URL credentials and query parameters can all carry secrets.
+    private fun sanitizeUrl(url: String): String = url.toHttpUrlOrNull()?.redact().orEmpty()
 }

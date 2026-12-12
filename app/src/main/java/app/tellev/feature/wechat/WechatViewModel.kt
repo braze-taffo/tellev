@@ -93,6 +93,12 @@ class WechatViewModel(
     /** Read one phone document as stored — the user info is the phone's own copy. */
     private suspend fun readPhone(id: String): WechatData = store.read(id)
 
+    private suspend fun refreshPhone(id: String) {
+        if (_sessionId.value != id) return
+        val phone = readPhone(id)
+        if (_sessionId.value == id) _data.value = phone
+    }
+
     /**
      * 正文身份与微信存档不一致时给出询问：值 = 正文当前选中的身份。进「我」页时检查
      * （[onMePageEntered]）；选择保持后本轮压下（[keepChatPersona]），重新进页或换人
@@ -327,7 +333,7 @@ class WechatViewModel(
 
     /** The conversation the phone should show; the latest [bindTo] wins over earlier ones. */
     private var wantedSession: ChatSession? = null
-    private var boundOnce = false
+    private var bindingVersion = 0L
     private val bindMutex = Mutex()
 
     /**
@@ -338,38 +344,41 @@ class WechatViewModel(
      * untouched and comes back when that conversation is opened again.
      */
     fun bindTo(session: ChatSession?, persona: app.tellev.core.model.Persona? = null) {
+        val changed = wantedSession?.id != session?.id
         wantedSession = session
-        // 正文身份在提前返回之前就要更新：同一会话内切换 persona 不经过任何绑定流程。
-        // 换人后微信不实时跟随（用户信息是自有存档），只刷新不一致询问的状态。
         _persona.value = persona
-        refreshPersonaMismatch()
-        if (session == null) {
-            if (!boundOnce && _sessionId.value == null) return
-            viewModelScope.launch {
-                bindMutex.withLock {
-                    // A real session may have been picked while this unbind was queued.
-                    if (wantedSession != null) return@withLock
-                    _sessionId.value = null
-                    _sessionInfo.value = null
-                    _data.value = WechatData()
-                    storyBridge?.sessionId = null
-                    lastSession = null
-                }
-            }
+        if (!changed) {
+            refreshPersonaMismatch()
             return
         }
-        val id = session.id
-        if (boundOnce && _sessionId.value == id) return
+
+        val version = ++bindingVersion
+        storySyncJob?.cancel()
+        lastSession = null
+        storyBridge?.sessionId = null
+        _sessionId.value = null
+        _sessionInfo.value = null
+        _data.value = WechatData()
+        _timeSync.value = TimeSync(TimeSyncState.UNSYNCED, 0L)
+        _openChatId.value = null
+        pendingReveals.clear()
+        _notice.value = null
+        _globalNotices.value = emptyList()
+        _pendingDialog.value = null
+        _error.value = null
+        _skippedNotice.value = null
+        refreshPersonaMismatch()
+        if (session == null) return
+
         viewModelScope.launch {
             bindMutex.withLock {
-                // Sessions can be switched quickly one after the other: only the last ask counts.
-                val target = wantedSession ?: return@withLock
-                val targetId = target.id.ifBlank { DEFAULT_SESSION_ID }
-                if (boundOnce && _sessionId.value == targetId) return@withLock
-                // A phone that lived under the unbound pseudo session moves to the first real
-                // conversation once, so it does not look lost; one that was trashed comes back.
+                if (version != bindingVersion) return@withLock
+                val targetId = session.id.ifBlank { DEFAULT_SESSION_ID }
                 store.adoptLegacyDefault(targetId)
                 store.restoreFromTrash(targetId)
+                val phone = readPhone(targetId)
+                if (version != bindingVersion) return@withLock
+                val target = wantedSession ?: return@withLock
                 _sessionInfo.value = SessionInfo(
                     sessionId = targetId,
                     title = target.title,
@@ -377,14 +386,14 @@ class WechatViewModel(
                     createdAtMillis = target.messages.firstOrNull()?.createdAtMillis ?: 0L,
                 )
                 _sessionId.value = targetId
-                _data.value = readPhone(targetId)
+                _data.value = phone
                 refreshPersonaMismatch()
-                boundOnce = true
                 storyBridge?.sessionId = targetId
                 lastSession = target
                 initializeSessionSettings(target)
+                if (version != bindingVersion) return@withLock
                 collectOrphanPhones()
-                syncStory(target.messages)
+                if (version == bindingVersion) lastSession?.let { syncStory(targetId, it.messages, version) }
             }
         }
     }
@@ -401,6 +410,7 @@ class WechatViewModel(
         if (own == null) {
             val initial = (previousConversationSettings(session) ?: takeLegacySessionSettings() ?: WechatSessionSettings())
                 .withoutEmptyStoryFilter()
+            if (_sessionId.value != session.id) return
             updatePhone { current -> if (current.sessionSettings != null) current else current.copy(sessionSettings = initial) }
             return
         }
@@ -457,12 +467,15 @@ class WechatViewModel(
      * changes on every streamed token, so the phone waits for it to settle before reading.
      */
     fun onStoryChanged(session: ChatSession?) {
-        if (session == null || session.id != _sessionId.value) return
+        if (session == null || session.id != wantedSession?.id) return
+        wantedSession = session
+        val id = _sessionId.value ?: return
+        val version = bindingVersion
         lastSession = session
         storySyncJob?.cancel()
         storySyncJob = viewModelScope.launch {
             delay(800)
-            syncStory(session.messages)
+            syncStory(id, session.messages, version)
         }
     }
 
@@ -482,8 +495,8 @@ class WechatViewModel(
      * and the `<wechat>` blocks written in the story. What arrived in a window the user is not
      * looking at stays unread and is announced once.
      */
-    private suspend fun syncStory(messages: List<ChatMessage>) {
-        val id = _sessionId.value ?: return
+    private suspend fun syncStory(id: String, messages: List<ChatMessage>, version: Long) {
+        if (bindingVersion != version || _sessionId.value != id) return
         // 开关关着时不同步（comms 里也有闸门；这里提前走，避免误报「文档不可读」）。
         if (!enabled.value) return
         val open = _openChatId.value
@@ -491,12 +504,13 @@ class WechatViewModel(
             id, messages, readChatId = open, mediaScope = viewModelScope,
             onMediaSettled = {
                 // The phone may have been rebound to another conversation meanwhile.
-                if (_sessionId.value == id) _data.value = readPhone(id)
+                refreshPhone(id)
             },
         ) ?: run {
-            reportError(UiStrings.get(S.wx_error_data_unreadable))
+            if (bindingVersion == version) reportError(UiStrings.get(S.wx_error_data_unreadable))
             return
         }
+        if (bindingVersion != version || _sessionId.value != id) return
         if (merge.changed) {
             when {
                 merge.unrouted > 0 -> _skippedNotice.value = UiStrings.get(S.wx_story_unrouted, merge.unrouted)
@@ -584,8 +598,9 @@ class WechatViewModel(
     }
 
     /** The conversation was deleted in the chat tab: its phone goes with it. */
-    fun deletePhone(sessionId: String) {
-        viewModelScope.launch { store.delete(sessionId) }
+    suspend fun deletePhone(sessionId: String) {
+        if (_sessionId.value == sessionId) storySyncJob?.cancel()
+        store.delete(sessionId)
     }
 
     fun consumeError() {
@@ -627,6 +642,7 @@ class WechatViewModel(
             return false
         }
         // The stored document is what the screen shows: the user info is the phone's own copy.
+        if (_sessionId.value != id) return false
         _data.value = updated
         return true
     }
@@ -749,7 +765,7 @@ class WechatViewModel(
         val id = _sessionId.value ?: return
         viewModelScope.launch {
             comms.generateMedia(id, chatId, messageId)
-            _data.value = readPhone(id)
+            refreshPhone(id)
         }
     }
 
@@ -802,13 +818,15 @@ class WechatViewModel(
         // 每张图出完刷新一次数据，气泡从占位变图。
         val result = comms.replyToChat(
             sessionId, chatId,
-            windowOpen = { _openChatId.value == chatId },
+            windowOpen = { _sessionId.value == sessionId && _openChatId.value == chatId },
             mediaScope = viewModelScope,
-            onMediaSettled = { if (_sessionId.value == sessionId) _data.value = readPhone(sessionId) },
+            onMediaSettled = { refreshPhone(sessionId) },
         )
         _busyChatId.value = null
-        if (!result.ok) reportError(result.error)
+        if (_sessionId.value != sessionId) return
         val data = readPhone(sessionId)
+        if (_sessionId.value != sessionId) return
+        if (!result.ok) reportError(result.error)
         _data.value = data
         if (result.ok && _openChatId.value != chatId) {
             val chat = data.chat(chatId)
@@ -924,12 +942,13 @@ class WechatViewModel(
             val result = comms.refreshMoments(
                 id, countUnread = false,
                 mediaScope = viewModelScope,
-                onMediaSettled = { if (_sessionId.value == id) _data.value = readPhone(id) },
+                onMediaSettled = { refreshPhone(id) },
             )
             _busyMoments.value = false
+            if (_sessionId.value != id) return@launch
             if (result.ok) announceMomentsResult(result.addedPosts, result.addedComments)
             reportMomentsResult(result)
-            _data.value = readPhone(id)
+            refreshPhone(id)
         }
     }
 
@@ -947,9 +966,10 @@ class WechatViewModel(
             val result = comms.generateMomentInteractions(
                 id,
                 mediaScope = viewModelScope,
-                onMediaSettled = { if (_sessionId.value == id) _data.value = readPhone(id) },
+                onMediaSettled = { refreshPhone(id) },
             )
             _busyMoments.value = false
+            if (_sessionId.value != id) return@launch
             if (result.ok && result.addedLikes == 0 && result.addedComments == 0) {
                 // The round settled nothing: the markers stay and the button can be pressed again.
                 reportError(UiStrings.get(S.wx_moments_no_interaction))
@@ -957,7 +977,7 @@ class WechatViewModel(
                 if (result.ok) announceMomentsResult(result.addedPosts, result.addedComments)
                 reportMomentsResult(result)
             }
-            _data.value = readPhone(id)
+            refreshPhone(id)
         }
     }
 
@@ -975,7 +995,7 @@ class WechatViewModel(
         val id = _sessionId.value ?: return
         viewModelScope.launch {
             comms.generateMomentMedia(id, postId, imageId)
-            _data.value = readPhone(id)
+            refreshPhone(id)
         }
     }
 
@@ -1079,7 +1099,7 @@ class WechatViewModel(
                 }.isSuccess
                 if (stored) {
                     count = result.contacts.size
-                    if (_sessionId.value == id) _data.value = readPhone(id)
+                    refreshPhone(id)
                 } else {
                     failure = UiStrings.get(S.wx_error_data_unreadable)
                 }
@@ -1156,7 +1176,7 @@ class WechatViewModel(
                     it.isNotBlank() && it != avatarPath && it != originalPath
                 },
             )
-            if (_sessionId.value == sessionId) _data.value = readPhone(sessionId)
+            refreshPhone(sessionId)
         }
         return ok
     }
@@ -1172,7 +1192,7 @@ class WechatViewModel(
         if (autoIds.isEmpty()) return
         viewModelScope.launch {
             if (!comms.imageGenerationReady()) return@launch
-            generateAvatarsBatch(autoIds)
+            if (_sessionId.value == sessionId) generateAvatarsBatch(autoIds)
         }
     }
 
@@ -1339,7 +1359,7 @@ class WechatViewModel(
                 reportError(UiStrings.get(S.wx_error_data_unreadable))
                 onDone(false)
             } else {
-                setMeAvatar(rel, onDone)
+                if (_sessionId.value == id) setMeAvatar(rel, onDone) else onDone(false)
             }
         }
     }

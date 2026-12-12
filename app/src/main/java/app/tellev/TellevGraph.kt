@@ -107,10 +107,10 @@ class TellevGraph private constructor(
                 dataStore,
                 providerRegistry,
                 secretStore,
-                MediaGenSettingsStore(extensionSettingsStore),
+                MediaGenSettingsStore(extensionSettingsStore, secretStore),
                 AndroidMediaPosterExtractor,
             ),
-            mediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore),
+            mediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore, secretStore),
             enabled = { appPreferences.wechatEnabled },
         )
     }
@@ -343,7 +343,7 @@ class TellevGraph private constructor(
                 runCatching {
                     migrateLegacyComfyImageConfig(
                         secretStore,
-                        MediaGenSettingsStore(extensionSettingsStore),
+                        MediaGenSettingsStore(extensionSettingsStore, secretStore),
                     )
                 }
             }

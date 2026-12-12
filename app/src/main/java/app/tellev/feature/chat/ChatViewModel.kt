@@ -114,7 +114,7 @@ class ChatViewModel(
     private val permissionManager: ExtensionPermissionManager,
     private val externalChatWritePort: MutableExternalChatWritePort? = null,
     /** World books added to every request on top of the user's (the WeChat phone's story rules). */
-    private val extraActiveWorldBooks: (suspend () -> List<WorldBook>)? = null,
+    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
     /** Settings-screen media settings saves; a gate flip rescans the latest floor. */
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
 ) : ViewModel() {
@@ -126,7 +126,7 @@ class ChatViewModel(
      * Called once a chat session has been deleted, for data another module keeps per session
      * (the WeChat phone). Set by the root; it must not throw.
      */
-    var onSessionDeleted: ((String) -> Unit)? = null
+    var onSessionDeleted: (suspend (String) -> Unit)? = null
 
     private val sessionRuntime = ChatSessionRuntime(
         dataStore = dataStore,
@@ -163,7 +163,7 @@ class ChatViewModel(
     private val generatedImageStore = GeneratedImageStore(dataStore.layout)
     // Manual button and media auto-generation share one settings store instance.
     private val mediaSettingsStore = app.tellev.core.media.MediaGenSettingsStore(
-        app.tellev.core.extension.ExtensionSettingsStore(dataStore.layout.extensions),
+        app.tellev.core.extension.ExtensionSettingsStore(dataStore.layout.extensions), secretStore,
     )
     private val imageGenCoordinator = ChatImageGenerationCoordinator(
         dataStore, providerRegistry, secretStore, generatedImageStore, mediaSettingsStore,
@@ -241,8 +241,11 @@ class ChatViewModel(
     private val generationCoordinator = ChatGenerationCoordinator(
         dataStore, providerRegistry, promptEngine, extensionHost, sessionRuntime, runtimeResolver, memoryService,
         awaitMessagePreparations = { messageActions.awaitPreparations() },
-        onMessageFinalized = { session, messageId -> mediaCoordinator.onMessageFinalized(session, messageId) },
-        onStreamingText = { session, text, isRegeneration -> mediaCoordinator.onStreamingText(session.id, text, isRegeneration) },
+        onMessageFinalized = { session, messageId, stream -> mediaCoordinator.onMessageFinalized(session, messageId, stream) },
+        onStreamingText = { session, text, isRegeneration, stream ->
+            mediaCoordinator.onStreamingText(session.id, text, isRegeneration, stream)
+        },
+        onStreamEnded = mediaCoordinator::endStream,
     )
 
     private var characterScriptJob: Job? = null
@@ -1214,6 +1217,11 @@ class ChatViewModel(
                             }
                         }
                     }.exceptionOrNull()
+                    // Clearing a deleted session cannot depend on which failure message wins.
+                    if (listError != null && deletingCurrent && currentId !in failed) {
+                        clearToNoSession()
+                        ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHAT_CHANGED, "")
+                    }
                     // 提示。ChatUiState 只有 error 一个提示通道（后到的会顶掉先到的），
                     // 所以只发一条，按严重程度取第一个命中的。
                     when {
@@ -1221,12 +1229,6 @@ class ChatViewModel(
                             _uiState.update { it.copy(error = UiStrings.get(S.chatvm_delete_sessions_failed, failed.size, lastError?.message)) }
                         cleanupFailed.isNotEmpty() ->
                             _uiState.update { it.copy(error = UiStrings.get(S.chatvm_deleted_cleanup_failed, lastError?.message)) }
-                        listError != null && (deletingCurrent && currentId !in failed) -> {
-                            // 当前会话已删掉但刷新/切换失败：回角色选择页。
-                            if (currentId in gone || currentId in cleanupFailed) clearToNoSession()
-                            _uiState.update { it.copy(error = UiStrings.get(S.chatvm_deleted_refresh_failed, listError.message)) }
-                            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.CHAT_CHANGED, "")
-                        }
                         listError != null ->
                             _uiState.update { it.copy(error = UiStrings.get(S.chatvm_deleted_refresh_failed, listError.message)) }
                         gone.isNotEmpty() ->
@@ -1535,7 +1537,7 @@ class ChatViewModelFactory(
     private val extensionHost: ExtensionHost,
     private val permissionManager: ExtensionPermissionManager,
     private val externalChatWritePort: MutableExternalChatWritePort? = null,
-    private val extraActiveWorldBooks: (suspend () -> List<WorldBook>)? = null,
+    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
 ) : androidx.lifecycle.ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")

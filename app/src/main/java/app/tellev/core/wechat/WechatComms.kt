@@ -741,6 +741,12 @@ class WechatComms(
         val image = post.images.firstOrNull { it.id == imageId } ?: return
         if (image.prompt.isBlank()) return
         val mediaSettings = mediaSettingsStore.load()
+        if (!mediaSettings.enabled || !mediaSettings.comfyGenerationReady()) {
+            patchMomentImage(sessionId, postId, imageId) {
+                it.copy(status = WX_MEDIA_ERROR, error = UiStrings.get(S.wx_avatar_media_off))
+            }
+            return
+        }
         val modified = MediaPromptPipeline.injectCharacterTags(image.prompt, mediaSettings.characterTags).modifiedPrompt
         val isVideo = image.type == WX_MSG_VIDEO
 
@@ -789,6 +795,12 @@ class WechatComms(
         ).firstOrNull() ?: return
         val isVideo = msg.type == WX_MSG_VIDEO || tag.originalTag.startsWith("[video]", ignoreCase = true)
         val mediaSettings = mediaSettingsStore.load()
+        if (!mediaSettings.enabled || !mediaSettings.comfyGenerationReady()) {
+            patchMessage(sessionId, chatId, messageId) {
+                it.copy(mediaStatus = WX_MEDIA_ERROR, mediaError = UiStrings.get(S.wx_avatar_media_off))
+            }
+            return
+        }
         val modified = MediaPromptPipeline.injectCharacterTags(tag.rawPrompt, mediaSettings.characterTags).modifiedPrompt
 
         setMediaStatus(sessionId, chatId, messageId, WX_MEDIA_GENERATING)
@@ -958,6 +970,7 @@ class WechatComms(
         if (!enabled()) error(disabledError)
         if (prompt.isBlank()) error(UiStrings.get(S.wx_avatar_prompt_missing))
         val mediaSettings = mediaSettingsStore.load()
+        check(mediaSettings.enabled && mediaSettings.comfyGenerationReady()) { UiStrings.get(S.wx_avatar_media_off) }
         val modified = MediaPromptPipeline.injectCharacterTags(prompt, mediaSettings.characterTags).modifiedPrompt
         val output = mediaRunner.generate(modified, MEDIA_TYPE_IMAGE, consumeStyle = false)
         // 生成的图先落在 user/images/（runner 的固定去处）；头像不是聊天媒体，挪进 user/avatars/。
