@@ -1,2 +1,4 @@
 settings_language	语言
 settings_language_system	跟随系统
+settings_wechat_title	使用微信
+settings_wechat_subtitle	关闭后，聊天上下文不包含任何微信内容，微信页面不可用。

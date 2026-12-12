@@ -17,6 +17,7 @@ internal class AppearanceSettingsController(
     private val themeAccentFlow: MutableStateFlow<ThemeAccent>,
     private val chatBubbleAlphaFlow: MutableStateFlow<Float>,
     private val chatFontSizeSpFlow: MutableStateFlow<Int>,
+    private val chatImmersiveFlow: MutableStateFlow<Boolean>,
     private val interfaceStyleFlow: MutableStateFlow<InterfaceStyle> = MutableStateFlow(parseInterfaceStyle(appPreferences.interfaceStyleName)),
     private val stateFlow: MutableStateFlow<SettingsUiState>,
 ) {
@@ -64,6 +65,12 @@ internal class AppearanceSettingsController(
         stateFlow.update { it.copy(chatFontSizeSp = selected) }
     }
 
+    fun setChatImmersive(enabled: Boolean) {
+        appPreferences.chatImmersive = enabled
+        chatImmersiveFlow.value = enabled
+        stateFlow.update { it.copy(chatImmersive = enabled) }
+    }
+
     /**
      * 持久化界面语言选择。视觉刷新由调用方 recreate() Activity 完成，
      * 重建后的 Activity/ViewModel 会以新语言重新组装。
@@ -82,5 +89,12 @@ internal class AppearanceSettingsController(
     private fun ThemeAccent.displayName(): String = when (this) {
         ThemeAccent.Warm -> UiStrings.get(S.setappctl_accent_warm)
         ThemeAccent.Classic -> UiStrings.get(S.setappctl_accent_classic)
+        ThemeAccent.Mono -> UiStrings.get(S.setappctl_accent_mono)
+        ThemeAccent.Sakura -> UiStrings.get(S.setappctl_accent_sakura)
+        ThemeAccent.Forest -> UiStrings.get(S.setappctl_accent_forest)
+        ThemeAccent.Ocean -> UiStrings.get(S.setappctl_accent_ocean)
+        ThemeAccent.Lavender -> UiStrings.get(S.setappctl_accent_lavender)
+        ThemeAccent.Amber -> UiStrings.get(S.setappctl_accent_amber)
+        ThemeAccent.Midnight -> UiStrings.get(S.setappctl_accent_midnight)
     }
 }

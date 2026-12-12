@@ -3,9 +3,13 @@ package app.tellev.core.prompt
 import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.withGenerationReasoning
 import app.tellev.core.extension.LocalVariableBackend
+import app.tellev.core.extension.EjsTemplateSettings
 import app.tellev.core.extension.VariableStoreTest
+import app.tellev.core.regex.CharacterRegexApplier
+import kotlinx.serialization.json.JsonArray
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.ChatMessage
+import app.tellev.core.model.ChatSession
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.Persona
@@ -24,6 +28,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DefaultPromptEngineTest {
+    @Test fun `message EJS reads persisted globals and keeps unrelated keys`() {
+        val store = VariableStoreTest.storeWith(mutableMapOf())
+        store.setGlobal("keep", "original")
+        val engine = DefaultPromptEngine(DefaultMacroEngine().also { it.variableStore = store })
+        val character = CharacterCard("a", "Alice")
+        val session = ChatSession("s1", "test", character.id, null, emptyList())
+        val result = engine.processChatText(
+            "<% setglobalvar('chapter','two') %><%= getglobalvar('keep') %>", MessageRole.Character,
+            character, null, ChatTextProcessing.context(character, session, "User"), expandMacros = false,
+        )
+        assertEquals("original", result.text)
+        assertEquals("two", store.getGlobal("chapter"))
+        assertEquals("original", store.getGlobal("keep"))
+    }
+
     @Test
     fun `history excludes legacy and provider reasoning but retains user tags`() {
         val stored = ChatMessage("api", MessageRole.Character, "Alice", "api body", 2L)
@@ -46,6 +65,41 @@ class DefaultPromptEngineTest {
         assertTrue(text.contains("legacy body"))
         assertTrue(text.contains("api body"))
         assertTrue(text.contains("<think>literal user text</think>"))
+    }
+
+    @Test
+    fun `processChatText renders a floor's own EJS like ST render_permanent`() {
+        val session = ChatSession("s", "s", "c", null, emptyList(),
+            metadata = buildJsonObject { put("variables", buildJsonObject { put("stage", "身体记忆") }) })
+        val context = ChatTextProcessing.context(CharacterCard("c", "C"), session, "User")
+        val processed = DefaultPromptEngine().processChatText(
+            "stage=<%= getvar('stage') %>|<% setLocalVar('stage', '主动越界') %>", MessageRole.User, null, null, context)
+        assertEquals("stage=身体记忆|", processed.text)
+        // Local writes from the floor's template land in the session scope like ST's render pass.
+        assertEquals("主动越界", processed.localVariables["stage"]!!.jsonPrimitive.content)
+        // No template: the regular regex/macro path is returned as is.
+        val plain = DefaultPromptEngine().processChatText("{{user}} stays macro-expanded", MessageRole.User, CharacterCard("c", "C"), null,
+            ChatTextProcessing.context(CharacterCard("c", "C"), session, "User"))
+        assertEquals("User stays macro-expanded", plain.text)
+        // Docs: the raw pass runs before regex/macros, so text a template emits is still macro-expanded afterwards.
+        val emitted = DefaultPromptEngine().processChatText("<%= '{{user}}' %>-{{user}}", MessageRole.User, CharacterCard("c", "C"), null,
+            ChatTextProcessing.context(CharacterCard("c", "C"), session, "User"))
+        assertEquals("User-User", emitted.text)
+    }
+
+    @Test
+    fun `updateEjsSettings installs the leftover-block filter only while enabled`() {
+        val engine = DefaultPromptEngine()
+        try {
+            engine.updateEjsSettings(EjsTemplateSettings())
+            assertEquals(CharacterRegexApplier.PROMPT_TEMPLATE_FILTER, CharacterRegexApplier.promptTemplateFilter)
+            engine.updateEjsSettings(EjsTemplateSettings(filterMessageEnabled = false))
+            assertEquals(JsonArray(emptyList()), CharacterRegexApplier.promptTemplateFilter)
+            engine.updateEjsSettings(EjsTemplateSettings(enabled = false))
+            assertEquals(JsonArray(emptyList()), CharacterRegexApplier.promptTemplateFilter)
+        } finally {
+            engine.updateEjsSettings(EjsTemplateSettings(filterMessageEnabled = false))
+        }
     }
 
     @Test

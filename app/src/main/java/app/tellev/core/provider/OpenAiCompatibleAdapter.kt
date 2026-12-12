@@ -89,7 +89,17 @@ class OpenAiCompatibleAdapter(
                 StatusProbe(
                     status = ProviderStatus(
                         available = response.isSuccessful,
-                        message = if (response.isSuccessful) UiStrings.get(S.oai_status_connected) else "HTTP ${response.code}",
+                        message = if (response.isSuccessful) {
+                            UiStrings.get(S.oai_status_connected)
+                        } else {
+                            ProviderCallLog.formatFailure(
+                                response.code,
+                                request.method,
+                                request.url.toString(),
+                                body = "",
+                                fallback = "HTTP ${response.code}",
+                            )
+                        },
                     ),
                     httpCode = response.code,
                 )
@@ -123,7 +133,13 @@ class OpenAiCompatibleAdapter(
                     message = if (response.isSuccessful) {
                         UiStrings.get(S.oai_status_connected)
                     } else {
-                        response.body?.string().orEmpty().ifBlank { "HTTP ${response.code}" }
+                        ProviderCallLog.formatFailure(
+                            response.code,
+                            request.method,
+                            request.url.toString(),
+                            response.body?.string().orEmpty(),
+                            fallback = "HTTP ${response.code}",
+                        )
                     },
                 )
             }
@@ -176,11 +192,20 @@ class OpenAiCompatibleAdapter(
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
+                    // 错误消息带上状态码与请求路径：中转站返回的裸响应体（如
+                    // HTML "Page not found"）不标明是哪个端点 404 就没法排查。
+                    val body = response.body?.string().orEmpty()
                     emit(
                         GenerateChunk.Failed(
                             TellevError(
                                 code = "provider_http_${response.code}",
-                                message = response.body?.string().orEmpty().ifBlank { response.message },
+                                message = ProviderCallLog.formatFailure(
+                                    response.code,
+                                    httpRequest.method,
+                                    httpRequest.url.toString(),
+                                    body,
+                                    fallback = response.message,
+                                ),
                                 retryable = response.code in 429..599,
                             ),
                         ),

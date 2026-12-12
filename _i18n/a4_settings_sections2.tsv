@@ -14,16 +14,32 @@ setabout_qq_group	QQ 交流群：tellev酒馆交流群
 setabout_title	关于
 setabout_version	tellev v%1$s
 setapp_accent_classic	经典蓝紫
-setapp_accent_label	主题色
+setapp_accent_label	配色主题
+setapp_accent_amber	琥珀
+setapp_accent_forest	森绿
+setapp_accent_lavender	薰衣草
+setapp_accent_midnight	夜幕
+setapp_accent_mono	墨黑
+setapp_accent_ocean	海青
+setapp_accent_sakura	樱粉
 setapp_accent_warm	暖橘
 setapp_bubble_alpha	气泡不透明度：%1$d%%
 setapp_font_size	对话字号：%1$d sp
+setapp_immersive_chat	沉浸式聊天
+setapp_immersive_chat_desc	拖动对话时收起顶栏与输入栏，滚回最底部或双击消息区恢复；三条栏变为紧凑尺寸，边框极窄
 setapp_preview_text	预览：这是一段对话文字
 setapp_theme_dark	深色
 setapp_theme_light	浅色
 setapp_theme_system	跟随系统
 setapp_title	主题
 setappctl_accent_classic	经典蓝紫
+setappctl_accent_amber	琥珀
+setappctl_accent_forest	森绿
+setappctl_accent_lavender	薰衣草
+setappctl_accent_midnight	夜幕
+setappctl_accent_mono	墨黑
+setappctl_accent_ocean	海青
+setappctl_accent_sakura	樱粉
 setappctl_accent_switched	主题色已切换为%1$s。
 setappctl_accent_warm	暖橘
 setappctl_theme_dark	深色

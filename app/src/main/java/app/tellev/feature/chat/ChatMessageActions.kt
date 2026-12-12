@@ -11,6 +11,7 @@ import app.tellev.core.prompt.ChatTextProcessing
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.feature.chat.ChatSessionInit.withProcessedGreeting
+import app.tellev.feature.chat.ChatSessionInit.withScriptRebuiltGreeting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Handles operations on chat messages: swiping, editing, deleting, and message transformations.
@@ -33,6 +36,8 @@ internal class ChatMessageActions(
     private val sessionRuntime: ChatSessionRuntime,
     private val promptEngine: PromptEngine = DefaultPromptEngine(),
     private val getCurrentState: (() -> ChatUiState)? = null,
+    /** Diagnostic sink for the greeting a script's write had reverted; null in tests. */
+    private val onGreetingRebuilt: ((String) -> Unit)? = null,
 ) {
     private val preparations = java.util.concurrent.ConcurrentHashMap.newKeySet<Job>()
     private val actionOrder = Any()
@@ -61,8 +66,37 @@ internal class ChatMessageActions(
         withTimeoutOrNull(5_000L) { preparations.toList().joinAll() }
     }
 
+    /**
+     * Floor 0 after a script's swipe-array write ([applyTavernChatMessages]): the greeting is
+     * expanded again if the rebuild put the card's raw text back (see
+     * [ChatSessionInit.withScriptRebuiltGreeting]). Returns [updated] untouched when the
+     * selected text is already the expanded one.
+     */
+    suspend fun withScriptRebuiltGreeting(
+        before: ChatSession,
+        updated: ChatSession,
+        state: ChatUiState,
+        source: String?,
+    ): ChatSession {
+        val character = state.selectedCharacter ?: return updated
+        fun process() = updated.withScriptRebuiltGreeting(
+            before, character, state.selectedPersona?.name ?: "User", promptEngine, state.selectedPreset, state.globalRegexScripts,
+        )
+        val text = updated.messages.firstOrNull()?.content.orEmpty()
+        val processed = if (needsWorker(state, text)) withContext(Dispatchers.Default) { process() } else process()
+        val repaired = processed.messages.firstOrNull()
+        if (repaired != null && repaired != updated.messages.firstOrNull()) {
+            onGreetingRebuilt?.invoke(
+                "greeting repaired after a script rebuilt floor 0" + (source?.let { " from $it" } ?: "") +
+                    ": swipe ${repaired.swipeIndex}, text changed=${repaired.content != text}",
+            )
+        }
+        return processed
+    }
+
     private fun needsWorker(state: ChatUiState, text: String): Boolean {
-        if (text.length > 4096 || "{{" in text || state.globalRegexScripts.isNotEmpty()) return true
+        // "<%": the template evaluator drives a WebView and refuses the main thread.
+        if (text.length > 4096 || "{{" in text || "<%" in text || state.globalRegexScripts.isNotEmpty()) return true
         if ((state.selectedPreset?.extensions?.get("regex_scripts") as? JsonArray)?.isNotEmpty() == true) return true
         val raw = state.selectedCharacter?.raw ?: return false
         val data = raw["data"] as? JsonObject ?: raw
@@ -260,10 +294,23 @@ internal class ChatMessageActions(
         }
 
         messages[index] = updated
-        val updatedSession = session.copy(messages = messages)
+        // A script selecting another greeting gets the same expansion as a manual swipe.
+        val updatedSession = if (index == 0 && field.lowercase() == "swipe_id" && updated != original) {
+            withScriptRebuiltGreeting(session, session.copy(messages = messages), state, "setChatMessage swipe_id")
+        } else session.copy(messages = messages)
         sessionRuntime.persistSessionMutation(session, updatedSession, onSessionUpdated)
         return true
     }
+}
+
+/** Whether [updates] rebuilds floor 0 through its swipe arrays, the path that reverts a greeting. */
+internal fun rebuildsGreetingSwipes(updates: JsonArray, messageCount: Int): Boolean = updates.any { element ->
+    val update = element as? JsonObject ?: return@any false
+    val requested = update["message_id"]?.jsonPrimitive?.intOrNull ?: return@any false
+    val index = if (requested < 0) messageCount + requested else requested
+    // With `message`/`data` present the upstream takes its text branch instead.
+    index == 0 && "message" !in update && "data" !in update &&
+        listOf("swipe_id", "swipes", "swipes_data", "swipes_info").any { it in update }
 }
 
 internal fun ChatMessage.withContent(value: String): ChatMessage {

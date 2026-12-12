@@ -462,8 +462,13 @@ internal fun TavernHtmlPanel(
                 ?: sizeKey
         }
         val capPx = with(density) { maxPanelHeight.roundToPx() }
-        var displayedHeightPx by remember(heightKey, capPx, tavernRuntime.messageIndex) {
-            mutableIntStateOf((tavernRuntime.sizes?.get(sizeKey) ?: capPx).coerceIn(1, capPx))
+        // 界面型卡片（视口单位 / position:fixed）需要确定的视口高度才能排版，
+        // 面板高度保持封顶，超出的内容在面板内滚动。纯内容卡片（美化块、选项框、
+        // Markdown 长文）没有视口依赖，封顶只会把内容关进固定窗口里内滚——高度
+        // 随内容展开，由外层聊天列表整体滚动。
+        val heightCeiling = if (isViewportDependentHtml(wrappedHtml)) capPx else Int.MAX_VALUE
+        var displayedHeightPx by remember(heightKey, heightCeiling, tavernRuntime.messageIndex) {
+            mutableIntStateOf((tavernRuntime.sizes?.get(sizeKey) ?: capPx).coerceIn(1, heightCeiling))
         }
         val panelHeight = with(density) { displayedHeightPx.toDp() }
 
@@ -587,7 +592,7 @@ internal fun TavernHtmlPanel(
                     onHeight = { height ->
                         val rawHeight = (height * density.density).toInt().coerceAtLeast(1)
                         tavernRuntime.sizes?.record(sizeKey, rawHeight)
-                        val effective = rawHeight.coerceAtMost(capPx)
+                        val effective = rawHeight.coerceAtMost(heightCeiling)
                         val apply = { if (kotlin.math.abs(effective - displayedHeightPx) >= 2) displayedHeightPx = effective }
                         val binding = controller.bridge
                         if (binding != null && tavernRuntime.sizes != null) tavernRuntime.sizes.deliver(binding, apply) else apply()
@@ -615,6 +620,18 @@ internal fun Dp.coercePanelHeight(min: Dp, max: Dp): Dp =
         this > max -> max
         else -> this
     }
+
+private val viewportUnitRegex = Regex("""\d(?:[\d.]*\s*)(?:vmin|vmax|dvh|svh|lvh|dvw|svw|lvw|vh|vw)\b""")
+private val fixedPositionRegex = Regex("""position\s*:\s*fixed""", RegexOption.IGNORE_CASE)
+
+/**
+ * 「界面型」卡片判定：CSS 用到视口单位（vh/vw/dvh…）或 position:fixed 的卡片
+ * 依赖确定的视口高度排版（手机壳、整屏界面），面板必须保持封顶的视口；其余
+ * 视为「内容型」卡片，高度随内容展开。JS 把 root 高度设成 innerHeight 的卡片
+ * 两种模式表现一致（内容高 ≈ 视口高，永远碰不到封顶），无需特判。
+ */
+internal fun isViewportDependentHtml(html: String): Boolean =
+    fixedPositionRegex.containsMatchIn(html) || viewportUnitRegex.containsMatchIn(html)
 
 internal fun String.isLargeTavernFrontend(): Boolean =
     length > 1600 ||

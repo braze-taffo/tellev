@@ -29,6 +29,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.tellev.R
 import app.tellev.core.guide.GuideKind
 import app.tellev.feature.update.UpdateUiState
@@ -110,6 +114,17 @@ internal fun LazyListScope.aboutSectionItems(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.setabout_guide_onboarding))
+                }
+                // 排障入口：provider HTTP 调用日志（最近请求的状态码、路径与响应体样本）。
+                val showRunLog = remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { showRunLog.value = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.setabout_run_log))
+                }
+                if (showRunLog.value) {
+                    RunLogDialog(onDismiss = { showRunLog.value = false })
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text(

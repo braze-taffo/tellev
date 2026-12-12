@@ -8,6 +8,41 @@ interface PromptTemplateProcessor {
     val isGenerateActive: Boolean get() = true
     fun process(request: PromptTemplateRequest): PromptTemplateResult
     fun systemPromptContentFor(entry: PromptTemplateWorldEntry): String = entry.content
+
+    /**
+     * Second EJS pass over the payload scripts finalised. ST renders the final
+     * completion payload once at CHAT_COMPLETION_SETTINGS_READY — after 酒馆助手
+     * scripts inject — while tellev renders before the script stage because the
+     * token budget needs the output. Default: no-op.
+     */
+    fun renderAfterScripts(messages: List<PromptMessage>, request: PromptTemplateRequest, priorUpdates: PromptTemplateVariableUpdates): PromptTemplateResult =
+        PromptTemplateResult(messages)
+
+    /**
+     * ST-Prompt-Template's render_permanent (handler.ts handleMessageRender with
+     * raw_message_evaluation_enabled): a message's own `<% %>` is evaluated once
+     * when the floor is created and the result replaces the stored text. Default: untouched.
+     */
+    fun renderMessage(template: String, request: PromptTemplateRequest, messageContext: PromptTemplateMessageContext): MessageTemplateResult =
+        MessageTemplateResult(template)
+}
+
+/** Outcome of rendering one message's own template. */
+data class MessageTemplateResult(
+    val content: String,
+    val variableUpdates: PromptTemplateVariableUpdates = PromptTemplateVariableUpdates(),
+)
+
+/**
+ * Carried on the built prompt so the script stage can run
+ * [PromptTemplateProcessor.renderAfterScripts]. A capability handle rather than
+ * content: every instance compares equal, so two builds of the same prompt keep
+ * producing equal [PromptBuildResult]s (a lambda member would not).
+ */
+class PromptTemplateFinalizer(private val renderFn: (List<PromptMessage>) -> PromptTemplateResult) {
+    fun render(messages: List<PromptMessage>): PromptTemplateResult = renderFn(messages)
+    override fun equals(other: Any?): Boolean = other is PromptTemplateFinalizer
+    override fun hashCode(): Int = PromptTemplateFinalizer::class.java.name.hashCode()
 }
 
 /**
@@ -75,34 +110,7 @@ class DefaultPromptTemplateProcessor(
             return PromptTemplateResult(messages = request.messages)
         }
 
-        val scopes = PromptTemplateExpressionEvaluator.extractVariableScopes(request.metadata)
-        // ST-Prompt-Template's getters use the saved chat (ejs.ts), not the
-        // filtered core macro view. Its user getter also includes hidden users.
-        val templateContext = if (request.chat.isEmpty()) {
-            request.context.copy(lastMessageId = request.context.lastMessageId.ifEmpty { "-1" })
-        } else {
-            val user = request.chat.lastOrNull { it.isUser }
-            val character = request.chat.lastOrNull { !it.isUser && !it.isSystem }
-            request.context.copy(
-                lastUserMessage = user?.content.orEmpty(), lastUserMessageId = user?.id ?: -1,
-                lastCharMessage = character?.content.orEmpty(), lastCharMessageId = character?.id ?: -1,
-                lastMessageId = request.chat.last().id.toString(),
-            )
-        }
-        val state = TemplateState(
-            context = templateContext,
-            localVariables = PromptTemplateExpressionEvaluator.deepCopyMap(scopes.local),
-            globalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(scopes.global),
-            messageVariables = PromptTemplateExpressionEvaluator.deepCopyMap(
-                PromptTemplateExpressionEvaluator.messageVariableMap(request.messageVariables),
-            ),
-            initialLocalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(scopes.local),
-            initialGlobalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(scopes.global),
-            initialMessageVariables = PromptTemplateExpressionEvaluator.messageVariableMap(request.messageVariables),
-            worldCatalog = request.worldCatalog.ifEmpty { request.worldEntries },
-            currentWorldBookId = request.currentWorldBookId,
-            chatMessages = request.chat,
-        ).also(PromptTemplateExpressionEvaluator::refreshMergedVariables)
+        val state = buildState(request)
 
         val injectedMessages = PromptTemplateInstructionApplier.applyInstructionBlocks(
             request.messages.map { message -> message.copy(content = PromptTemplateParser.stripInstructionBlocks(message.content)) },
@@ -167,19 +175,94 @@ class DefaultPromptTemplateProcessor(
         return PromptTemplateResult(
             messages = resolveOutletPlaceholders(rendered),
             warnings = state.warnings.toList(),
-            variableUpdates = PromptTemplateVariableUpdates(
-                local = state.localVariables
-                    .takeIf { it != state.initialLocalVariables }
-                    ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
-                global = state.globalVariables
-                    .takeIf { it != state.initialGlobalVariables }
-                    ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
-                message = state.messageVariables
-                    .takeIf { it != state.initialMessageVariables }
-                    ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
-            ),
+            variableUpdates = variableUpdates(state),
         )
     }
+
+    /**
+     * Renders the EJS that 酒馆助手 scripts inject after the first pass (预设
+     *助手-style SPreset injections, compressed history carrying world-entry
+     * templates). Messages already rendered carry no `<%` and come back
+     * untouched, so instruction blocks and sticky-injection decay — already
+     * applied by [process] — are deliberately not repeated here. Writes persist
+     * like ST's single pass over the final payload would.
+     */
+    override fun renderAfterScripts(messages: List<PromptMessage>, request: PromptTemplateRequest, priorUpdates: PromptTemplateVariableUpdates): PromptTemplateResult {
+        if (!isGenerateActive || !ejsSettings.renderEnabled) return PromptTemplateResult(messages)
+        if (messages.none { it.content.contains("<%") || it.content.contains(OUTLET_MARKER) }) return PromptTemplateResult(messages)
+        val state = buildState(request, priorUpdates)
+        val rendered = messages.map { message ->
+            if (!message.content.contains("<%")) message
+            else message.copy(content = PromptTemplateExpressionEvaluator.renderTemplate(message.content, state, javascriptEvaluator))
+        }
+        return PromptTemplateResult(
+            messages = resolveOutletPlaceholders(rendered),
+            warnings = state.warnings.toList(),
+            variableUpdates = variableUpdates(state),
+        )
+    }
+
+    /**
+     * render_permanent: gated by render_enabled (handler.ts returns early) and
+     * raw_message_evaluation_enabled. Text without `<%` is returned untouched so
+     * the common path stays free; writes are reported like ST's render pass.
+     */
+    override fun renderMessage(template: String, request: PromptTemplateRequest, messageContext: PromptTemplateMessageContext): MessageTemplateResult {
+        if (!isGenerateActive || !ejsSettings.renderEnabled || !ejsSettings.rawMessageEvaluationEnabled || !template.contains("<%")) {
+            return MessageTemplateResult(template)
+        }
+        val state = buildState(request)
+        val content = PromptTemplateExpressionEvaluator.renderTemplate(template, state, javascriptEvaluator, messageContext = messageContext)
+        return MessageTemplateResult(content, variableUpdates(state))
+    }
+
+    /** The initial variable scopes, with an earlier pass's absolute results layered on top. */
+    private fun buildState(request: PromptTemplateRequest, prior: PromptTemplateVariableUpdates = PromptTemplateVariableUpdates()): TemplateState {
+        val scopes = PromptTemplateExpressionEvaluator.extractVariableScopes(request.metadata)
+        fun overlay(base: Map<String, Any?>, update: JsonObject?): Map<String, Any?> =
+            if (update == null) base else base + update.mapValues { PromptTemplateExpressionEvaluator.toKotlinValue(it.value) }
+        val local = overlay(scopes.local, prior.local)
+        val global = overlay(scopes.global, prior.global)
+        val message = PromptTemplateExpressionEvaluator.messageVariableMap(prior.message ?: request.messageVariables)
+        // ST-Prompt-Template's getters use the saved chat (ejs.ts), not the
+        // filtered core macro view. Its user getter also includes hidden users.
+        val templateContext = if (request.chat.isEmpty()) {
+            request.context.copy(lastMessageId = request.context.lastMessageId.ifEmpty { "-1" })
+        } else {
+            val user = request.chat.lastOrNull { it.isUser }
+            val character = request.chat.lastOrNull { !it.isUser && !it.isSystem }
+            request.context.copy(
+                lastUserMessage = user?.content.orEmpty(), lastUserMessageId = user?.id ?: -1,
+                lastCharMessage = character?.content.orEmpty(), lastCharMessageId = character?.id ?: -1,
+                lastMessageId = request.chat.last().id.toString(),
+            )
+        }
+        return TemplateState(
+            context = templateContext,
+            localVariables = PromptTemplateExpressionEvaluator.deepCopyMap(local),
+            globalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(global),
+            messageVariables = PromptTemplateExpressionEvaluator.deepCopyMap(message),
+            initialLocalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(local),
+            initialGlobalVariables = PromptTemplateExpressionEvaluator.deepCopyMap(global),
+            initialMessageVariables = message,
+            worldCatalog = request.worldCatalog.ifEmpty { request.worldEntries },
+            currentWorldBookId = request.currentWorldBookId,
+            chatMessages = request.chat,
+        ).also(PromptTemplateExpressionEvaluator::refreshMergedVariables)
+    }
+
+    /** Absolute snapshots of the scopes a pass mutated; null means untouched. */
+    private fun variableUpdates(state: TemplateState) = PromptTemplateVariableUpdates(
+        local = state.localVariables
+            .takeIf { it != state.initialLocalVariables }
+            ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
+        global = state.globalVariables
+            .takeIf { it != state.initialGlobalVariables }
+            ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
+        message = state.messageVariables
+            .takeIf { it != state.initialMessageVariables }
+            ?.let(PromptTemplateExpressionEvaluator::toJsonObject),
+    )
 
     /**
      * ST resolves {{outletPromptsInjected:key}} across message content after

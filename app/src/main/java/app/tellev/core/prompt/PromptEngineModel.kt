@@ -8,11 +8,20 @@ import app.tellev.core.model.MessageRole
 import app.tellev.core.model.Persona
 import app.tellev.core.model.WorldBook
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 
 internal const val DEFAULT_MAX_CONTEXT_TOKENS = 1_000_000
 internal const val DEFAULT_MAX_COMPLETION_TOKENS = 128 * 1_024
+
+/**
+ * The world-book token budget of a request: a quarter of the maximum context. An entry marked
+ * `ignoreBudget` is always inserted but still spends from it, so the UI that builds such entries
+ * ([app.tellev.core.wechat.WechatStoryBridge]) warns when one outgrows the budget.
+ */
+fun worldInfoBudgetFor(maxContextTokens: Int?): Int =
+    ((maxContextTokens ?: DEFAULT_MAX_CONTEXT_TOKENS).toLong() * 25L / 100L).toInt().coerceAtLeast(1)
 
 /** [PromptMessage.channel] of the main/system prompt — anchor for BEFORE_PROMPT/IN_PROMPT injections. */
 internal const val CHANNEL_MAIN = "main"
@@ -66,6 +75,18 @@ data class PromptBuildResult(
     val providerType: String,
     val diagnostics: PromptDiagnostics,
     val promptTemplateVariableUpdates: PromptTemplateVariableUpdates = PromptTemplateVariableUpdates(),
+    /**
+     * Renders the EJS that scripts inject after this prompt is built (ST does
+     * its only pass at CHAT_COMPLETION_SETTINGS_READY). Null when the template
+     * module is off or nothing in the build needed it.
+     */
+    @Transient val templateFinalizer: PromptTemplateFinalizer? = null,
+    /**
+     * App-level reminder that becomes the last message of the request after scripts ran
+     * (ChatCompletionEvents.prepare), so it is the last thing the model reads. Set by the
+     * caller for story replies only; null everywhere else.
+     */
+    @Transient val tailPrompt: String? = null,
 )
 
 @Serializable

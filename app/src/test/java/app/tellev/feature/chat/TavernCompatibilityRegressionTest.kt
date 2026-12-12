@@ -6,6 +6,7 @@ import app.tellev.core.regex.CharacterRegexApplier
 import app.tellev.core.storage.*
 import app.tellev.feature.chat.ChatSessionInit.withCharacterGreetingSwipes
 import app.tellev.feature.chat.ChatSessionInit.withProcessedGreeting
+import app.tellev.feature.chat.ChatSessionInit.withScriptRebuiltGreeting
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -90,6 +91,64 @@ class TavernCompatibilityRegressionTest {
         val processed = scriptWrite.withProcessedGreeting(c, "Bob", engine)
         assertEquals("new 2", processed.messages.first().content)
         assertEquals(processed, processed.withProcessedGreeting(c, "Bob", engine))
+    }
+
+    /** A script selecting another greeting through its swipe arrays, as MVU's init writes them. */
+    private fun swipeArraysRewrite(json: String = """[{"message_id":0,"swipe_id":2,"swipes_data":[{},{},{}]}]""") =
+        Json.parseToJsonElement(json).jsonArray
+
+    @Test fun `a script rebuilding the greeting from its swipes does not revert the expansion`() {
+        val c = card("Hi {{user}}", alternatives = listOf("second", "{{user}} again"))
+        val engine = DefaultPromptEngine()
+        val shown = session(c).withProcessedGreeting(c, "Bob", engine)
+        assertEquals("Hi Bob", shown.messages.first().content)
+        assertTrue(rebuildsGreetingSwipes(swipeArraysRewrite(), shown.messages.size))
+        // Upstream takes text and extra from the swipe arrays; slot 2 was never expanded.
+        val rebuilt = shown.copy(messages = app.tellev.core.extension.applyTavernChatMessages(shown.messages, swipeArraysRewrite()))
+        assertEquals("{{user}} again", rebuilt.messages.first().content)
+        assertEquals(JsonObject(emptyMap()), rebuilt.messages.first().metadata)
+        assertEquals(2, rebuilt.messages.first().swipeIndex)
+        val repaired = rebuilt.withScriptRebuiltGreeting(shown, c, "Bob", engine)
+        assertEquals("Bob again", repaired.messages.first().content)
+        assertEquals(repaired, repaired.withScriptRebuiltGreeting(shown, c, "Bob", engine))
+    }
+
+    /** A welcome page jumping to a greeting: setChatMessage(swipe text, 0, {swipe_id}). */
+    @Test fun `a script handing a raw swipe back to floor 0 gets the greeting expanded`() {
+        val c = card("Hi {{user}}", alternatives = listOf("second", "{{user}} again"))
+        val engine = DefaultPromptEngine()
+        val shown = session(c).withProcessedGreeting(c, "Bob", engine)
+        // The swipe it hands back is the raw one scripts read from the chat.
+        val jumped = shown.copy(messages = shown.messages.toMutableList().also {
+            it[0] = setTavernMessageSwipe(it[0], it[0].swipes[2], 2)
+        })
+        assertEquals("{{user}} again", jumped.messages.first().content)
+        val repaired = jumped.withScriptRebuiltGreeting(shown, c, "Bob", engine)
+        assertEquals("Bob again", repaired.messages.first().content)
+        assertEquals(2, repaired.messages.first().swipeIndex)
+        assertEquals(repaired, repaired.withScriptRebuiltGreeting(shown, c, "Bob", engine))
+    }
+
+    @Test fun `carrying the greeting record keeps Normal regex from running twice`() {
+        val c = card("a", listOf(script("/a$/g", "aa")))
+        val engine = DefaultPromptEngine()
+        val first = session(c).withProcessedGreeting(c, "Bob", engine)
+        assertEquals("aa", first.messages.first().content)
+        val rebuilt = first.copy(messages = app.tellev.core.extension.applyTavernChatMessages(first.messages,
+            Json.parseToJsonElement("""[{"message_id":0,"swipes_data":[{}]}]""").jsonArray))
+        assertEquals(JsonObject(emptyMap()), rebuilt.messages.first().metadata)
+        val repaired = rebuilt.withScriptRebuiltGreeting(first, c, "Bob", engine)
+        assertEquals("aa", repaired.messages.first().content)
+        assertTrue(CharacterRegexApplier.isNormalProcessed(repaired.messages.first()))
+    }
+
+    @Test fun `only swipe-array writes to floor 0 are treated as a greeting rebuild`() {
+        fun updates(json: String) = Json.parseToJsonElement(json).jsonArray
+        assertTrue(rebuildsGreetingSwipes(updates("""[{"message_id":-1,"swipe_id":1}]"""), 1))
+        assertTrue(rebuildsGreetingSwipes(swipeArraysRewrite("""[{"message_id":0,"swipes_data":[{}]}]"""), 1))
+        assertFalse(rebuildsGreetingSwipes(updates("""[{"message_id":0,"data":{"n":1}}]"""), 1))
+        assertFalse(rebuildsGreetingSwipes(updates("""[{"message_id":1,"swipes_data":[{}]}]"""), 2))
+        assertFalse(rebuildsGreetingSwipes(updates("""[{"message_id":0,"message":"x","swipes":["x"]}]"""), 1))
     }
 
     @Test fun `explicit greeting macro references the main card greeting after selecting an alternative`() {

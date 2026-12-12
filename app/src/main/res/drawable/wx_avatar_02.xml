@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 内置默认头像 2/8：固定配色的美术资源，不走 WxTokens 主题色（仅「我」可选）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:fillColor="#4C6BFF" android:pathData="M0,0h108v108h-108z"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:fillColor="#00000000" android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0"/>
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:fillColor="#00000000" android:pathData="M54,54m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M50,50a8,8 0,1 1,16 0a8,8 0,1 1,-16 0z"/></vector>

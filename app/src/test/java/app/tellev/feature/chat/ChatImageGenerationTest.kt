@@ -2,6 +2,7 @@ package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
 import app.tellev.core.extension.*
+import app.tellev.core.media.*
 import app.tellev.core.model.*
 import app.tellev.core.prompt.*
 import app.tellev.core.provider.*
@@ -44,7 +45,12 @@ class ChatImageGenerationTest {
             val secrets = TestSecrets()
             secrets.putSecret("provider-${ProviderCatalog.NOVELAI_IMAGE}-apikey", "test-token")
             ProviderConfigPersistence.saveNovelAiImageSettings(secrets, NovelAiImageSettings(model = "nai-diffusion-3", steps = 20))
-            ProviderConfigPersistence.saveComfySettings(secrets, ComfyUiSettings(workflowJson = "{}"))
+            MediaGenSettingsStore(ExtensionSettingsStore(store.layout.extensions)).save(
+                MediaGenSettings(
+                    presets = listOf(MediaGenPreset(name = "ComfyUI", workflowJson = "{}")),
+                    activePresetName = "ComfyUI",
+                ),
+            )
             ProviderConfigPersistence.saveImageEngine(secrets, ProviderCatalog.COMFYUI)
             val novel = RecordingAdapter(ProviderCatalog.NOVELAI_IMAGE)
             val comfy = RecordingAdapter(ProviderCatalog.COMFYUI)

@@ -33,6 +33,61 @@ class PromptTemplateProcessorTest {
     }
 
     @Test
+    fun `renderAfterScripts renders EJS injected by scripts on top of the build pass`() {
+        val processor = DefaultPromptTemplateProcessor()
+        val request = PromptTemplateRequest(
+            messages = listOf(PromptMessage(MessageRole.System, content = "already rendered")),
+            context = MacroContext(),
+            metadata = buildJsonObject { put("promptTemplateVariables", buildJsonObject { put("name", "tellev") }) },
+        )
+        // What the build pass wrote (e.g. setvar in the system prompt) must be visible to scripts' templates.
+        val prior = PromptTemplateVariableUpdates(local = buildJsonObject { put("stage", "标准母子距离") })
+        val injected = listOf(
+            PromptMessage(MessageRole.System, content = "already rendered"),
+            PromptMessage(MessageRole.System, content = "stage: <%= getvar('stage') %> / <%= getvar('name') + '!'%>"),
+        )
+        val result = processor.renderAfterScripts(injected, request, prior)
+        assertEquals("already rendered", result.messages[0].content)
+        assertEquals("stage: 标准母子距离 / tellev!", result.messages[1].content)
+        assertEquals(PromptTemplateVariableUpdates(), result.variableUpdates)
+        // Nothing left to render: the list comes back as is, so callers can stay identity-based.
+        val only = injected.take(1)
+        val untouched = processor.renderAfterScripts(only, request, prior)
+        assertTrue(untouched.messages === only)
+        assertEquals(PromptTemplateVariableUpdates(), untouched.variableUpdates)
+    }
+
+    @Test
+    fun `renderAfterScripts is skipped when rendering is off`() {
+        val processor = DefaultPromptTemplateProcessor(
+            ejsSettings = EjsTemplateSettings(enabled = true, generateEnabled = true, renderEnabled = false),
+        )
+        val injected = listOf(PromptMessage(MessageRole.System, content = "<%= getvar('x') %>"))
+        val result = processor.renderAfterScripts(injected, PromptTemplateRequest(injected, MacroContext(), buildJsonObject { }), PromptTemplateVariableUpdates())
+        assertTrue(result.messages === injected)
+    }
+
+    @Test
+    fun `renderMessage evaluates a floor's own EJS once and reports its writes`() {
+        val processor = DefaultPromptTemplateProcessor()
+        val request = PromptTemplateRequest(
+            messages = emptyList(),
+            context = MacroContext(),
+            metadata = buildJsonObject { put("promptTemplateLocalVariables", buildJsonObject { put("stage", "身体记忆") }) },
+        )
+        val floor = PromptTemplateMessageContext(messageId = 3, isLast = true, isUser = true)
+        val result = processor.renderMessage("stage=<%= getvar('stage') %>|<% setLocalVar('stage', '主动越界') %>", request, floor)
+        assertEquals("stage=身体记忆|", result.content)
+        assertEquals(buildJsonObject { put("stage", "主动越界") }, result.variableUpdates.local)
+        // Text without a template comes back untouched; raw evaluation off disables the pass.
+        assertEquals("plain", processor.renderMessage("plain", request, floor).content)
+        val off = DefaultPromptTemplateProcessor(
+            ejsSettings = EjsTemplateSettings(enabled = true, generateEnabled = true, renderEnabled = true, rawMessageEvaluationEnabled = false),
+        )
+        assertEquals("<%= getvar('stage') %>", off.renderMessage("<%= getvar('stage') %>", request, floor).content)
+    }
+
+    @Test
     fun `process reports unsupported helper calls`() {
         val processor = DefaultPromptTemplateProcessor()
         val result = processor.process(

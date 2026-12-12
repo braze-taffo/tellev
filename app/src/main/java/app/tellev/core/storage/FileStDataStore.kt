@@ -19,6 +19,7 @@ import app.tellev.core.storage.repository.CharacterRepository
 import app.tellev.core.storage.repository.ChatRepository
 import app.tellev.core.storage.repository.PersonaRepository
 import app.tellev.core.storage.repository.PresetRepository
+import app.tellev.core.storage.repository.SessionStatsCache
 import app.tellev.core.storage.repository.SettingsRepository
 import app.tellev.core.storage.repository.WorldBookRepository
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +111,7 @@ class FileStDataStore(
         durableFiles = durableFiles,
         chatWrites = chatWrites,
         chatChanges = mutableChatChanges,
+        statsCache = SessionStatsCache(layout.sessionStats),
     )
 
     private val presetRepository = PresetRepository(

@@ -1,0 +1,95 @@
+package app.tellev.core.wechat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.Locale
+
+class WechatTimeFormatTest {
+    private val zone = ZoneId.systemDefault()
+
+    /** 当天某点（今天 15:20）的毫秒。 */
+    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+        java.time.ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    private fun today(hour: Int, minute: Int) = millis(
+        LocalDate.now(zone).year, LocalDate.now(zone).monthValue, LocalDate.now(zone).dayOfMonth, hour, minute,
+    )
+
+    private fun now() = today(20, 0)
+
+    /** 与实现同源的本地化短时间（不写死完整字符串，JDK CLDR 版本会变）。 */
+    private fun shortTime(millis: Long, locale: Locale): String =
+        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .withLocale(locale)
+            .format(java.time.Instant.ofEpochMilli(millis).atZone(zone))
+
+    @Test fun `listTime shows a short time for the same day`() {
+        val expected = shortTime(today(15, 20), Locale.SIMPLIFIED_CHINESE)
+        val text = WechatTimeFormat.listTime(today(15, 20), now(), Locale.SIMPLIFIED_CHINESE, "昨天")
+        assertEquals(expected, text)
+        val en = WechatTimeFormat.listTime(today(8, 5), now(), Locale.ENGLISH, "Yesterday")
+        assertEquals(shortTime(today(8, 5), Locale.ENGLISH), en)
+    }
+
+    @Test fun `listTime shows the yesterday label`() {
+        val yesterday = LocalDate.now(zone).minusDays(1)
+        val text = WechatTimeFormat.listTime(
+            millis(yesterday.year, yesterday.monthValue, yesterday.dayOfMonth, 15, 20),
+            now(), Locale.SIMPLIFIED_CHINESE, "昨天",
+        )
+        assertEquals("昨天", text)
+        val en = WechatTimeFormat.listTime(
+            millis(yesterday.year, yesterday.monthValue, yesterday.dayOfMonth, 15, 20),
+            now(), Locale.ENGLISH, "Yesterday",
+        )
+        assertEquals("Yesterday", en)
+    }
+
+    @Test fun `listTime shows the weekday within six days and date beyond`() {
+        val fiveDaysAgo = LocalDate.now(zone).minusDays(5)
+        val weekday = WechatTimeFormat.listTime(
+            millis(fiveDaysAgo.year, fiveDaysAgo.monthValue, fiveDaysAgo.dayOfMonth, 9, 0),
+            now(), Locale.ENGLISH, "Yesterday",
+        )
+        assertNotEquals("Yesterday", weekday)
+        assertTrue(weekday.length <= 4) // "Mon" 等
+        // 跨年（去年同月同日）→ 带年份
+        val lastYear = LocalDate.now(zone).minusDays(30).minusYears(1).let {
+            LocalDate.now(zone).withYear(it.year).withMonth(12).withDayOfMonth(1)
+        }
+        val crossYear = WechatTimeFormat.listTime(
+            millis(lastYear.year, 6, 15, 9, 0),
+            now(), Locale.SIMPLIFIED_CHINESE, "昨天",
+        )
+        assertTrue("cross-year label should contain the year", crossYear.contains(lastYear.year.toString()))
+    }
+
+    @Test fun `separator keeps a short time on every level`() {
+        val sameDay = WechatTimeFormat.separator(today(15, 20), now(), Locale.SIMPLIFIED_CHINESE, "昨天")
+        assertEquals(shortTime(today(15, 20), Locale.SIMPLIFIED_CHINESE), sameDay)
+        val yesterday = LocalDate.now(zone).minusDays(1)
+        val sep = WechatTimeFormat.separator(
+            millis(yesterday.year, yesterday.monthValue, yesterday.dayOfMonth, 15, 20),
+            now(), Locale.SIMPLIFIED_CHINESE, "昨天",
+        )
+        assertEquals("昨天", sep.substringBefore(" ").trim())
+        assertEquals(shortTime(millis(yesterday.year, yesterday.monthValue, yesterday.dayOfMonth, 15, 20), Locale.SIMPLIFIED_CHINESE), sep.substringAfter(" "))
+    }
+
+    @Test fun `zero millis produce an empty label`() {
+        assertEquals("", WechatTimeFormat.listTime(0L, now(), Locale.SIMPLIFIED_CHINESE, "昨天"))
+        assertEquals("", WechatTimeFormat.separator(0L, now(), Locale.SIMPLIFIED_CHINESE, "昨天"))
+        assertEquals("", WechatTimeFormat.fullDateTime(0L, Locale.SIMPLIFIED_CHINESE))
+    }
+
+    @Test fun `fullDateTime is the yyyy-MM-dd HH colon mm stamp`() {
+        val fixed = millis(2026, 12, 5, 23, 20)
+        val text = WechatTimeFormat.fullDateTime(fixed, Locale.SIMPLIFIED_CHINESE)
+        assertTrue(text.startsWith("2026-12-05 23:20"))
+    }
+}

@@ -260,6 +260,8 @@ internal class CreationEngine(
             .writeTimeout(5, TimeUnit.MINUTES)
             .readTimeout(5, TimeUnit.MINUTES)
             .callTimeout(0, TimeUnit.MILLISECONDS)
+            // 创作请求与聊天走不同 client，同样纳入 provider 调用日志。
+            .addInterceptor(app.tellev.core.provider.ProviderCallLog.interceptor)
             .build())
     }
 

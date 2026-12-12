@@ -146,4 +146,34 @@ class ComfyWorkflowTemplateTest {
         )
         assertTrue(rendered.contains("%alone%"))
     }
+
+    @Test
+    fun `placeholder report splits used unused and unsupported`() {
+        val report = ComfyWorkflowTemplate.placeholderReport(workflow)
+        assertEquals(
+            listOf("model", "sampler", "scheduler", "width", "height", "steps", "scale", "denoise", "seed", "prompt", "negative_prompt", "clip_skip"),
+            report.used,
+        )
+        assertTrue(report.unused.isEmpty())
+        assertEquals(listOf("alone"), report.unsupported)
+    }
+
+    @Test
+    fun `placeholder report lists untouched supported placeholders as unused`() {
+        val report = ComfyWorkflowTemplate.placeholderReport("""{"4": {"inputs": {"text": "%prompt%"}}}""")
+        assertEquals(listOf("prompt"), report.used)
+        assertEquals(
+            ComfyWorkflowTemplate.SUPPORTED_PLACEHOLDERS.filter { it != "prompt" },
+            report.unused,
+        )
+        assertTrue(report.unsupported.isEmpty())
+    }
+
+    @Test
+    fun `placeholder report on blank workflow marks everything unused`() {
+        val report = ComfyWorkflowTemplate.placeholderReport("")
+        assertTrue(report.used.isEmpty())
+        assertTrue(report.unsupported.isEmpty())
+        assertEquals(ComfyWorkflowTemplate.SUPPORTED_PLACEHOLDERS.size, report.unused.size)
+    }
 }

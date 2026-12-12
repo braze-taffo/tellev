@@ -4,6 +4,7 @@ import app.tellev.core.extension.*
 import app.tellev.core.model.*
 import app.tellev.core.prompt.*
 import app.tellev.core.provider.*
+import app.tellev.core.regex.RegexImport
 import app.tellev.core.storage.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -110,6 +111,16 @@ class CompatibilityRepairTest {
         replace("preset", 9); store.selectPreset(PresetCategory.OpenAi, "A")
         assertEquals(8, ChatTavernStorage.call("getVariables", payload(), store, state, runtime)["variables"]!!.jsonObject["value"]!!.jsonPrimitive.int)
         assertEquals(9, store.readPreset(PresetCategory.OpenAi, "B")!!.extensions["tavern_helper"]!!.jsonObject["variables"]!!.jsonObject["value"]!!.jsonPrimitive.int)
+    }
+
+    @Test fun `getCharacterRegexScripts serves raw card scripts by current name or id`() = fixture { store, state, runtime ->
+        suspend fun read(name: String) = ChatTavernStorage.call("getCharacterRegexScripts", buildJsonObject { put("name", name) }, store, state, runtime)["regex_scripts"]
+        assertEquals(JsonArray(emptyList()), read("current"))
+        val scripts = Json.parseToJsonElement("""[{"id":"r1","scriptName":"PC","findRegex":"/a/g","replaceString":"b","placement":[2]}]""").jsonArray
+        store.saveCharacter(RegexImport.withScripts(state.value.selectedCharacter!!, scripts))
+        assertEquals(scripts, read("current"))
+        assertEquals(scripts, read("Fixture"))
+        assertEquals(scripts, read("fixture"))
     }
 
     @Test fun `worldbook rebinding saves raw character and chat metadata and activates bound disabled books`() = fixture { store, state, runtime ->

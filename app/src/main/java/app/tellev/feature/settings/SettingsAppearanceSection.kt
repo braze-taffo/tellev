@@ -2,18 +2,24 @@ package app.tellev.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -24,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.ui.theme.ThemeAccent
 import app.tellev.ui.theme.ThemeMode
+import app.tellev.ui.theme.darkColors
+import app.tellev.ui.theme.isDarkTheme
 import app.tellev.ui.theme.lightColors
 import kotlin.math.roundToInt
 
@@ -79,57 +88,68 @@ internal fun ThemeOption(
     }
 }
 
-/** Like [ThemeOption] but shows a two-dot swatch (primary + container) of the
- *  palette instead of an icon, so the choice is visible at a glance. */
+/** Full-palette preview card: mini chat bubbles over the theme's own
+ *  background, so the whole look (not just the accent) is visible at a glance. */
 @Composable
-internal fun AccentOption(
+internal fun ThemeCard(
     accent: ThemeAccent,
     label: String,
     selected: Boolean,
+    dark: Boolean,
     onClick: () -> Unit,
 ) {
-    val scheme = accent.lightColors()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-        ),
+    val scheme = if (dark) accent.darkColors() else accent.lightColors()
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.outlineVariant
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .height(88.dp)
+            .clip(shape)
+            .background(scheme.background)
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .selectable(selected = selected, onClick = onClick),
     ) {
-        Row(
+        // 迷你预览：对方气泡（左上）/ 我的气泡（右下），高低错开
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(
-                selected = selected,
-                onClick = onClick,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(modifier = Modifier.width(30.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .align(Alignment.CenterStart)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .align(Alignment.CenterEnd)
-                        .clip(CircleShape)
-                        .background(scheme.primary),
+                .padding(start = 8.dp, top = 8.dp)
+                .width(40.dp)
+                .height(14.dp)
+                .background(scheme.surfaceVariant, RoundedCornerShape(4.dp)),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 8.dp, top = 12.dp)
+                .width(40.dp)
+                .height(14.dp)
+                .background(scheme.primaryContainer, RoundedCornerShape(4.dp)),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onBackground,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 6.dp),
+        )
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(16.dp)
+                    .background(scheme.background, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = scheme.primary,
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-            )
         }
     }
 }
@@ -140,6 +160,7 @@ internal fun LazyListScope.appearanceSectionItems(
     onSetThemeAccent: (ThemeAccent) -> Unit,
     onSetChatBubbleAlpha: (Float) -> Unit,
     onSetChatFontSizeSp: (Int) -> Unit,
+    onSetChatImmersive: (Boolean) -> Unit,
     onSetInterfaceStyle: (app.tellev.ui.theme.InterfaceStyle) -> Unit,
 ) {
     item(key = "theme_header") {
@@ -202,22 +223,58 @@ internal fun LazyListScope.appearanceSectionItems(
     }
 
     item(key = "accent_options") {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AccentOption(
-                accent = ThemeAccent.Warm,
-                label = stringResource(R.string.setapp_accent_warm),
-                selected = state.themeAccent == ThemeAccent.Warm,
-                onClick = { onSetThemeAccent(ThemeAccent.Warm) },
-            )
-            AccentOption(
-                accent = ThemeAccent.Classic,
-                label = stringResource(R.string.setapp_accent_classic),
-                selected = state.themeAccent == ThemeAccent.Classic,
-                onClick = { onSetThemeAccent(ThemeAccent.Classic) },
-            )
+        val dark = state.themeMode.isDarkTheme(isSystemInDarkTheme())
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ThemeAccent.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { accent ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            ThemeCard(
+                                accent = accent,
+                                label = accentCardLabel(accent),
+                                selected = state.themeAccent == accent,
+                                dark = dark,
+                                onClick = { onSetThemeAccent(accent) },
+                            )
+                        }
+                    }
+                    // 不足 3 个的最后一行补空位，保证每张卡等宽
+                    repeat(3 - row.size) {
+                        Box(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 
+    }
+
+    item(key = "chat_immersive") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.setapp_immersive_chat),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(R.string.setapp_immersive_chat_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = state.chatImmersive,
+                onCheckedChange = onSetChatImmersive,
+            )
+        }
     }
 
     item(key = "bubble_alpha") {
@@ -261,3 +318,18 @@ internal fun LazyListScope.appearanceSectionItems(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     }
 }
+
+@Composable
+private fun accentCardLabel(accent: ThemeAccent): String = stringResource(
+    when (accent) {
+        ThemeAccent.Warm -> R.string.setapp_accent_warm
+        ThemeAccent.Classic -> R.string.setapp_accent_classic
+        ThemeAccent.Mono -> R.string.setapp_accent_mono
+        ThemeAccent.Sakura -> R.string.setapp_accent_sakura
+        ThemeAccent.Forest -> R.string.setapp_accent_forest
+        ThemeAccent.Ocean -> R.string.setapp_accent_ocean
+        ThemeAccent.Lavender -> R.string.setapp_accent_lavender
+        ThemeAccent.Amber -> R.string.setapp_accent_amber
+        ThemeAccent.Midnight -> R.string.setapp_accent_midnight
+    }
+)

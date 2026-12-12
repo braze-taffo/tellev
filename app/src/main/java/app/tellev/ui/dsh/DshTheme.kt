@@ -1,30 +1,20 @@
 package app.tellev.ui.dsh
 
-import android.app.Activity
-import android.content.ContextWrapper
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 
 /**
  * DeepSeek Harness 官方设计 token 逐值复刻。
@@ -288,62 +278,5 @@ internal val DshShapes = Shapes(
 /**
  * DSH 可选主题：提供 dsh 调色板并把 dsh tokens 铺进 Material3，
  * 让对话框/菜单/输入框等 Material 组件与自绘元素共用同一套 tokens。
- * The application keeps the classic theme as its default option.
+ * 应用入口（TellevTheme）负责接线，本文件只提供 palette/typography/shapes。
  */
-@Composable
-fun DshTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
-    val palette = if (darkTheme) DshDarkPalette else DshLightPalette
-    SystemBarAppearance(palette, darkTheme)
-    CompositionLocalProvider(LocalDshPalette provides palette) {
-        MaterialTheme(
-            colorScheme = palette.toMaterialScheme(),
-            typography = DshTypography,
-            shapes = DshShapes,
-            content = content,
-        )
-    }
-}
-
-/** 系统栏取色：状态栏贴页面底色、导航栏贴一层底色，图标明暗随主题。 */
-@Suppress("DEPRECATION")
-@Composable
-private fun SystemBarAppearance(palette: DshPalette, darkTheme: Boolean) {
-    val view = LocalView.current
-    val context = LocalContext.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
-                .filterIsInstance<Activity>().firstOrNull()
-            if (activity != null) {
-                // Pre-Android 15 windows still draw opaque system bars. Match
-                // them to the page; on newer edge-to-edge windows only icon
-                // appearance needs updating when the in-app theme changes.
-                activity.window.statusBarColor = palette.bgBase.toArgb()
-                activity.window.navigationBarColor = palette.bgLayer1.toArgb()
-                WindowCompat.getInsetsController(activity.window, view).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
-                }
-            }
-        }
-    }
-}
-
-/** App-wide theme preference; persisted as its name in AppPreferences. */
-enum class ThemeMode {
-    Light, Dark, System,
-}
-
-fun ThemeMode.isDarkTheme(systemInDark: Boolean): Boolean = when (this) {
-    ThemeMode.Light -> false
-    ThemeMode.Dark -> true
-    ThemeMode.System -> systemInDark
-}
-
-/** Tolerant parse for values read from storage; unknown names fall back to System. */
-fun parseThemeMode(name: String?): ThemeMode =
-    if (name == null) ThemeMode.System
-    else runCatching { ThemeMode.valueOf(name) }.getOrDefault(ThemeMode.System)

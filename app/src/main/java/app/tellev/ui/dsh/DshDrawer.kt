@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -63,6 +64,7 @@ fun DshDrawer(
     onNewSession: () -> Unit,
     onOpenSession: (String) -> Unit,
     onDeleteSession: (ChatSessionSummary) -> Unit,
+    onManageSessions: (() -> Unit)? = null,
     onOpenPlugins: () -> Unit,
     onOpenSettings: () -> Unit,
     drawerState: androidx.compose.material3.DrawerState,
@@ -207,6 +209,31 @@ fun DshDrawer(
                         }
                     }
 
+                    // 会话管理面板入口（经典界面顶栏同款面板）。
+                    if (onManageSessions != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onManageSessions)
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.ManageSearch,
+                                contentDescription = null,
+                                tint = Dsh.textPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                stringResource(R.string.chat_drawer_manage_sessions),
+                                fontSize = 15.sp,
+                                color = Dsh.textPrimary,
+                            )
+                        }
+                    }
+
                     // Settings remains reachable from the drawer.
                     Row(
                         modifier = Modifier
@@ -253,7 +280,7 @@ private fun DshSessionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = session.title,
+            text = session.displayTitle,
             fontSize = 14.sp,
             fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
             color = Dsh.textPrimary,

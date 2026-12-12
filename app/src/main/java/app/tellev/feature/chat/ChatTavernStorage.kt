@@ -2,6 +2,7 @@ package app.tellev.feature.chat
 
 import app.tellev.core.extension.CharacterTavernHelperScripts
 import app.tellev.core.model.*
+import app.tellev.core.regex.RegexImport
 import app.tellev.core.storage.StDataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -114,6 +115,19 @@ internal object ChatTavernStorage {
                         put("primary", primary?.let(::JsonPrimitive) ?: JsonNull)
                         put("additional", JsonArray(names.filter { it != primary }.map(::JsonPrimitive)))
                     }
+                }
+                // Synchronous twin of GET /api/characters/{id}/regex: SillyTavern's
+                // getTavernRegexes is a plain function and scripts such as
+                // Plot-Advancement's SN3 call it without await.
+                "getCharacterRegexScripts" -> {
+                    val name = payload["name"]?.jsonPrimitive?.content ?: "current"
+                    val id = if (name == "current") requireNotNull(character).id else {
+                        store.listCharacters().firstOrNull { it.name == name || it.id == name }?.id
+                            ?: error("Character not found: $name")
+                    }
+                    // Always read the store like the async /regex route, so a
+                    // replaceTavernRegexes earlier in the same script is visible.
+                    buildJsonObject { put("regex_scripts", store.readCharacter(id)?.let(RegexImport::scripts) ?: JsonArray(emptyList())) }
                 }
                 "rebindCharWorldbooks" -> {
                     require(payload["name"]?.jsonPrimitive?.content == "current") { "Only current character rebinding is supported upstream" }

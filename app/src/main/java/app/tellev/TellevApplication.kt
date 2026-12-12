@@ -28,5 +28,9 @@ class TellevApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(128L * 1024 * 1024)
                     .build()
             }
+            .components {
+                // Coil 2.x 不支持 data URI（风格缩略图等存的是 data URL），补一个 fetcher
+                add(DataUriFetcher.Factory())
+            }
             .build()
 }

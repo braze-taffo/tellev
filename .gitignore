@@ -9,4 +9,8 @@ captures/
 *.iml
 backup-*/
 .keystore/
+signing.properties
 
+# Personal AI-assistant config, kept local-only
+CLAUDE.md
+.claude/

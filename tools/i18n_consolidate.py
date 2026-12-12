@@ -83,15 +83,31 @@ def kotlin_escape(value: str) -> str:
 
 def referenced_keys() -> set[str]:
     refs: set[str] = set()
-    pat_r = re.compile(r"R\.string\.([a-z][a-z0-9_]*)")
+    # Exclude framework resources (android.R.string.ok etc.) via lookbehind.
+    pat_r = re.compile(r"(?<!android\.)R\.string\.([a-z][a-z0-9_]*)")
     pat_s = re.compile(r"\bS\.([a-z][a-z0-9_]*)\b")
     for kt in SRC_DIR.rglob("*.kt"):
+        # Skip the generated file entirely: it regenerates from the TSVs, and a removed
+        # key would otherwise keep "being referenced" by its own previous output.
+        if kt == GEN_KT:
+            continue
         text = kt.read_text(encoding="utf-8")
         refs.update(pat_r.findall(text))
         # S constants live in app.tellev.core.i18n; skip S.kt itself (its map holds keys as strings).
         if kt.name != "S.kt":
             refs.update(m for m in pat_s.findall(text) if m not in ("idByName", "fallbackZh"))
     return refs
+
+def external_resource_keys() -> set[str]:
+    """Keys defined in hand-maintained resource files outside this pipeline
+    (e.g. values/ui_atmosphere.xml). They resolve at build time without TSV
+    rows, so the dangling-reference check must not demand them here."""
+    keys: set[str] = set()
+    for xml in RES_DIR.glob("values*/*.xml"):
+        if xml.name == "strings.xml":
+            continue
+        keys.update(re.findall(r'<string name="([^"]+)"', xml.read_text(encoding="utf-8")))
+    return keys
 
 def main() -> None:
     entries: dict[str, str] = {}
@@ -128,9 +144,13 @@ def main() -> None:
                 fail(f"{key}: mixes positional placeholders with bare % tokens (fix manually)")
 
     used = referenced_keys()
-    dangling = sorted(used - set(entries))
+    external = external_resource_keys()
+    dangling = sorted((used - set(entries)) - external)
     if dangling:
         fail(f"code references keys missing from TSVs: {dangling}")
+    outside = sorted((used & external) & set(entries))
+    if outside:
+        fail(f"keys defined both in TSVs and external resource files (would duplicate resources): {outside}")
     unused = sorted(set(entries) - used)
     if unused:
         print(f"WARN: {len(unused)} TSV keys not referenced in code (dead entries): {unused}")

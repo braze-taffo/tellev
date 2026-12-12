@@ -8,6 +8,8 @@ import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -24,6 +26,27 @@ object CharacterRegexApplier {
     private const val SLASH_COMMAND = 3
     private const val WORLD_INFO = 5
     @Volatile internal var scriptBudgetMs: Long = 1_000L
+
+    /**
+     * ST-Prompt-Template's filter_message_enabled (handler.ts handleFilterInstall →
+     * activateRegex `/<%[\s\S]*?%>/g` → ``): a temporary global rule, prompt only,
+     * on user/assistant/reasoning, that strips leftover EJS blocks from what is
+     * sent. The stored floor itself is formatted by render_permanent instead.
+     * Installed by DefaultPromptEngine.updateEjsSettings; empty while off.
+     */
+    @Volatile internal var promptTemplateFilter: JsonArray = JsonArray(emptyList())
+    internal val PROMPT_TEMPLATE_FILTER: JsonArray = JsonArray(listOf(buildJsonObject {
+        put("id", JsonPrimitive("prompt-template-ejs-filter"))
+        // ST marks its temporary rules with a zero-width space.
+        put("scriptName", JsonPrimitive("\u200bprompt-template-ejs-filter"))
+        put("findRegex", JsonPrimitive("/<%(?![%])([\\s\\S]*?)(?<!%)%>/g"))
+        put("replaceString", JsonPrimitive(""))
+        put("trimStrings", JsonArray(emptyList()))
+        put("placement", JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(2), JsonPrimitive(6))))
+        put("disabled", JsonPrimitive(false))
+        put("markdownOnly", JsonPrimitive(false))
+        put("promptOnly", JsonPrimitive(true))
+    }))
 
     enum class RegexPhase { Normal, Display, Prompt }
 
@@ -186,8 +209,9 @@ object CharacterRegexApplier {
             ?: JsonArray(emptyList())
         val presetScripts = context.preset?.extensions?.arrayValue("regex_scripts")
             ?: JsonArray(emptyList())
-        // Matches ST's effective order and makes conflicts deterministic.
-        val scripts = context.globalScripts + presetScripts + cardScripts
+        // Matches ST's effective order and makes conflicts deterministic. The
+        // template filter sits after the user's global rules like ST's push().
+        val scripts = context.globalScripts + promptTemplateFilter + presetScripts + cardScripts
         val characterName = context.character?.name.orEmpty().ifBlank { "Character" }
 
         return scripts.fold(text) { current, scriptElement ->
