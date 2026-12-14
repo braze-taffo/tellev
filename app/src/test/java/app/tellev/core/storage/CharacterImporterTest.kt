@@ -478,4 +478,25 @@ class CharacterImporterTest {
         assertEquals(1, entry.delayUntilRecursion)
         assertTrue(entry.ignoreBudget)
     }
+
+    @Test fun embeddedProbabilityRoundsClampsAndFallsBackWithoutChangingSourcePrecedence() {
+        val fields = listOf(
+            """"probability":50.5""", """"extensions":{"probability":"51.5"},"probability":20""",
+            """"extensions":{"probability":"NaN"},"probability":35""", """"probability":0""",
+            """"probability":100.0""", """"probability":-3""", """"probability":112""", """"enabled":true""",
+            """"probability":"Infinity"""", """"probability":"11.6"""",
+        )
+        val rows = fields.mapIndexed { n, field -> """{"id":$n,"constant":true,"content":"test",$field}""" }
+        val card = importer.importFromJson("""{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"sample","character_book":{"entries":[${rows.joinToString()}]}}}""")
+        val entries = card.characterBook!!.entries
+        val expected = listOf(50, 52, 35, 0, 100, 0, 100, 100, 100, 12)
+        assertEquals(expected, entries.map { it.probability })
+        val roundTrip = importer.importFromJson(CharacterExporter().exportToJson(card))
+        assertEquals(expected, roundTrip.characterBook!!.entries.map { it.probability })
+        val scanner = app.tellev.core.prompt.WorldInfoScanner(random = { 0.75 })
+        fun hits(enabled: Boolean) = scanner.scan(listOf(entries.first().copy(useProbability = enabled)),
+            "", { _, text -> text }).allActivated.size
+        assertEquals(0, hits(true))
+        assertEquals(1, hits(false))
+    }
 }

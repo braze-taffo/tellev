@@ -2,12 +2,14 @@ package app.tellev.core.extension.router
 
 import app.tellev.core.extension.EjsTemplateSettings
 import app.tellev.core.extension.ExtensionSettingsStore
+import app.tellev.core.extension.PartialSettingsSave
 import app.tellev.core.extension.TavernHelperSettings
 import app.tellev.core.extension.VirtualApiRequest
 import app.tellev.core.extension.VirtualApiResponse
 import app.tellev.core.model.GroupChat
 import app.tellev.core.model.Persona
 import app.tellev.core.storage.StDataStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -115,8 +117,9 @@ internal class PersonaAndExtensionApiHandler(
     suspend fun handleStGetSettings(): VirtualApiResponse {
         val worldNames = dataStore.listWorldBooks().map { it.id }
         val characters = runCatching { dataStore.listCharacters() }.getOrDefault(emptyList())
-        val ejsSettings = settingsStore?.readEjsTemplateSettings()
-        val tavernHelperSettings = settingsStore?.readTavernHelperSettings()
+        val settings = settingsStore?.compat?.snapshot()
+        val ejsSettings = settings?.ejs
+        val tavernHelperSettings = settings?.helper
         val body = buildJsonObject {
             putJsonArray("world_names") {
                 for (w in worldNames) add(JsonPrimitive(w))
@@ -143,19 +146,18 @@ internal class PersonaAndExtensionApiHandler(
 
     suspend fun handleStSaveSettings(request: VirtualApiRequest): VirtualApiResponse {
         val bodyObj = parseBodyAsJsonObject(request, json)
-        val store = settingsStore
-        if (store != null) {
-            bodyObj["EjsTemplate"]?.let { elem ->
-                runCatching {
-                    val s = json.decodeFromJsonElement(EjsTemplateSettings.serializer(), elem)
-                    store.saveEjsTemplateSettings(s)
-                }
-            }
-            bodyObj["tavern_helper"]?.let { elem ->
-                runCatching {
-                    val s = json.decodeFromJsonElement(TavernHelperSettings.serializer(), elem)
-                    store.saveTavernHelperSettings(s)
-                }
+        if ("EjsTemplate" in bodyObj || "tavern_helper" in bodyObj) {
+            val store = settingsStore ?: return errorResponse(503, "Extension settings unavailable", json)
+            try {
+                store.compat.patch(bodyObj)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                return errorResponse(400, "Invalid compatibility settings", json)
+            } catch (e: PartialSettingsSave) {
+                return errorResponse(500, "Settings save partial: EjsTemplate saved, tavern_helper failed", json)
+            } catch (e: java.io.IOException) {
+                return errorResponse(500, "Could not persist or apply extension settings", json)
             }
         }
         return jsonResponse(200, buildJsonObject { put("ok", true) }, json)

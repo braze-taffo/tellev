@@ -1,40 +1,53 @@
-<!-- release-version: 1.7.1.10 -->
+<!-- release-version: 1.7.2 -->
 
-## 1.7.1.10: Smoother streaming and reasoning display
+## 1.7.2 · WeChat in each session
 
-Plain Markdown replies now update in place while streaming instead of reloading the bubble. Unclosed `<think>` and `<reasoning>` blocks stay inside the collapsible reasoning section during streaming and when you tap Stop, and deleting newly sent or system messages no longer reports false conflicts.
-
-<!-- where -->
-- Chat → Streaming reply bubble and Reasoning section
-- Chat → Message menu → Delete / Stop
-
-<!-- steps -->
-1. Send a message to read replies as they stream in place, and tap the reasoning header to expand or collapse thoughts at any time.
-2. Tap "Stop" during generation if needed; unfinished `<think>` or `<reasoning>` text stays in the reasoning section instead of leaking into the reply body.
-3. Swipe to newly added character greetings with normal regex rules applied, or delete newly created messages directly from the menu.
-
-## Multi-turn images and provider compatibility
-
-Images stay attached to the exact turn where they were sent across OpenAI-compatible, OpenRouter, Anthropic and Gemini vision requests, with improved handling for relay reasoning fields and in-stream error frames.
+Each chat session has its own virtual phone with separate contacts, group chats and Moments.
 
 <!-- where -->
-- Chat → Attach image and send
-- Settings → Model services (OpenAI-compatible / OpenRouter / Anthropic / Gemini)
+- WeChat → Contacts → Add contact
+- WeChat → Discover → Moments
 
 <!-- steps -->
-1. Attach an image in Chat with text or on its own; images from earlier turns stay on their original floors without repeating on later messages.
-2. Connect through OpenRouter or OpenAI-compatible relays and read both `reasoning` and `reasoning_content` automatically in the reasoning section.
-3. Check the displayed error message directly whenever a relay reports rate limits or upstream failures inside an HTTP 200 stream.
+1. Open a chat session, then add a contact in WeChat. Under Me, you can also generate contacts from world book entries with AI.
+2. Chat once in the main conversation. A reply with a time tag sets the phone clock. You can also tap the time notice to set it manually.
+3. Open a contact to chat or post in Moments. To disable the phone, turn off Use WeChat in Settings → Models and presets.
 
-## TavernHelper, MVU and Creation stability
+## Illustrate replies automatically
 
-MVU and TavernHelper cards no longer wait 15 seconds on turns without variable updates, helper scripts gain generation-stop controls, event constants and runtime permission prompts, and AI Creation batches draft saves so typing stays responsive.
+ComfyUI can turn [image]description[/image] into an image. Without a workflow, the tag stays visible as text.
 
 <!-- where -->
-- Chat → Character card scripts and frontend bubbles
-- Extensions → Permission prompt / Creation → Character and Worldbook editor
+- Settings → Models and presets → Image gen (engine & model) → Connect
+- Chat input → More tools → Media preview
 
 <!-- steps -->
-1. Chat with MVU or interactive frontend cards as usual; turns without variable writes finish immediately and helper generations can be stopped cleanly.
-2. Review and approve or deny the prompt when an imported SillyTavern extension requests provider or network access at runtime.
-3. Edit drafts or stop long source extraction in Creation at any time; pending edits and verified chunks are saved automatically before closing or exporting.
+1. Create a preset, enter your ComfyUI URL and load an API-format workflow JSON. Try it on the Test tab.
+2. Use Basic to control automatic generation. For manual images, choose ComfyUI or NovelAI.
+3. In Media preview, browse by message or retry failed items. Open Library for all images and videos in this session.
+
+## Quick replies and immersive chat
+
+Save phrases as buttons and hide the controls while reading a long conversation.
+
+<!-- where -->
+- Chat → More options → Manage quick replies
+- Settings → Appearance → Immersive chat
+
+<!-- steps -->
+1. Add an insert reply, then tap its button above the input bar. For a reply that asks for extra text, place %input% where that text should go.
+2. Tap Sessions in the chat header to check message counts or switch sessions.
+3. Immersive chat is off by default. Once enabled, scroll away from the bottom to hide the bars. Double-tap the message area or return to the bottom to restore them.
+
+## Preset regex and request logs
+
+Toggle rules bundled with your preset. If a model request fails, check its status code and duration.
+
+<!-- where -->
+- Extensions → Preset regex
+- Settings → Data → About → Run log
+
+<!-- steps -->
+1. Select a preset with embedded rules, then toggle them in Extensions. Global rules run first, followed by preset and character rules.
+2. When you change Tavern Helper settings, active character scripts receive the new settings.
+3. Check recent requests in Run log. Saved logs and exported summaries omit request and response bodies.

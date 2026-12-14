@@ -92,6 +92,32 @@ class CharacterScriptWebViewTest {
         }
     }
 
+    @Test fun settingsApiUpdatesAlreadyLoadedRuntime() = runBlocking {
+        val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
+        val host = graph.extensionHost as WebViewJsExtensionHost
+        val id = "settings-test-${UUID.randomUUID()}"
+        val original = graph.extensionSettingsStore.readEjsTemplateSettings()
+        try {
+            host.load(ExtensionManifest(id = id), "window.testInstance = 'same';")
+            val request = VirtualApiRequest("POST", "/api/settings/save",
+                body = """{"EjsTemplate":{"enabled":${!original.enabled}}}""")
+            assertEquals(200, graph.apiRouter.route(request).status)
+            withTimeout(5_000) {
+                while (host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled") != (!original.enabled).toString()) {
+                    delay(30)
+                }
+            }
+            assertEquals("true", host.evaluateRuntime(id, "window.testInstance === 'same'"))
+            assertEquals(!original.enabled, graph.extensionSettingsStore.readEjsTemplateSettings().enabled)
+            host.unload(id)
+            host.load(ExtensionManifest(id = id), "export {};")
+            assertEquals((!original.enabled).toString(), host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled"))
+        } finally {
+            host.unload(id)
+            graph.applyEjsTemplateSettings(original)
+        }
+    }
+
     @Test
     fun scriptsUseOwnFramesAndOriginScopedStorage() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)

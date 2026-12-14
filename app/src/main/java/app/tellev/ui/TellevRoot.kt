@@ -203,7 +203,6 @@ fun TellevRoot() {
             permissionManager = graph.permissionManager,
             settingsStore = graph.extensionSettingsStore,
             secretStore = graph.secretStore,
-            promptEngine = graph.promptEngine,
         ),
     )
 

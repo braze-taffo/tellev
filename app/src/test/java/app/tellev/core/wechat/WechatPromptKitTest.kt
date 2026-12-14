@@ -932,4 +932,17 @@ class WechatPromptKitTest {
         assertTrue(turn.contains("不要催 阿测 睡觉，也不要用晚安收尾——除非 TA 自己说了要睡。"))
         assertFalse(turn.contains("{{"))
     }
+
+    @Test fun momentsLimitOnlyChangesContentThatUsesTheFeed() {
+        val posts = (1..12).map { WxMomentPost("$it", it, "", "post".repeat(it * 10)) }
+        val phone = storyPhone().copy(moments = posts)
+        fun estimate(limit: Int, rules: String, data: WechatData = phone) =
+            WechatPromptKit.storyEntryContent(rules, data, 200, limit)
+                ?.let { app.tellev.core.prompt.TokenBudget.estimateTokens(it) } ?: 0
+        val counts = listOf(1, 10, 1).map { estimate(it, "{{wxMoments}}") }
+        assertTrue(counts[1] > counts[0])
+        assertEquals(counts.first(), counts.last())
+        assertEquals(estimate(1, "{{wxMe}}"), estimate(10, "{{wxMe}}"))
+        assertEquals(0, estimate(10, "{{wxMoments}}", WechatData()))
+    }
 }

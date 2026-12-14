@@ -1115,6 +1115,22 @@ private val PromptDraftSaver = mapSaver(
 )
 
 @Composable
+internal fun rememberStoryInjectionTokens(
+    phone: WechatData,
+    rules: String,
+    injectMax: String,
+    injectMaxMoments: String,
+    settings: WechatSettings,
+): Int {
+    val maxNow = injectMax.toIntOrNull()?.coerceIn(1, 5000) ?: settings.storyInjectMaxMessages
+    val momentsNow = injectMaxMoments.toIntOrNull()?.coerceIn(1, 200) ?: settings.storyInjectMaxMoments
+    return remember(phone, rules, maxNow, momentsNow) {
+        WechatPromptKit.storyEntryContent(rules, phone, maxNow, momentsNow)
+            ?.let { TokenBudget.estimateTokens(it) } ?: 0
+    }
+}
+
+@Composable
 private fun WechatPromptSettingsPage(viewModel: WechatViewModel, settings: WechatSettings, onBack: () -> Unit) {
     // 即改即存：draft 只在进页时初始化一次，每次修改由 DebouncedAutoSaveEffect 落盘。
     // 不再以 settings 作 rememberSaveable key——否则落盘后 settings 更新会重建
@@ -1244,13 +1260,9 @@ private fun WechatPromptSettingsPage(viewModel: WechatViewModel, settings: Wecha
             // counted in. Red once it outgrows the budget: it goes in regardless, and being first
             // in the budget's order it leaves none of it to the other entries.
             val phone by viewModel.data.collectAsState()
-            val maxNow = injectMax.toIntOrNull()?.coerceIn(1, 5000) ?: settings.storyInjectMaxMessages
-            val injectTokens = remember(phone, draft, maxNow) {
-                WechatPromptKit.storyEntryContent(
-                    draft.text(WechatPromptSlot.STORY), phone, maxNow,
-                    injectMaxMoments.toIntOrNull()?.coerceIn(1, 200) ?: settings.storyInjectMaxMoments,
-                )?.let { TokenBudget.estimateTokens(it) } ?: 0
-            }
+            val injectTokens = rememberStoryInjectionTokens(
+                phone, draft.text(WechatPromptSlot.STORY), injectMax, injectMaxMoments, settings,
+            )
             val budget = viewModel.storyWorldInfoBudget()
             val over = budget != null && injectTokens > budget
             Text(

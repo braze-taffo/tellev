@@ -169,7 +169,6 @@ class HordeAdapter(
         } finally {
             submitCallGuard.complete()
         }
-        submitCallGuard.complete()
 
         // Step 2: Poll for completion
         val maxAttempts = 120 // 10 minutes at 5-second intervals
@@ -248,11 +247,6 @@ class HordeAdapter(
                             }
                             return@flow
                         }
-
-                        // Still processing - emit a status update as empty delta (optional)
-                        val waitTime = statusObj["wait_time"]?.jsonPrimitive?.contentOrNull
-                        val queuePosition = statusObj["queue_position"]?.jsonPrimitive?.contentOrNull
-                        // Could emit a progress indicator here if needed
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

@@ -159,21 +159,13 @@ class TellevGraph private constructor(
      * suspend).
      */
     suspend fun applyEjsTemplateSettings(settings: EjsTemplateSettings) {
-        extensionSettingsStore.saveEjsTemplateSettings(settings)
-        (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(settings)
-        extensionHost.updateCompatModuleSettings(
-            ejsSettings = settings,
-            tavernHelperSettings = extensionSettingsStore.readTavernHelperSettings(),
-        )
+        extensionSettingsStore.compat.save(ejs = settings)
     }
 
     suspend fun applyTavernHelperSettings(settings: TavernHelperSettings) {
-        extensionSettingsStore.saveTavernHelperSettings(settings)
-        extensionHost.updateCompatModuleSettings(
-            ejsSettings = extensionSettingsStore.readEjsTemplateSettings(),
-            tavernHelperSettings = settings,
-        )
+        extensionSettingsStore.compat.save(helper = settings)
     }
+
     companion object {
         fun create(context: Context): TellevGraph {
             app.tellev.feature.chat.MessageRenderProcess.configure(context)
@@ -321,6 +313,10 @@ class TellevGraph private constructor(
                 macroEngine = macroEngine,
                 variableStore = variableStore,
             )
+            extensionSettingsStore.compat.onApplied = { settings ->
+                (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(settings.ejs)
+                extensionHost.updateCompatModuleSettings(settings.ejs, settings.helper)
+            }
             // Load persisted extension runtime state even when the user only
             // uses native prompt templates and never loads a JavaScript module.
             // Previously global variables were loaded lazily by the WebView
@@ -333,8 +329,7 @@ class TellevGraph private constructor(
             // Load persisted EJS template settings so the prompt engine
             // respects the user's configuration from the first build call.
             extensionScope.launch {
-                val ejsSettings = extensionSettingsStore.readEjsTemplateSettings()
-                (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(ejsSettings)
+                extensionSettingsStore.compat.snapshot()
             }
 
             // One-time: fold the legacy single-workflow ComfyUI image config into the default

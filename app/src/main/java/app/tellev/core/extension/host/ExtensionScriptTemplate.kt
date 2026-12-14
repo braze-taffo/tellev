@@ -245,6 +245,8 @@ internal object ExtensionScriptTemplate {
             "var _ejsDefaultFeatures={enabled:true,generate_enabled:true,generate_loader_enabled:true,inject_loader_enabled:false,render_enabled:true,render_loader_enabled:true,code_blocks_enabled:false,raw_message_evaluation_enabled:true,filter_message_enabled:true,depth_limit:-1,autosave_enabled:false,preload_worldinfo_enabled:true,with_context_disabled:false,debug_enabled:false,invert_enabled:true,compile_workers:false,sandbox:false,cache_enabled:0,cache_size:64,cache_hasher:'h32ToString',code_editor:false};" +
             "var _ejsFeatures=Object.assign({},_ejsDefaultFeatures,__EJS_SETTINGS_JSON__);" +
             "var _tavernHelperSettings=__TAVERN_HELPER_SETTINGS_JSON__;" +
+            "window.__tellevApplyCompatSettings=function(ejs,helper){" +
+            "_ejsFeatures=Object.assign({},_ejsDefaultFeatures,ejs);_tavernHelperSettings=helper;return true;};" +
             "function _ejsPathGet(root,path,fb){if(root==null)return fb;var cur=root;var parts=String(path||'').split('.');for(var i=0;i<parts.length;i++){var p=parts[i];if(!p)continue;if(cur==null)return fb;cur=cur[p];}return cur===undefined?fb:cur;}" +
             "function _ejsPathSet(root,path,value){if(!root)return root;var cur=root;var parts=String(path||'').split('.').filter(Boolean);for(var i=0;i<parts.length-1;i++){var p=parts[i];if(typeof cur[p]!=='object'||cur[p]===null)cur[p]={};cur=cur[p];}if(parts.length)cur[parts[parts.length-1]]=value;return root;}" +
             "function _ejsLocalVars(){try{return JSON.parse(tellevNative.stGetLocalVariables())||{};}catch(e){return{};}}" +
@@ -284,8 +286,9 @@ internal object ExtensionScriptTemplate {
         val safeId = jsEscape(extensionId)
         val safeToken = jsEscape(token)
         val safeScript = sanitizeScriptSource(scriptSource)
-        val safeEjsJson = ejsSettingsJson.replace("\\", "\\\\").replace("'", "\'")
-        val safeThJson = tavernHelperSettingsJson.replace("\\", "\\\\").replace("'", "\'")
+        // These placeholders are JSON expressions inside an inline script, not quoted strings.
+        val safeEjsJson = ejsSettingsJson.replace("<", "\\u003c")
+        val safeThJson = tavernHelperSettingsJson.replace("<", "\\u003c")
         // Detect ES module syntax (import/export at line start) so we can use
         // <script type="module"> and allow external CDN imports.  TavernHelper
         // scripts like MVU/ZOD use `import 'https://...'` which requires module

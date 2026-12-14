@@ -51,6 +51,13 @@ export async function createHost({ chat, card = {}, failWrite = () => null, fail
     stPresetCall:(method,path,body)=>JSON.stringify(presetApi(method,path,JSON.parse(body))),
     stCompatStorage:(operation,body)=> {
       const payload=JSON.parse(body);
+      if (operation === 'getCharacterRegexScripts') {
+        if (!['current', 'fixture', card.name || 'Fixture'].includes(payload.name)) {
+          throw new Error('Character not found: ' + payload.name);
+        }
+        const scripts = savedCharacter?.raw?.data?.extensions?.regex_scripts ?? card.regexScripts ?? [];
+        return JSON.stringify({ regex_scripts: scripts });
+      }
       if(operation==='getVariables')return JSON.stringify({variables:payload.type==='preset'
         ? presetsStore.get('in_use').extensions?.tavern_helper?.variables || {} : canonicalVariables[payload.type] || {}});
       if(operation==='replaceVariables') {

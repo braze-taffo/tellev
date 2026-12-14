@@ -36,7 +36,7 @@
 
 ```
 assets/guide/onboarding/{zh-CN,en,ja,ko}.md      # 4 页
-assets/guide/update/{zh-CN,en,ja,ko}.md          # 本版本 3 页，四语言保持一致
+assets/guide/update/{zh-CN,en,ja,ko}.md          # 本版本 4 页，四语言保持一致
 ```
 
 格式刻意做成语言中立，译文可以自由翻译正文，解析器不去认会被翻译的标签：

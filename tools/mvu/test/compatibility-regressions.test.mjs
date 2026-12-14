@@ -14,7 +14,7 @@ test('deprecated regex scope does not silently read or overwrite a character', a
   const host = await createHost({ chat: messages(), card: { regexScripts: [rule('/x/g', 'y')] } });
   try {
     for (const option of [{ scope: 'global' }, { scope: 'all' }, {}, undefined, { type: 'global' }, { type: 'preset' }]) {
-      await assert.rejects(host.w.getTavernRegexes(option), /does not support/);
+      assert.throws(() => host.w.getTavernRegexes(option), /does not support/);
       await assert.rejects(host.w.replaceTavernRegexes([], option), /does not support/);
     }
     assert.equal(host.savedCharacter, null);
@@ -25,10 +25,12 @@ test('deprecated regex scope does not silently read or overwrite a character', a
 test('deprecated character scope filters enabled state and marks returned scope', async () => {
   const host = await createHost({ chat: messages(), card: { regexScripts: [rule('/x/g', 'y'), rule('/a/g', 'b', { disabled: true })] } });
   try {
-    const enabled = await host.w.getTavernRegexes({ scope: 'character', enable_state: 'enabled' });
+    const enabled = host.w.getTavernRegexes({ scope: 'character', enable_state: 'enabled' });
+    assert.ok(Array.isArray(enabled));
     assert.equal(enabled.length, 1); assert.equal(enabled[0].scope, 'character');
     assert.equal((await host.w.getTavernRegexes({ scope: 'character', enable_state: 'disabled' })).length, 1);
-    await assert.rejects(host.w.getTavernRegexes({ scope: 'character', enable_state: 'invalid' }), /enable_state/);
+    assert.throws(() => host.w.getTavernRegexes({ scope: 'character', enable_state: 'invalid' }), /enable_state/);
+    assert.throws(() => host.w.getTavernRegexes('missing'), /Character not found/);
     await assert.rejects(host.w.replaceTavernRegexes([], { scope: 'invalid' }), /Invalid regex scope/);
     await host.w.replaceTavernRegexes(enabled, { scope: 'character' });
     assert.equal(host.savedCharacter.raw.data.extensions.regex_scripts.length, 1);
@@ -85,5 +87,63 @@ test('display sanitizes HTML and formats speech with the locked ST Markdown opti
     assert.match(highlighted, /hljs-keyword/);
     const frontend = host.w.formatAsDisplayedMessage('```html\n<html><body>frontend</body></html>\n```');
     assert.equal(frontend.includes('hljs-keyword'), false);
+  } finally { host.close(); }
+});
+
+test('schema registration warns once without reading or retaining the schema', async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w, native } = host, logs = [];
+    native.log = (level, message) => logs.push([level, message]);
+    const schema = w.z.object({ secret: w.z.string() });
+    assert.equal(w.registerVariableSchema.length, 2);
+    assert.equal(w.registerVariableSchema(schema, { type: 'chat' }), undefined);
+    assert.equal(w.TavernHelper.registerVariableSchema(schema, { type: 'message' }), undefined);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0][0], 'warn');
+    assert.match(logs[0][1], /unsupported/);
+    assert.doesNotMatch(logs[0][1], /secret/);
+    w.replaceVariables({ x: 2 }, { type: 'chat' });
+    assert.equal(w.getVariables({ type: 'chat' }).x, 2);
+  } finally { host.close(); }
+});
+
+test('both character book APIs forward current and explicit names with their own return types', async () => {
+  const host = await createHost({ chat: messages() });
+  try {
+    const { w, native } = host;
+    native.stCompatStorage = (op, payload) => {
+      assert.equal(op, 'getCharWorldbookNames');
+      return JSON.stringify({ primary: JSON.parse(payload).name, additional: ['more'] });
+    };
+    for (const api of [w, w.TavernHelper]) {
+      assert.equal(api.getCharWorldbookNames().primary, 'current');
+      assert.equal(api.getCharWorldbookNames('other').primary, 'other');
+      const result = api.getCharLorebooks();
+      assert.equal(typeof result.then, 'function');
+      assert.equal((await result).primary, 'current');
+      assert.equal((await api.getCharLorebooks({ name: 'other' })).primary, 'other');
+    }
+  } finally { host.close(); }
+});
+
+test('script variables remain isolated and chat wins conflicts', async () => {
+  const host = await createHost({ chat: messages(), card: { variables: { key: 'character' } } });
+  try {
+    const { w } = host;
+    w.replaceVariables({ key: 'global' }, { type: 'global' });
+    for (const id of ['A', 'B', '']) {
+      const api = w.__tellevScriptApi({ id });
+      api.replaceVariables({ key: id, owner: id }, { type: 'script' });
+    }
+    for (const id of ['A', 'B', '']) {
+      assert.equal(w.__tellevScriptApi({ id }).getAllVariables().key, id);
+    }
+    w.replaceVariables({ key: 'chat' }, { type: 'chat' });
+    for (const id of ['A', 'B', '']) {
+      const vars = w.__tellevScriptApi({ id }).getAllVariables();
+      assert.equal(vars.owner, id);
+      assert.equal(vars.key, 'chat');
+    }
   } finally { host.close(); }
 });

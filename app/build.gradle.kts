@@ -22,12 +22,19 @@ android {
     namespace = "app.tellev"
     compileSdk = 36
 
+    androidResources {
+        localeFilters += listOf(
+            "zh", "zh-rCN", "zh-rTW", "zh-rHK",
+            "en", "en-rAU", "en-rCA", "en-rGB", "en-rIN", "en-rXC", "ja", "ko",
+        )
+    }
+
     defaultConfig {
         applicationId = "app.tellev"
         minSdk = 31
         targetSdk = 36
-        versionCode = 52
-        versionName = "1.7.1.10"
+        versionCode = 53
+        versionName = "1.7.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

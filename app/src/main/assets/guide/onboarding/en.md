@@ -46,14 +46,14 @@ The Chat tab is the main screen — pick a character, open a session and send me
 Beyond chatting, a few features are worth setting up early.
 
 <!-- where -->
-- Settings → Image gen (engine & model)
+- Settings → Models and presets → Image gen (engine & model)
 - Extensions → Long-term memory
 - The World Books tab at the bottom
 - Settings → Appearance
 - Extensions → Import regex
 
 <!-- steps -->
-1. Image generation: configure an engine under "Settings → Image gen (engine & model)" and a generate button appears in the chat input bar; generated images land in the chat gallery.
+1. Configure a ComfyUI workflow or NovelAI in Settings → Models and presets → Image gen (engine & model). In chat, tap More tools → Generate image. Control automatic images on the ComfyUI Basic tab.
 2. Long-term memory: turn it on from the Extensions tab so long conversations stop forgetting earlier details.
 3. World books: give a character a setting document and the model picks up those details automatically.
 4. Look and language: choose Classic or DSH under Settings → Appearance, and adjust light/dark mode, bubble opacity and interface language there.

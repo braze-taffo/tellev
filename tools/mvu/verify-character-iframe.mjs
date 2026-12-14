@@ -48,7 +48,9 @@ try {
     window.__testReady = false;
     window.__testFailure = null;
     window.tellevNative = new Proxy({
-      getSettings: () => '{}',
+      getSettings: () => localStorage.getItem('test-settings') || '{}',
+      saveSettings: value => localStorage.setItem('test-settings', value),
+      stCompatStorage: () => JSON.stringify({ variables: {} }),
       stGetContext: () => JSON.stringify({ chat: [], chatId: 'probe' }),
       stGetVariablesForScope: () => '{}',
       stGetAllVariables: () => '{}',
@@ -97,6 +99,17 @@ try {
   assert.equal(result.sound, 'on');
   assert.deepEqual(result.registrations.slice(1), ['storage', 'listener']);
   assert.equal(result.childSession, 'ok');
+  await page.evaluate(() => {
+    for (const frame of document.querySelectorAll('#tavern_helper iframe')) {
+      const child = frame.contentWindow;
+      child.registerVariableSchema(child.z.object({ probe: child.z.string() }), { type: 'script' });
+      child.replaceVariables({ owner: child.getScriptId() }, { type: 'script' });
+    }
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.__testReady || window.__testFailure, null, { timeout: 15000 });
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tavern_helper iframe')]
+    .map(frame => frame.contentWindow.getAllVariables().owner)), ['storage', 'listener']);
   const failure = await page.evaluate(async () => {
     try {
       await window.__tellevLoadScripts([{ id: 'broken', name: 'Broken card script',

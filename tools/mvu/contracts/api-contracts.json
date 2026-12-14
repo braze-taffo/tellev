@@ -3872,7 +3872,7 @@
       ],
       "signatureStatus": "pending",
       "exceptionContractStatus": "pending",
-      "evidence": null
+      "evidence": "Partial coverage in tools/mvu/test/compatibility-regressions.test.mjs and tools/mvu/verify-character-iframe.mjs. Two-argument entry point warns once per host. Schema registration and write validation are unsupported."
     },
     {
       "path": "TavernHelper.reinstallExtension",
@@ -7084,7 +7084,7 @@
       ],
       "signatureStatus": "pending",
       "exceptionContractStatus": "pending",
-      "evidence": null
+      "evidence": "Partial coverage in tools/mvu/test/compatibility-regressions.test.mjs and tools/mvu/verify-character-iframe.mjs. Two-argument entry point warns once per host. Schema registration and write validation are unsupported."
     },
     {
       "path": "window.reinstallExtension",

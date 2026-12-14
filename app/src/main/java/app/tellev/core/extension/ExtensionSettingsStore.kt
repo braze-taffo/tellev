@@ -6,7 +6,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,6 +31,7 @@ class ExtensionSettingsStore(
             encodeDefaults = true
         },
 ) {
+    internal val compat = CompatSettingsController(this)
     private val mutex = Mutex()
     private val writer = JournaledFileWriter(extensionsDir)
     private var recovered = false
@@ -180,11 +180,7 @@ class ExtensionSettingsStore(
     private fun mergeKnownSettings(file: Path, fields: JsonObject): JsonObject {
         if (!Files.exists(file)) return fields
         val old = json.parseToJsonElement(String(Files.readAllBytes(file), Charsets.UTF_8)) as JsonObject
-        fun merge(before: JsonElement?, after: JsonElement): JsonElement =
-            if (before is JsonObject && after is JsonObject) {
-                JsonObject(before + after.mapValues { (key, value) -> merge(before[key], value) })
-            } else after
-        return merge(old, fields) as JsonObject
+        return mergeSettings(old, fields) as JsonObject
     }
 
         // ── private helpers ────────────────────────────────────────────────

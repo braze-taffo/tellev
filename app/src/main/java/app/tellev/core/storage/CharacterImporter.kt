@@ -247,8 +247,8 @@ class CharacterImporter(
                 ?: 4,
             position = position,
             scanDepth = extensions?.int("scan_depth") ?: entryObj.int("scanDepth") ?: entryObj.int("scan_depth"),
-            probability = extensions?.int("probability")
-                ?: entryObj.int("probability")
+            probability = extensions?.probability()
+                ?: entryObj.probability()
                 ?: 100,
             useProbability = extensions?.boolean("useProbability")
                 ?: entryObj.boolean("useProbability")
@@ -527,6 +527,10 @@ class CharacterImporter(
 
     private fun JsonObject.boolean(key: String): Boolean? =
         string(key)?.toBooleanStrictOrNull()
+
+    private fun JsonObject.probability(): Int? =
+        string("probability")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            ?.let { kotlin.math.round(it.coerceIn(0.0, 100.0)).toInt() }
 
     private fun JsonObject.int(key: String): Int? =
         string(key)?.toIntOrNull()

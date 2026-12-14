@@ -84,6 +84,7 @@ class WebViewJsExtensionHost(
     override val events: SharedFlow<ExtensionEvent> = mutableEvents
 
     private val webViews = ConcurrentHashMap<String, WebView>()
+    @Volatile private var latestCompatUpdate: String? = null
 
     /** The loaded runtime is also the character card's interactive surface. Call on the UI thread. */
     fun webViewForUi(extensionId: String): WebView? = webViews[extensionId]
@@ -228,6 +229,7 @@ class WebViewJsExtensionHost(
         scriptSource: String,
     ): ExtensionHandle {
         val readySignal = CompletableDeferred<Unit>()
+        var initialUpdate: String? = null
         val token = UUID.randomUUID().toString()
         var loaded = false
         try {
@@ -246,17 +248,10 @@ class WebViewJsExtensionHost(
                     val settingsJson = settingsStore.getSettings(manifest.id)
                     settingsCache[manifest.id] = json.encodeToString(JsonObject.serializer(), settingsJson)
 
-                    // Read built-in compat-module settings so they can be
-                    // injected into the WebView's _ejsFeatures and
-                    // _tavernHelperSettings globals.
-                    val ejsSettings = settingsStore.readEjsTemplateSettings()
-                    val ejsSettingsStr = json.encodeToString(
-                        EjsTemplateSettings.serializer(), ejsSettings,
-                    )
-                    val tavernHelperSettings = settingsStore.readTavernHelperSettings()
-                    val tavernHelperSettingsStr = json.encodeToString(
-                        TavernHelperSettings.serializer(), tavernHelperSettings,
-                    )
+                    initialUpdate = latestCompatUpdate
+                    val initial = settingsStore.compat.snapshot()
+                    val ejsSettingsStr = json.encodeToString(EjsTemplateSettings.serializer(), initial.ejs)
+                    val tavernHelperSettingsStr = json.encodeToString(TavernHelperSettings.serializer(), initial.helper)
 
                     val webView = WebView(context.applicationContext).apply {
                         setBackgroundColor(Color.TRANSPARENT)
@@ -364,6 +359,13 @@ class WebViewJsExtensionHost(
                     ),
                 )
                 throw IllegalStateException(message)
+            }
+            // A save can race page bootstrap, before the JS closure has been installed.
+            withContext(Dispatchers.Main) {
+                val latest = latestCompatUpdate
+                if (latest != null && latest !== initialUpdate && capabilityTokens[manifest.id] == token) {
+                    webViews[manifest.id]?.let { applyCompatUpdate(it, latest) }
+                }
             }
             emit(ExtensionEvent(name = "extension_loaded", extensionId = manifest.id))
             loaded = true
@@ -667,16 +669,23 @@ class WebViewJsExtensionHost(
     ) {
         val ejsJson = json.encodeToString(EjsTemplateSettings.serializer(), ejsSettings)
         val thJson = json.encodeToString(TavernHelperSettings.serializer(), tavernHelperSettings)
-        val safeEjs = ejsJson.replace("\\", "\\\\").replace("'", "\\'")
-        val safeTh = thJson.replace("\\", "\\\\").replace("'", "\\'")
-        val js = "if(typeof _ejsFeatures!=='undefined')" +
-            "_ejsFeatures=Object.assign({},_ejsDefaultFeatures," + safeEjs + ");" +
-            "if(typeof _tavernHelperSettings!=='undefined')" +
-            "_tavernHelperSettings=" + safeTh + ";"
+        val js = "window.__tellevApplyCompatSettings?.($ejsJson,$thJson)"
+        latestCompatUpdate = js
         scope.launch(Dispatchers.Main) {
-            for ((_, webView) in webViews) {
-                runCatching { webView.evaluateJavascript(js, null) }
+            if (latestCompatUpdate !== js) return@launch
+            for ((id, view) in webViews) {
+                if (id !in requests.pendingLoads.keys) applyCompatUpdate(view, js)
             }
+        }
+    }
+
+    private fun applyCompatUpdate(view: WebView, js: String) {
+        try {
+            view.evaluateJavascript(js) { result ->
+                if (result != "true") android.util.Log.w("tellev-ext", "Compat settings not acknowledged")
+            }
+        } catch (e: RuntimeException) {
+            android.util.Log.w("tellev-ext", "Compat settings dispatch failed", e)
         }
     }
 

@@ -56,8 +56,12 @@
   registry.append(registration);
   document.body.append(registry);
   SillyTavern.getCurrentChatId = () => context(['chatId']).chatId;
-  const schemas = new Map();
-  expose('registerVariableSchema', (schema, { type }) => { schemas.set(type, schema); });
+  let schemaNoticeShown = false;
+  expose('registerVariableSchema', (schema, options) => {
+    if (schemaNoticeShown) return;
+    schemaNoticeShown = true;
+    tellevNative.log('warn', 'registerVariableSchema: schema registration and write validation are unsupported');
+  });
   const oldGet = th.getVariables;
   const oldReplace = th.replaceVariables;
   const persistent = JSON.parse(tellevNative.getSettings() || '{}');
@@ -119,10 +123,6 @@
   expose('setChatMessage', (fields, message_id, options) =>
     setChatMessages([{message_id, ...(typeof fields === 'string' ? {message:fields} : fields)}], options));
   expose('getLorebookSettings', async () => ({ selected_global_lorebooks: context(['globalWorldBooks']).globalWorldBooks || [] }));
-  expose('getCharLorebooks', async () => ({ primary: context(['characterWorldBooks']).characterWorldBooks?.[0] ?? null,
-    additional: context(['characterWorldBooks']).characterWorldBooks?.slice(1) || [] }));
-  expose('getCharWorldbookNames', () => ({primary: context(['characterWorldBooks']).characterWorldBooks?.[0] ?? null,
-    additional: context(['characterWorldBooks']).characterWorldBooks?.slice(1) || []}));
   expose('getGlobalWorldbookNames', () => context(['globalWorldBooks']).globalWorldBooks || []);
 
   // apiCall resolves HTTP errors too. Never acknowledge a failed native write.

@@ -10,6 +10,7 @@ import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.FileStDataStore
 import app.tellev.core.storage.StDirectoryLayout
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -703,5 +704,75 @@ class VirtualApiRouterTest {
         }
 
         override suspend fun listSecretIds(): List<String> = secrets.keys.sorted()
+    }
+
+    private fun saveRequest(body: String) = VirtualApiRequest("POST", "/api/settings/save", body = body)
+
+    @Test fun settingsRejectInvalidSecondModuleBeforeWritingFirst() = runBlocking {
+        val settings = ExtensionSettingsStore(layout.extensions)
+        val api = VirtualApiRouter(store, ProviderRegistry(emptyList()), secretStore, settings)
+        val result = api.route(saveRequest("""{"EjsTemplate":{"enabled":false},"tavern_helper":{"macro":1}}"""))
+        assertEquals(400, result.status)
+        assertTrue(settings.readEjsTemplateSettings().enabled)
+        assertTrue(settings.listExtensionIds().isEmpty())
+    }
+
+    @Test fun settingsDoNotClaimSuccessWhenUnavailable() = runBlocking {
+        assertEquals(503, router.route(saveRequest("""{"EjsTemplate":{}}""")).status)
+        assertEquals(200, router.route(saveRequest("""{"unrelated":42}""")).status)
+    }
+
+    @Test fun settingsPartialWritesReturnFailureAndExposePersistedState() = runBlocking {
+        val settings = ExtensionSettingsStore(layout.extensions)
+        val api = VirtualApiRouter(store, ProviderRegistry(emptyList()), secretStore, settings)
+        var applied: CompatSettings? = null
+        settings.compat.onApplied = { applied = it }
+        Files.createDirectories(layout.extensions)
+        Files.write(layout.extensions.resolve("tavern_helper"), byteArrayOf(1))
+        val result = api.route(saveRequest("""{"EjsTemplate":{"enabled":false},"tavern_helper":{"macro":{"enabled":false}}}"""))
+        assertEquals(500, result.status)
+        assertTrue(result.body.contains("partial"))
+        assertEquals(false, settings.readEjsTemplateSettings().enabled)
+        assertTrue(settings.readTavernHelperSettings().macro.enabled)
+        assertEquals(CompatSettings(settings.readEjsTemplateSettings(), settings.readTavernHelperSettings()), applied)
+    }
+
+    @Test fun settingsPatchKeepsOmittedFieldsIncludingNestedValues() = runBlocking {
+        val settings = ExtensionSettingsStore(layout.extensions)
+        val api = VirtualApiRouter(store, ProviderRegistry(emptyList()), secretStore, settings)
+        settings.saveSettings("tavern_helper", json.parseToJsonElement(
+            """{"listener":{"duration":123,"custom":4}}""").jsonObject)
+        assertEquals(200, api.route(saveRequest("""{"EjsTemplate":{"enabled":false},"tavern_helper":{"listener":{"enabled":true}}}""")).status)
+        assertEquals(200, api.route(saveRequest("""{"EjsTemplate":{"debug_enabled":true}}""")).status)
+        val fresh = ExtensionSettingsStore(layout.extensions)
+        assertEquals(false, fresh.readEjsTemplateSettings().enabled)
+        assertTrue(fresh.readEjsTemplateSettings().debugEnabled)
+        assertEquals(123, fresh.readTavernHelperSettings().listener.duration)
+        assertEquals("4", fresh.getSettings("tavern_helper").getValue("listener").jsonObject.getValue("custom").toString())
+        val read = api.route(VirtualApiRequest("POST", "/api/settings/get"))
+        assertEquals("false", json.parseToJsonElement(read.body).jsonObject.getValue("EjsTemplate").jsonObject.getValue("enabled").toString())
+    }
+
+    @Test fun settingsSerializeUiAndApiAndPropagateCancellation() = runBlocking {
+        val settings = ExtensionSettingsStore(layout.extensions)
+        val api = VirtualApiRouter(store, ProviderRegistry(emptyList()), secretStore, settings)
+        val changes = mutableListOf<CompatSettings>()
+        settings.compat.onApplied = { changes.add(it) }
+        val ui = async { settings.compat.save(ejs = EjsTemplateSettings(enabled = false)) }
+        val saved = api.route(saveRequest("""{"tavern_helper":{"macro":{"enabled":false}}}"""))
+        ui.await()
+        assertEquals(200, saved.status)
+        val both = CompatSettings(settings.readEjsTemplateSettings(), settings.readTavernHelperSettings())
+        assertEquals(false, both.helper.macro.enabled)
+        assertEquals(false, both.ejs.enabled)
+        assertEquals(both, changes.last())
+        assertEquals(both, settings.compat.state.value)
+        settings.compat.onApplied = { throw kotlinx.coroutines.CancellationException("test cancellation") }
+        try {
+            api.route(saveRequest("""{"EjsTemplate":{"enabled":true}}"""))
+            org.junit.Assert.fail("Cancellation was converted to an HTTP response")
+        } catch (expected: kotlinx.coroutines.CancellationException) {
+            assertEquals("test cancellation", expected.message)
+        }
     }
 }

@@ -60,6 +60,8 @@ class VirtualApiRouter(
         withContext(Dispatchers.IO) {
             try {
                 dispatch(request)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: IllegalArgumentException) {
                 errorResponse(400, e.message ?: "Bad request", json)
             } catch (e: NoSuchElementException) {
