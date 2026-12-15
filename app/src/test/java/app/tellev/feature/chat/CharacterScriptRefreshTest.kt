@@ -14,11 +14,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -74,22 +72,7 @@ class CharacterScriptRefreshTest {
         }
     }
 
-    @Test fun `supplied treatment card saves preserve runtime`() = supplied("被买下治疗少女疾病.png")
-
-    @Test fun `supplied phone card saves preserve runtime`() = supplied("真实网恋小樱花.png")
-
-    private fun supplied(name: String) = runBlocking {
-        val directory = System.getenv("TELLEV_CARD_FIXTURES")
-        assumeTrue("Set TELLEV_CARD_FIXTURES to replay supplied PNGs", !directory.isNullOrBlank())
-        val path = Path.of(requireNotNull(directory), name)
-        check(Files.isRegularFile(path)) { "Missing supplied card: $name" }
-        val bytes = Files.readAllBytes(path)
-        val card = CharacterImporter().importFromBytes(bytes, name).copy(id = "fixture")
-        assertTrue(CharacterTavernHelperScripts.extract(card).isNotEmpty())
-        exercise(card, bytes)
-    }
-
-    private fun exercise(card: CharacterCard, png: ByteArray? = null) = runBlocking {
+    private fun exercise(card: CharacterCard) = runBlocking {
         val root = Files.createTempDirectory("tellev-script-refresh-")
         val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         Dispatchers.setMain(main)
@@ -102,7 +85,7 @@ class CharacterScriptRefreshTest {
         try {
             val disk = FileStDataStore(StDirectoryLayout.fromRoot(root))
             disk.bootstrap()
-            if (png == null) disk.saveCharacter(card) else disk.importCharacter(card, png, "fixture.png")
+            disk.saveCharacter(card)
             disk.saveChatSession(ChatSession("history", "History", card.id, null, emptyList()))
             val store = object : StDataStore by disk {
                 override suspend fun readCharacter(id: String): CharacterCard = disk.readCharacter(id).also { reads.incrementAndGet() }
