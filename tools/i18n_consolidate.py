@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""i18n consolidation: _i18n/*.tsv + _i18n/translations.tsv -> Android string resources + generated S.kt.
+r"""i18n consolidation: _i18n/*.tsv + _i18n/translations.tsv -> Android string resources + generated S.kt.
 
 Inputs (relative to repo root):
   _i18n/<module>.tsv        lines: key<TAB>zh   (zh = default locale value, \n means newline)
@@ -12,6 +12,7 @@ Outputs:
 
 Also validates: key name grammar, cross-module duplicates, code-references vs TSV entries.
 """
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ def read_module_tsv(path: Path) -> dict[str, str]:
         if not raw.strip():
             continue
         parts = raw.split("\t")
-        if len(parts) < 2:
+        if len(parts) != 2 or not parts[1].strip():
             fail(f"{path.name}:{lineno}: expected key<TAB>zh, got {raw!r}")
         key, zh = parts[0].strip(), parts[1]
         if not re.fullmatch(r"[a-z][a-z0-9_]*", key):
@@ -54,9 +55,12 @@ def read_translations(path: Path) -> dict[str, list[str]]:
         if not raw.strip() or raw.startswith("#"):
             continue
         parts = raw.split("\t")
-        if len(parts) < 4:
+        if len(parts) != 4:
             fail(f"translations.tsv:{lineno}: expected key<TAB>en<TAB>ja<TAB>ko, got {raw!r}")
-        table[parts[0].strip()] = [p.strip() for p in parts[1:4]]
+        key = parts[0].strip()
+        if key in table:
+            fail(f"translations.tsv:{lineno}: duplicate key {key}")
+        table[key] = [p.strip() for p in parts[1:]]
     return table
 
 def xml_escape(value: str) -> str:
@@ -109,7 +113,35 @@ def external_resource_keys() -> set[str]:
         keys.update(re.findall(r'<string name="([^"]+)"', xml.read_text(encoding="utf-8")))
     return keys
 
+def check_translations(entries: dict[str, str], translations: dict[str, list[str]]) -> None:
+    # The QQ community's proper name is intentionally shared across languages.
+    for key, zh in entries.items():
+        if key == "nav_qq_group_name" and key not in translations:
+            continue
+        expected = set(re.findall(r"%\d+\$[sd]", zh))
+        for lang, value in zip(("en", "ja", "ko"), translations.get(key, [""] * 3)):
+            if not value:
+                fail(f"{key}: missing {lang} translation")
+            if set(re.findall(r"%\d+\$[sd]", value)) != expected:
+                fail(f"{key}: {lang} placeholders do not match zh")
+            if expected and needs_formatted_false(value):
+                fail(f"{key}: {lang} mixes positional placeholders and bare % tokens")
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate or verify Tellev translations.")
+    parser.add_argument("--check", action="store_true", help="validate without writing files")
+    check = parser.parse_args().check
+
+    def output(path: Path, lines: list[str]) -> None:
+        text = "\n".join(lines) + "\n"
+        if check:
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                fail(f"{path.relative_to(ROOT)} is stale. Run python tools/i18n_consolidate.py")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+            print(f"wrote {path.relative_to(ROOT)}")
+
     entries: dict[str, str] = {}
     order: list[str] = []
     for tsv in sorted(I18N_DIR.glob("*.tsv")):
@@ -124,10 +156,14 @@ def main() -> None:
 
     translations = read_translations(I18N_DIR / "translations.tsv")
     unknown = sorted(set(translations) - set(entries))
+    if check:
+        if unknown:
+            fail(f"translations without module keys: {unknown}")
+        check_translations(entries, translations)
     if unknown:
         print(f"WARN: translations.tsv has keys not present in module TSVs: {unknown}")
 
-    missing = [k for k in order if k not in translations or not any(translations[k])]
+    missing = [k for k in order if k != "nav_qq_group_name" and not all(translations.get(k, [""]))]
     if missing:
         print(f"WARN: {len(missing)} keys fall back to zh in en/ja/ko:")
         for k in missing:
@@ -168,10 +204,7 @@ def main() -> None:
             else:
                 lines.append(f'    <string name="{key}">{escaped}</string>')
         lines.append("</resources>")
-        out = RES_DIR / dirname / "strings.xml"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"wrote {out.relative_to(ROOT)} ({len(order)} keys)")
+        output(RES_DIR / dirname / "strings.xml", lines)
 
     kt_lines = [
         "package app.tellev.core.i18n",
@@ -191,8 +224,7 @@ def main() -> None:
     for key in order:
         kt_lines.append(f'        "{key}" to "{kotlin_escape(entries[key])}",')
     kt_lines += ["    )", "}"]
-    GEN_KT.write_text("\n".join(kt_lines) + "\n", encoding="utf-8")
-    print(f"wrote {GEN_KT.relative_to(ROOT)} ({len(order)} keys)")
+    output(GEN_KT, kt_lines)
 
     print(f"OK: {len(order)} keys, {len(translations)} translated")
 

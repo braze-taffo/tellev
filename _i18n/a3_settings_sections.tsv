@@ -1,7 +1,6 @@
 setimg_anlas_guard_label	Anlas 防护（免费额度内生成）
 setimg_cancel	取消
 setimg_comfy_header	生图模型（ComfyUI）
-setimg_comfy_model_help_count	已获取 %1$d 个模型，可输入筛选
 setimg_comfy_model_help_empty	测试连接后可从 ComfyUI 获取模型列表
 setimg_comfy_model_label	模型（Checkpoint）
 setimg_comfy_model_placeholder	填入工作流 %model% 占位符对应的模型名，可留空

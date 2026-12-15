@@ -371,7 +371,6 @@
     <string name="crs_link_source_draft">Creation draft</string>
     <string name="crs_link_source_saved">Saved world book</string>
     <string name="crs_link_worldbook_source">%1$s · %2$d entries</string>
-    <string name="crs_reference_worldbook">Reference world book: %1$s (%2$d entries)</string>
     <string name="crs_reference_worldbook_hint">The agent can read this reference. Merge it to include it in the card. Link it again after changing the source book.</string>
     <string name="crs_merge_worldbook">Merge into the card</string>
     <string name="crs_merge_worldbook_confirm">Merge %2$d reference entries from “%1$s” into the card for PNG/JSON export. Existing entries are kept; identical previously merged entries are skipped.</string>
@@ -476,7 +475,6 @@
     <string name="setimg_anlas_guard_label">Anlas guard (stay within the free tier)</string>
     <string name="setimg_cancel">Cancel</string>
     <string name="setimg_comfy_header">Image model (ComfyUI)</string>
-    <string name="setimg_comfy_model_help_count">Fetched %1$d models; type to filter</string>
     <string name="setimg_comfy_model_help_empty">Test the connection to fetch the model list from ComfyUI</string>
     <string name="setimg_comfy_model_label">Model (Checkpoint)</string>
     <string name="setimg_comfy_model_placeholder" formatted="false">Enter the model name bound to the %model% placeholder in your workflow; optional</string>

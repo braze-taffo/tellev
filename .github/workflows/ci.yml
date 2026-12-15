@@ -23,6 +23,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # PR merge commits have the target branch tip as their first parent.
+          fetch-depth: 2
+
+      - name: Check repository files, compatibility assets and translations
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          python3 -m unittest discover -s tools -p 'test_repository_checks.py'
+          python3 tools/check_repository.py --base "$PR_BASE"
+          python3 tools/i18n_consolidate.py --check
 
       - uses: actions/setup-java@v6
         with:
@@ -62,7 +73,7 @@ jobs:
           print('| Total | Passed | Failed | Skipped |')
           print('| ---: | ---: | ---: | ---: |')
           print(f'| {len(cases)} | {passed} | {failed} | {skipped} |')
-          if not passed or failed:
+          if not passed or failed or skipped:
               raise SystemExit(1)
           PY
 
@@ -76,7 +87,18 @@ jobs:
           test -s ../../app/build/compat-host.html
           echo '## JavaScript tests' >> "$GITHUB_STEP_SUMMARY"
           node --test --test-force-exit --test-reporter=tap test/*.test.mjs | tee "$RUNNER_TEMP/mvu.tap"
-          grep -E '^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/mvu.tap" | sed 's/^# /- /' >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^# (tests|pass|fail|cancelled|skipped|todo) ' "$RUNNER_TEMP/mvu.tap" | sed 's/^# /- /' >> "$GITHUB_STEP_SUMMARY"
+          grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/mvu.tap"
+          for count in fail cancelled skipped todo; do
+            grep -qx "# $count 0" "$RUNNER_TEMP/mvu.tap"
+          done
+
+      - name: Run Android Lint and compile instrumentation tests
+        run: ./gradlew :app:lintDebug :app:compileMvuValidationAndroidTestKotlin --stacktrace
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Verify official application ID and APK contents
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+        run: python3 tools/check_repository.py --official-debug

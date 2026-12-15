@@ -371,7 +371,6 @@
     <string name="crs_link_source_draft">制作中の下書き</string>
     <string name="crs_link_source_saved">保存済みワールドブック</string>
     <string name="crs_link_worldbook_source">%1$s · %2$d 件</string>
-    <string name="crs_reference_worldbook">参照ワールドブック：%1$s（%2$d 件）</string>
     <string name="crs_reference_worldbook_hint">AI は参照設定を読めます。カードに追加するには結合してください。元のブックを変更したら再度関連付けてください。</string>
     <string name="crs_merge_worldbook">カードに結合</string>
     <string name="crs_merge_worldbook_confirm">「%1$s」の参照項目 %2$d 件をカードに結合し、PNG/JSON に含めます。既存の項目は保持し、結合済みの同一項目は追加しません。</string>
@@ -476,7 +475,6 @@
     <string name="setimg_anlas_guard_label">Anlasガード（無料枠内で生成）</string>
     <string name="setimg_cancel">キャンセル</string>
     <string name="setimg_comfy_header">生図モデル（ComfyUI）</string>
-    <string name="setimg_comfy_model_help_count">%1$d個のモデルを取得しました。入力で絞り込めます</string>
     <string name="setimg_comfy_model_help_empty">接続テスト後にComfyUIからモデル一覧を取得できます</string>
     <string name="setimg_comfy_model_label">モデル（Checkpoint）</string>
     <string name="setimg_comfy_model_placeholder" formatted="false">ワークフローの%model%プレースホルダに対応するモデル名。空欄可</string>

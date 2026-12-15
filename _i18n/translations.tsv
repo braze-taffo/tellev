@@ -581,7 +581,6 @@ creng_error_no_content	The model returned no content	モデルがコンテンツ
 setimg_anlas_guard_label	Anlas guard (stay within the free tier)	Anlasガード（無料枠内で生成）	Anlas 가드(무료 한도 내 생성)
 setimg_cancel	Cancel	キャンセル	취소
 setimg_comfy_header	Image model (ComfyUI)	生図モデル（ComfyUI）	이미지 모델(ComfyUI)
-setimg_comfy_model_help_count	Fetched %1$d models; type to filter	%1$d個のモデルを取得しました。入力で絞り込めます	모델 %1$d개를 가져왔습니다. 입력하여 필터링하세요
 setimg_comfy_model_help_empty	Test the connection to fetch the model list from ComfyUI	接続テスト後にComfyUIからモデル一覧を取得できます	연결 테스트 후 ComfyUI에서 모델 목록을 가져올 수 있습니다
 setimg_comfy_model_label	Model (Checkpoint)	モデル（Checkpoint）	모델(Checkpoint)
 setimg_comfy_model_placeholder	Enter the model name bound to the %model% placeholder in your workflow; optional	ワークフローの%model%プレースホルダに対応するモデル名。空欄可	워크플로의 %model% 자리 표시자에 해당하는 모델 이름, 비워 둘 수 있음
@@ -1210,7 +1209,6 @@ crs_link_worldbook_empty	No world books available. Create or import one first.	�
 crs_link_source_draft	Creation draft	制作中の下書き	제작 초안
 crs_link_source_saved	Saved world book	保存済みワールドブック	저장된 세계관 책
 crs_link_worldbook_source	%1$s · %2$d entries	%1$s · %2$d 件	%1$s · 항목 %2$d개
-crs_reference_worldbook	Reference world book: %1$s (%2$d entries)	参照ワールドブック：%1$s（%2$d 件）	참고 세계관 책: %1$s (항목 %2$d개)
 crs_reference_worldbook_hint	The agent can read this reference. Merge it to include it in the card. Link it again after changing the source book.	AI は参照設定を読めます。カードに追加するには結合してください。元のブックを変更したら再度関連付けてください。	AI가 참고 설정을 읽을 수 있습니다. 카드에 포함하려면 병합하세요. 원본을 수정한 뒤 다시 연결하면 참고 내용이 갱신됩니다.
 crs_merge_worldbook	Merge into the card	カードに結合	카드에 병합
 crs_merge_worldbook_confirm	Merge %2$d reference entries from “%1$s” into the card for PNG/JSON export. Existing entries are kept; identical previously merged entries are skipped.	「%1$s」の参照項目 %2$d 件をカードに結合し、PNG/JSON に含めます。既存の項目は保持し、結合済みの同一項目は追加しません。	“%1$s”의 참고 항목 %2$d개를 카드에 병합하여 PNG/JSON으로 내보냅니다. 기존 항목은 유지하고 이미 병합된 동일 항목은 중복 추가하지 않습니다.
@@ -1498,8 +1496,6 @@ wx_menu_ai_contacts	AI generate contacts	AIで連絡先を生成	AI 연락처 �
 wx_me_ai_contacts_desc	Main characters drawn from the attached world books	紐付けた世界書から主要キャラクターを抽出	연결한 월드북에서 주요 인물 추출
 wx_ai_intro	Generates contacts from the main characters in the entries checked under World book settings and the story background. To change the result, edit the AI contact prompt under Prompt settings.	「世界書設定」でチェックしたエントリとストーリー背景から主要キャラクターを抽出して連絡先を生成します。結果を調整するには「プロンプト設定」のAI連絡先プロンプトを編集してください。	「월드북 설정」에서 체크한 항목과 스토리 배경에서 주요 인물을 추출해 연락처를 생성합니다. 결과를 바꾸려면 「프롬프트 설정」의 AI 연락처 프롬프트를 편집하세요.
 wx_ai_existing	%1$d AI-generated contacts already exist	既に %1$d 件のAI生成連絡先があります	AI 생성 연락처가 이미 %1$d개 있습니다
-wx_ai_no_worlds	No world book entries are selected yet. AI contacts are generated from the entries checked in World book settings — go check some first.	ワールドブックのエントリが未選択です。AI連絡先は「ワールドブック設定」でチェックしたエントリから生成されます。まずチェックしてください。	아직 월드북 항목을 선택하지 않았습니다. AI 연락처는「월드북 설정」에서 체크한 항목으로 생성됩니다. 먼저 선택해 주세요.
-wx_ai_go_worlds	Go to world books	ワールドブックへ	월드북 선택하기
 wx_ai_generating	Reading the world books and generating contacts…	世界書を解析して連絡先を生成しています…	월드북을 분석하여 연락처를 생성하는 중…
 wx_ai_regenerate	Regenerate	再生成	다시 생성
 wx_ai_replace_confirm	Regenerating replaces the %1$d AI-generated contacts: anyone no longer generated is deleted together with their chat. Manually added contacts are not affected, and a regenerated contact keeps its chat.	再生成すると既存の %1$d 件のAI生成連絡先を置き換えます。再び出てこない連絡先はチャットと一緒に削除されます。手動で追加した連絡先には影響せず、再生成された連絡先はチャットを保持します。	다시 생성하면 기존 AI 생성 연락처 %1$d개를 교체합니다. 다시 나오지 않는 연락처는 채팅과 함께 삭제됩니다. 직접 추가한 연락처는 영향을 받지 않으며, 다시 생성된 연락처는 채팅을 유지합니다.
@@ -1594,11 +1590,6 @@ wx_prompt_note	Variables: {{user}}, {{chatName}}, {{chatType}}, {{date}}, {{now}
 wx_worlds_desc	Injected into phone requests only; the main story is unaffected	電話リクエストにのみ注入、メインストーリーには影響なし	휴대폰 요청에만 주입, 메인 스토리에는 영향 없음
 wx_session_settings_note	World books and the story filter belong to each conversation; a new conversation of the same character starts from what the previous one had chosen	世界帳とストーリーフィルターは会話ごとに独立します。同じキャラの新しい会話は前の会話の選択から始まります	월드북과 스토리 필터는 대화별로 독립적이며, 같은 캐릭터의 새 대화는 이전 대화의 선택에서 시작합니다
 wx_worlds_empty	No world books	ワールドブックなし	월드북 없음
-wx_worlds_search_empty	No matching world books	一致するワールドブックがありません	일치하는 월드북이 없습니다
-wx_worlds_linked_badge	From character card	キャラカード埋め込み	캐릭터 카드 연동
-wx_worlds_over_limit_title	Always-on content exceeds the limit	常駐内容が上限を超えています	상시 내용이 한도를 초과했습니다
-wx_worlds_over_limit_body	The checked entries carry %1$d always-on characters, over the %2$d limit. Generation keeps entries up to the limit and drops the rest — uncheck some entries or raise the limit below.	チェック済みエントリの常駐内容は %1$d 文字で、上限 %2$d 文字を超えています。生成時には上限までが保持され、超過分は切り捨てられます。エントリのチェックを外すか、下の上限を大きくしてください。	선택한 항목의 상시 내용은 %1$d자로 한도 %2$d자를 초과합니다. 생성 시 한도까지만 유지되고 초과분은 잘립니다. 일부 항목을 해제하거나 아래 한도를 늘려 주세요.
-wx_worlds_over_limit_ok	Got it	了解	확인
 wx_worlds_pick_entries	Pick entries	エントリを選択	항목 선택
 wx_worlds_entries_summary	%1$d of %2$d entries take effect in WeChat, %3$d of their characters always on	%2$d 件中 %1$d 件がWeChatで有効（常時挿入 %3$d 文字）	전체 %2$d개 중 %1$d개가 위챗에서 적용되며 상시 삽입은 %3$d자입니다
 wx_world_entry_untitled	(untitled)	（無題）	(제목 없음)

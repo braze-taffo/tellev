@@ -109,6 +109,14 @@ android {
     buildFeatures {
         compose = true
     }
+
+    lint {
+        baseline = file("lint-baseline.xml")
+        warningsAsErrors = true
+        abortOnError = true
+        // Disable upstream version-nag checks so the gate stays deterministic when new library versions publish.
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+    }
 }
 
 // A release must ship fresh update instructions in every supported language.

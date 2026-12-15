@@ -10,7 +10,23 @@ captures/
 backup-*/
 .keystore/
 signing.properties
+dist/
+__pycache__/
+*.pyc
 
-# Personal AI-assistant config, kept local-only
+# Keep the shared entry point, ignore personal AI configuration.
 CLAUDE.md
+!/CLAUDE.md
+CLAUDE.local.md
 .claude/
+.gemini/
+.cursor/mcp.json
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.jks
+*.keystore
+*.p12
+*.pfx

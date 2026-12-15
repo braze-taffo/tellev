@@ -152,7 +152,6 @@ crs_link_worldbook_empty	暂无可关联的世界书，请先制作或导入世�
 crs_link_source_draft	制作草稿
 crs_link_source_saved	已保存世界书
 crs_link_worldbook_source	%1$s · %2$d 条
-crs_reference_worldbook	参考世界书：%1$s（%2$d 条）
 crs_reference_worldbook_hint	AI 可读取参考设定，合并后才会添加到角色卡中。来源世界书修改后，重新关联即可更新参考内容。
 crs_merge_worldbook	合并到角色卡
 crs_merge_worldbook_confirm	将「%1$s」的 %2$d 条参考条目合并到角色卡，并随 PNG/JSON 导出。现有条目保留，已合并的相同条目不会重复添加。

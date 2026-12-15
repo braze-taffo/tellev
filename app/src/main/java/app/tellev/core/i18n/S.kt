@@ -374,7 +374,6 @@ object S {
     const val crs_link_source_draft = "crs_link_source_draft"
     const val crs_link_source_saved = "crs_link_source_saved"
     const val crs_link_worldbook_source = "crs_link_worldbook_source"
-    const val crs_reference_worldbook = "crs_reference_worldbook"
     const val crs_reference_worldbook_hint = "crs_reference_worldbook_hint"
     const val crs_merge_worldbook = "crs_merge_worldbook"
     const val crs_merge_worldbook_confirm = "crs_merge_worldbook_confirm"
@@ -479,7 +478,6 @@ object S {
     const val setimg_anlas_guard_label = "setimg_anlas_guard_label"
     const val setimg_cancel = "setimg_cancel"
     const val setimg_comfy_header = "setimg_comfy_header"
-    const val setimg_comfy_model_help_count = "setimg_comfy_model_help_count"
     const val setimg_comfy_model_help_empty = "setimg_comfy_model_help_empty"
     const val setimg_comfy_model_label = "setimg_comfy_model_label"
     const val setimg_comfy_model_placeholder = "setimg_comfy_model_placeholder"
@@ -2168,7 +2166,6 @@ object S {
         "crs_link_source_draft" to R.string.crs_link_source_draft,
         "crs_link_source_saved" to R.string.crs_link_source_saved,
         "crs_link_worldbook_source" to R.string.crs_link_worldbook_source,
-        "crs_reference_worldbook" to R.string.crs_reference_worldbook,
         "crs_reference_worldbook_hint" to R.string.crs_reference_worldbook_hint,
         "crs_merge_worldbook" to R.string.crs_merge_worldbook,
         "crs_merge_worldbook_confirm" to R.string.crs_merge_worldbook_confirm,
@@ -2273,7 +2270,6 @@ object S {
         "setimg_anlas_guard_label" to R.string.setimg_anlas_guard_label,
         "setimg_cancel" to R.string.setimg_cancel,
         "setimg_comfy_header" to R.string.setimg_comfy_header,
-        "setimg_comfy_model_help_count" to R.string.setimg_comfy_model_help_count,
         "setimg_comfy_model_help_empty" to R.string.setimg_comfy_model_help_empty,
         "setimg_comfy_model_label" to R.string.setimg_comfy_model_label,
         "setimg_comfy_model_placeholder" to R.string.setimg_comfy_model_placeholder,
@@ -3963,7 +3959,6 @@ object S {
         "crs_link_source_draft" to "制作草稿",
         "crs_link_source_saved" to "已保存世界书",
         "crs_link_worldbook_source" to "%1\$s · %2\$d 条",
-        "crs_reference_worldbook" to "参考世界书：%1\$s（%2\$d 条）",
         "crs_reference_worldbook_hint" to "AI 可读取参考设定，合并后才会添加到角色卡中。来源世界书修改后，重新关联即可更新参考内容。",
         "crs_merge_worldbook" to "合并到角色卡",
         "crs_merge_worldbook_confirm" to "将「%1\$s」的 %2\$d 条参考条目合并到角色卡，并随 PNG/JSON 导出。现有条目保留，已合并的相同条目不会重复添加。",
@@ -4068,7 +4063,6 @@ object S {
         "setimg_anlas_guard_label" to "Anlas 防护（免费额度内生成）",
         "setimg_cancel" to "取消",
         "setimg_comfy_header" to "生图模型（ComfyUI）",
-        "setimg_comfy_model_help_count" to "已获取 %1\$d 个模型，可输入筛选",
         "setimg_comfy_model_help_empty" to "测试连接后可从 ComfyUI 获取模型列表",
         "setimg_comfy_model_label" to "模型（Checkpoint）",
         "setimg_comfy_model_placeholder" to "填入工作流 %model% 占位符对应的模型名，可留空",

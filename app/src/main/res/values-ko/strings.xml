@@ -371,7 +371,6 @@
     <string name="crs_link_source_draft">제작 초안</string>
     <string name="crs_link_source_saved">저장된 세계관 책</string>
     <string name="crs_link_worldbook_source">%1$s · 항목 %2$d개</string>
-    <string name="crs_reference_worldbook">참고 세계관 책: %1$s (항목 %2$d개)</string>
     <string name="crs_reference_worldbook_hint">AI가 참고 설정을 읽을 수 있습니다. 카드에 포함하려면 병합하세요. 원본을 수정한 뒤 다시 연결하면 참고 내용이 갱신됩니다.</string>
     <string name="crs_merge_worldbook">카드에 병합</string>
     <string name="crs_merge_worldbook_confirm">“%1$s”의 참고 항목 %2$d개를 카드에 병합하여 PNG/JSON으로 내보냅니다. 기존 항목은 유지하고 이미 병합된 동일 항목은 중복 추가하지 않습니다.</string>
@@ -476,7 +475,6 @@
     <string name="setimg_anlas_guard_label">Anlas 가드(무료 한도 내 생성)</string>
     <string name="setimg_cancel">취소</string>
     <string name="setimg_comfy_header">이미지 모델(ComfyUI)</string>
-    <string name="setimg_comfy_model_help_count">모델 %1$d개를 가져왔습니다. 입력하여 필터링하세요</string>
     <string name="setimg_comfy_model_help_empty">연결 테스트 후 ComfyUI에서 모델 목록을 가져올 수 있습니다</string>
     <string name="setimg_comfy_model_label">모델(Checkpoint)</string>
     <string name="setimg_comfy_model_placeholder" formatted="false">워크플로의 %model% 자리 표시자에 해당하는 모델 이름, 비워 둘 수 있음</string>
