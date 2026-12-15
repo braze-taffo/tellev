@@ -8,51 +8,38 @@ import app.tellev.core.media.MediaGenStatus
 import app.tellev.core.media.MediaGenerationQueue
 import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.media.MediaGenerationStore
-import app.tellev.core.media.MediaPromptPipeline
 import app.tellev.core.media.MediaRecord
-import app.tellev.core.media.MediaRecordRescan
 import app.tellev.core.media.MediaTagScanner
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
-import app.tellev.core.wechat.WechatReplyParser
 import app.tellev.core.storage.StDataStore
+import app.tellev.core.wechat.WechatReplyParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Native port of the media-auto-generation trigger/queue pipeline (image-only, phase 1).
- *
- * Message content is never modified: finalized AI messages are scanned for `[image]...[/image]`
- * tags, each match becomes a persisted [MediaRecord] and a serially queued ComfyUI job. The
- * bubble renderer resolves records into media slots at display time.
- */
+/** Scans chat tags and hands provisional media to the matching finalized message. */
 internal class MediaGenerationCoordinator(
-    private val dataStore: StDataStore,
-    private val providerRegistry: ProviderRegistry,
-    private val secretStore: SecretStore,
-    private val mediaStore: MediaGenerationStore,
+    dataStore: StDataStore,
+    providerRegistry: ProviderRegistry,
+    secretStore: SecretStore,
+    mediaStore: MediaGenerationStore,
     private val settingsStore: MediaGenSettingsStore,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) {
     private val queue = MediaGenerationQueue(scope)
-    private val scope = scope
 
     /** Shared one-shot generation engine (also backs the settings「测试生成」tab). */
     private val runner = MediaGenerationRunner(
@@ -63,9 +50,26 @@ internal class MediaGenerationCoordinator(
         posterExtractor = AndroidMediaPosterExtractor,
     )
 
-    private val _mediaRecords = MutableStateFlow<List<MediaRecord>>(emptyList())
-    /** Records of the currently loaded session, ordered by creation. */
-    val mediaRecords: StateFlow<List<MediaRecord>> = _mediaRecords
+    private val sessions = MediaSessionRecords(dataStore, mediaStore, settingsStore, scope)
+    private val jobs = MediaGenerationJobs(sessions, settingsStore, scope, queue, runner)
+    private val scans = Mutex()
+    private val loadedSessionId get() = sessions.loadedSessionId
+
+    val mediaRecords = sessions.mediaRecords
+    val tagRegexes = sessions.tagRegexes
+    val videoDefaultSound = sessions.videoDefaultSound
+    val declareTagNames = sessions.declareTagNames
+
+    val regeneratingIds = jobs.regeneratingIds
+    val regenEvents = jobs.regenEvents
+    val floorRegenBusy = jobs.floorRegenBusy
+    val floorRegenEvents = jobs.floorRegenEvents
+
+    /** One-shot outcome of an in-place regeneration; the chat screen turns it into a snackbar. */
+    data class RegenEvent(val recordId: String, val success: Boolean, val errorMessage: String?)
+
+    /** Summary of a finished floor regeneration: 成功 ok 张 / 失败 fail 张. */
+    data class FloorRegenEvent(val floorIndex: Int, val ok: Int, val fail: Int)
 
     /**
      * Provisional records of streaming-triggered generations (not persisted; messageId is
@@ -74,59 +78,6 @@ internal class MediaGenerationCoordinator(
      */
     private val _streamingRecords = MutableStateFlow<List<MediaRecord>>(emptyList())
     val streamingRecords: StateFlow<List<MediaRecord>> = _streamingRecords
-
-    /**
-     * Regex sources for the renderer's display splitting: image + video patterns, both always
-     * active (plugin display-scan parity — floors keep their media slots after mode switches).
-     */
-    private val _tagRegexes = MutableStateFlow(listOf(app.tellev.core.media.DEFAULT_MEDIA_TAG_REGEX))
-    val tagRegexes: StateFlow<List<String>> = _tagRegexes
-
-    /** Video playback default sound (plugin videoDefaultSound) for bubble/gallery viewers. */
-    private val _videoDefaultSound = MutableStateFlow(false)
-    val videoDefaultSound: StateFlow<Boolean> = _videoDefaultSound
-
-    /**
-     * Configured declare tag names (settings declareTags): the display split strips the
-     * description block from the正文 when the card shows it, so it needs the same set.
-     */
-    private val _declareTagNames = MutableStateFlow(emptyList<String>())
-    val declareTagNames: StateFlow<List<String>> = _declareTagNames
-
-    /** Records currently re-generating in place (old image kept under a spinner overlay). */
-    private val _regeneratingIds = MutableStateFlow(emptySet<String>())
-    val regeneratingIds: StateFlow<Set<String>> = _regeneratingIds
-
-    /** One-shot outcome of an in-place regeneration; the chat screen turns it into a snackbar. */
-    data class RegenEvent(val recordId: String, val success: Boolean, val errorMessage: String?)
-
-    private val _regenEvents = Channel<RegenEvent>(Channel.BUFFERED)
-    val regenEvents: Flow<RegenEvent> = _regenEvents.receiveAsFlow()
-
-    /** Floors with a batch regeneration running (preview floor regen button → spinner). */
-    private val _floorRegenBusy = MutableStateFlow(emptySet<String>())
-    val floorRegenBusy: StateFlow<Set<String>> = _floorRegenBusy
-
-    /** Summary of a finished floor regeneration: 成功 ok 张 / 失败 fail 张. */
-    data class FloorRegenEvent(val floorIndex: Int, val ok: Int, val fail: Int)
-
-    private val _floorRegenEvents = Channel<FloorRegenEvent>(Channel.BUFFERED)
-    val floorRegenEvents: Flow<FloorRegenEvent> = _floorRegenEvents.receiveAsFlow()
-
-    private class Triggers {
-        val history = ConcurrentHashMap<String, Long>()
-        val processing = ConcurrentHashMap.newKeySet<String>()
-        val failures = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(0, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > FAILED_PROMPTS_CAP
-        })
-    }
-
-    private val triggers = ConcurrentHashMap<String, Triggers>()
-    private fun triggersFor(sessionId: String) = triggers.computeIfAbsent(sessionId) { Triggers() }
-    private val scans = Mutex()
-    private val persistence = Mutex()
-    private val retiredSessions = ConcurrentHashMap.newKeySet<String>()
-    private val removedMessages = ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     // A provisional result has exactly one consumer: its own final message or cleanup.
     private class Stream(val sessionId: String, val token: Any) {
@@ -143,7 +94,7 @@ internal class MediaGenerationCoordinator(
     private fun discard(job: StreamingJob) {
         job.discarded = true
         scope.launch {
-            job.result.await().getOrNull()?.let { removeOutput(it) }
+            job.result.await().getOrNull()?.let { sessions.removeOutput(it) }
         }
     }
 
@@ -154,44 +105,27 @@ internal class MediaGenerationCoordinator(
         stream.jobs.values.forEach(::discard)
     }
 
-    @Volatile
-    private var loadedSessionId: String? = null
-
-    // ------------------------------------------------------------------
-    // Session state
-    // ------------------------------------------------------------------
-
     fun loadSession(sessionId: String) {
         if (loadedSessionId != sessionId) clearSession()
-        loadedSessionId = sessionId
-        scope.launch {
-            val settings = settingsStore.load()
-            persistence.withLock {
-                val records = withContext(Dispatchers.IO) { mediaStore.read(sessionId) }
-                if (loadedSessionId == sessionId) {
-                    _mediaRecords.value = records.sortedBy { it.createdAtMillis }
-                    _tagRegexes.value = displayRegexes(settings)
-                    _videoDefaultSound.value = settings.videoDefaultSound
-                    _declareTagNames.value = settings.effectiveDeclareTags()
-                }
-            }
-        }
+        sessions.loadSession(sessionId)
     }
 
     fun clearSession() {
         activeStream?.let { endStream(it.token) }
-        loadedSessionId = null
-        _mediaRecords.value = emptyList()
+        sessions.clearSession()
         _streamingRecords.value = emptyList()
     }
 
-    private fun applyRecord(record: MediaRecord) {
-        _mediaRecords.update { list -> list.filterNot { it.id == record.id } + record }
+    suspend fun deleteSessionMedia(sessionId: String) {
+        sessions.deleteSessionMedia(sessionId) {
+            if (loadedSessionId == sessionId) clearSession()
+            jobs.forgetSession(sessionId)
+        }
     }
 
-    // ------------------------------------------------------------------
-    // Trigger
-    // ------------------------------------------------------------------
+    fun removeForMessages(sessionId: String, messageIds: Set<String>) = sessions.removeForMessages(sessionId, messageIds)
+
+    fun deleteMedia(records: List<MediaRecord>) = sessions.deleteMedia(records)
 
     fun onStreamingText(sessionId: String, text: String, isRegeneration: Boolean, token: Any = sessionId) {
         if (isRegeneration || loadedSessionId != sessionId) return
@@ -202,11 +136,11 @@ internal class MediaGenerationCoordinator(
         scope.launch {
             val settings = settingsStore.load()
             if (activeStream !== stream || !settings.enabled || !settings.comfyGenerationReady()) return@launch
-            val state = triggersFor(sessionId)
+            val state = jobs.triggersFor(sessionId)
             val phoneRanges = WechatReplyParser.phoneBlockRanges(text)
             val tags = MediaTagScanner.scanMediaTagsMulti(
                 text,
-                displayRegexes(settings),
+                settings.displayRegexes(),
                 settings.characterTags,
                 allowUnclosedBranch = false,
                 declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
@@ -253,13 +187,9 @@ internal class MediaGenerationCoordinator(
 
     private suspend fun scanFinalized(session: ChatSession, messageId: String, stream: Stream?) {
         val settings = settingsStore.load()
-        if (loadedSessionId == session.id) {
-            _tagRegexes.value = displayRegexes(settings)
-            _declareTagNames.value = settings.effectiveDeclareTags()
-            _videoDefaultSound.value = settings.videoDefaultSound
-        }
-        if (!settings.enabled || !settings.comfyGenerationReady() || session.id in retiredSessions) return
-        val state = triggersFor(session.id)
+        if (loadedSessionId == session.id) sessions.updateDisplaySettings(settings)
+        if (!settings.enabled || !settings.comfyGenerationReady() || sessions.isRetired(session.id)) return
+        val state = jobs.triggersFor(session.id)
         val message = session.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != MessageRole.Assistant && message.role != MessageRole.Character) return
         if (message.metadata["interrupted"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) return
@@ -270,28 +200,13 @@ internal class MediaGenerationCoordinator(
         val phoneRanges = WechatReplyParser.phoneBlockRanges(message.content)
         val tags = MediaTagScanner.scanMediaTagsMulti(
             message.content,
-            displayRegexes(settings),
+            settings.displayRegexes(),
             settings.characterTags,
             declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
         ).filter { tag -> phoneRanges.none { tag.matchIndex in it } }
         if (tags.isEmpty()) return
 
-        val existing = persistence.withLock {
-            val records = withContext(Dispatchers.IO) {
-                mediaStore.withSessionLock(session.id) {
-                    val before = mediaStore.read(session.id)
-                    val next = MediaRecordRescan.rekey(before, tags, session.id, messageId)
-                    if (next !== before) {
-                        mediaStore.mutateSession(session.id) { next }
-                        val retained = next.mapTo(mutableSetOf()) { it.relativePath }
-                        deleteMediaFiles(before.filter { it.relativePath !in retained })
-                    }
-                    next
-                }
-            }
-            if (loadedSessionId == session.id) _mediaRecords.value = records
-            records
-        }
+        val existing = sessions.rekey(session.id, messageId, tags)
         val now = System.currentTimeMillis()
         for (tag in tags) {
             // Mode gating by the matched pattern: a video-regex hit only generates in
@@ -325,7 +240,7 @@ internal class MediaGenerationCoordinator(
             val lastFailure = state.failures[tag.promptHash]
             if (lastFailure != null) {
                 // Surface as a retryable error card without re-attempting (plugin logic A-1).
-                upsert(record.copy(status = MediaGenStatus.ERROR, error = lastFailure), create = true)
+                sessions.upsert(record.copy(status = MediaGenStatus.ERROR, error = lastFailure), create = true)
                 continue
             }
 
@@ -333,9 +248,9 @@ internal class MediaGenerationCoordinator(
             if (previous == null && lastTrigger != null && now - lastTrigger < settings.cooldownMs) continue
 
             state.history[tag.promptHash] = now
-            if (!upsert(record.copy(status = MediaGenStatus.QUEUED), create = true)) continue
+            if (!sessions.upsert(record.copy(status = MediaGenStatus.QUEUED), create = true)) continue
             state.processing.add(tag.promptHash)
-            enqueue(record, tag.modifiedPrompt)
+            jobs.enqueue(record, tag.modifiedPrompt)
         }
     }
 
@@ -350,226 +265,10 @@ internal class MediaGenerationCoordinator(
             startStreamingJob(stream, streaming.copy(status = MediaGenStatus.QUEUED, error = null), old.modifiedPrompt)
             return
         }
-        val record = _mediaRecords.value.firstOrNull { it.id == recordId } ?: return
-        if (triggersFor(record.sessionId).processing.contains(record.promptHash)) return // double-click guard
-        // A batch floor regeneration owns this floor's queue slot; ignore single clicks meanwhile.
-        if (_floorRegenBusy.value.contains(record.messageId)) return
-        triggersFor(record.sessionId).processing.add(record.promptHash)
-        triggers[record.sessionId]?.failures?.remove(record.promptHash)
-        scope.launch {
-            val settings = settingsStore.load()
-            val tagModified = record.rawPrompt.let {
-                MediaPromptPipeline.injectCharacterTags(it, settings.characterTags).modifiedPrompt
-            }
-            if (record.status == MediaGenStatus.DONE && !record.relativePath.isNullOrBlank()) {
-                // In-place regeneration: the old image stays on the card under a spinner
-                // overlay ([regeneratingIds]); the record only moves when the new one exists,
-                // so a failure loses nothing. Stays out of the queued/error-card flow.
-                _regeneratingIds.value = _regeneratingIds.value + record.id
-                queue.submit { executeRegenJob(record, tagModified) }
-            } else {
-                upsert(record.copy(status = MediaGenStatus.QUEUED, error = null))
-                enqueue(record, tagModified)
-            }
-        }
+        jobs.regenerate(recordId)
     }
 
-    fun removeForMessages(sessionId: String, messageIds: Set<String>) {
-        messageIds.forEach { removedMessages.add(sessionId to it) }
-        scope.launch {
-            persistence.withLock {
-                withContext(Dispatchers.IO) {
-                    val removed = mediaStore.read(sessionId).filter { it.messageId in messageIds }
-                    mediaStore.removeForMessages(sessionId, messageIds)
-                    deleteMediaFiles(removed)
-                }
-                if (loadedSessionId == sessionId) {
-                    _mediaRecords.update { records -> records.filterNot { it.messageId in messageIds } }
-                }
-            }
-        }
-    }
-
-    /** Retire before waiting for disk. An in-flight provider may complete after deletion. */
-    suspend fun deleteSessionMedia(sessionId: String) {
-        retiredSessions.add(sessionId)
-        if (loadedSessionId == sessionId) clearSession()
-        triggers.remove(sessionId)
-        persistence.withLock {
-            withContext(Dispatchers.IO) {
-                val removed = mediaStore.read(sessionId)
-                mediaStore.delete(sessionId)
-                deleteMediaFiles(removed)
-            }
-        }
-    }
-
-    private fun deleteGeneratedFile(relative: String?) {
-        // Only the runner's own direct children are ours to remove, even after backup restore.
-        val name = relative?.removePrefix("user/images/") ?: return
-        if (!name.startsWith("mag-") || '/' in name || '\\' in name) return
-        runCatching { java.nio.file.Files.deleteIfExists(dataStore.layout.userImages.resolve(name)) }
-    }
-
-    private fun deleteMediaFiles(records: List<MediaRecord>) {
-        for (record in records) {
-            deleteGeneratedFile(record.relativePath)
-            deleteGeneratedFile(record.posterPath)
-        }
-    }
-
-    private suspend fun removeOutput(output: MediaGenerationRunner.Output) = withContext(Dispatchers.IO) {
-        deleteGeneratedFile(output.relativePath)
-        deleteGeneratedFile(output.posterPath)
-    }
-
-    fun deleteMedia(records: List<MediaRecord>) {
-        scope.launch {
-            persistence.withLock {
-                withContext(Dispatchers.IO) {
-                    deleteMediaFiles(records.mapNotNull { mediaStore.remove(it.sessionId, it.id) })
-                }
-                val ids = records.mapTo(mutableSetOf()) { it.id }
-                _mediaRecords.update { list -> list.filterNot { it.id in ids } }
-            }
-        }
-    }
-
-    /** Only a fresh scan or explicit new slot may create records. Worker results must still
-     * belong to the same prompt and creation, even if an edit moved the slot meanwhile. */
-    private suspend fun upsert(record: MediaRecord, create: Boolean = false): Boolean = persistence.withLock {
-        val id = record.sessionId
-        if (id in retiredSessions || (id to record.messageId) in removedMessages) return@withLock false
-        val committed = withContext(Dispatchers.IO) {
-            mediaStore.withSessionLock(id) {
-                val existing = mediaStore.read(id)
-                val target = if (create) record else {
-                    val owner = existing.firstOrNull {
-                        it.messageId == record.messageId && it.promptHash == record.promptHash &&
-                            it.createdAtMillis == record.createdAtMillis && it.mediaType == record.mediaType
-                    } ?: return@withSessionLock null
-                    record.copy(id = owner.id, occurrence = owner.occurrence)
-                }
-                val old = existing.firstOrNull { it.id == target.id }
-                mediaStore.upsert(target)
-                if (old != null && old.relativePath != target.relativePath) deleteMediaFiles(listOf(old))
-                target
-            }
-        } ?: return@withLock false
-        if (loadedSessionId == id) applyRecord(committed)
-        true
-    }
-
-    // ------------------------------------------------------------------
-    // Job execution
-    // ------------------------------------------------------------------
-
-    private fun enqueue(record: MediaRecord, modifiedPrompt: String) {
-        queue.submit {
-            executeJob(record, modifiedPrompt)
-        }
-    }
-
-    private suspend fun executeJob(record: MediaRecord, modifiedPrompt: String) {
-        var working = record.copy(status = MediaGenStatus.GENERATING)
-        try {
-            if (!upsert(working)) return
-            check(settingsStore.load().enabled) { UiStrings.get(S.wx_avatar_media_off) }
-            // Re-read settings at job time: config edits made while queued apply immediately
-            // (plugin `generateViaComfy` reads the active preset inside the task) — the runner
-            // owns that whole pipeline: style pick → prompt assembly → upscale → adapter call.
-            val output = runner.generate(modifiedPrompt, record.mediaType)
-            working = working.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName)
-
-            triggers[record.sessionId]?.failures?.remove(record.promptHash)
-            if (!upsert(done(working, output))) removeOutput(output)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            triggers[record.sessionId]?.processing?.remove(record.promptHash)
-            throw e
-        } catch (e: Exception) {
-            fail(working, e.message ?: e.javaClass.simpleName)
-        } finally {
-            triggers[record.sessionId]?.processing?.remove(record.promptHash)
-        }
-    }
-
-    /**
-     * In-place regeneration of a DONE record (see [regenerate]): same pipeline as [executeJob],
-     * but the record keeps its old image on failure and the old file is deleted once the new
-     * one is in place. The outcome goes out through [regenEvents] for the chat snackbar.
-     */
-    private suspend fun executeRegenJob(record: MediaRecord, modifiedPrompt: String) {
-        regenerateOne(record, modifiedPrompt, forceRandomSeed = false, emitEvent = true)
-        _regeneratingIds.value = _regeneratingIds.value - record.id
-    }
-
-    /**
-     * Regenerate one DONE record in place. [forceRandomSeed] overrides a fixed preset seed
-     * (floor regeneration parity: same seed would reproduce nearly the same image). When
-     * [emitEvent] the outcome also goes out through [regenEvents]; the floor batch path
-     * aggregates its own summary instead. Returns success.
-     */
-    private suspend fun regenerateOne(
-        record: MediaRecord,
-        modifiedPrompt: String,
-        forceRandomSeed: Boolean,
-        emitEvent: Boolean,
-    ): Boolean {
-        try {
-            if (record.sessionId in retiredSessions || (record.sessionId to record.messageId) in removedMessages) return false
-            val output = runner.generate(modifiedPrompt, record.mediaType, forceRandomSeed)
-            val finished = done(record.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName), output)
-            if (!upsert(finished)) {
-                removeOutput(output)
-                return false
-            }
-            triggers[record.sessionId]?.failures?.remove(record.promptHash)
-            if (emitEvent) _regenEvents.send(RegenEvent(record.id, success = true, errorMessage = null))
-            return true
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            triggers[record.sessionId]?.failures?.put(record.promptHash, e.message ?: e.javaClass.simpleName)
-            // The record stays DONE with its old image; the error only surfaces in the snackbar.
-            if (emitEvent) _regenEvents.send(RegenEvent(record.id, success = false, errorMessage = e.message ?: e.javaClass.simpleName))
-            return false
-        } finally {
-            triggers[record.sessionId]?.processing?.remove(record.promptHash)
-        }
-    }
-
-    /**
-     * Batch regeneration of one floor's generated media (media preview floor button, plugin
-     * regenerateFloorMedia): records run sequentially through the serial queue, each with a
-     * forced random seed and no cooldown (explicit user action). Records already generating
-     * elsewhere are skipped; one failure keeps the old image and never stops the batch.
-     */
-    fun regenerateFloor(floorIndex: Int, messageId: String) {
-        if (_floorRegenBusy.value.contains(messageId)) return
-        val records = _mediaRecords.value.filter {
-            it.messageId == messageId && it.status == MediaGenStatus.DONE && !it.relativePath.isNullOrBlank()
-        }
-        if (records.isEmpty()) return
-        _floorRegenBusy.value = _floorRegenBusy.value + messageId
-        queue.submit {
-            var ok = 0
-            var fail = 0
-            try {
-                val settings = settingsStore.load()
-                for (record in records) {
-                    if (triggersFor(record.sessionId).processing.contains(record.promptHash)) { fail++; continue }
-                    triggersFor(record.sessionId).processing.add(record.promptHash)
-                    val modified = MediaPromptPipeline
-                        .injectCharacterTags(record.rawPrompt, settings.characterTags)
-                        .modifiedPrompt
-                    if (regenerateOne(record, modified, forceRandomSeed = true, emitEvent = false)) ok++ else fail++
-                }
-            } finally {
-                _floorRegenBusy.value = _floorRegenBusy.value - messageId
-                _floorRegenEvents.send(FloorRegenEvent(floorIndex, ok, fail))
-            }
-        }
-    }
+    fun regenerateFloor(floorIndex: Int, messageId: String) = jobs.regenerateFloor(floorIndex, messageId)
 
     /**
      * Media preview「未生成/失败」retry: existing records go through [regenerate]; bare dormant
@@ -581,28 +280,7 @@ internal class MediaGenerationCoordinator(
             regenerate(item.recordId)
             return
         }
-        val sessionId = loadedSessionId ?: return
-        // Already retried (slot record exists): the model just hasn't rebuilt yet.
-        if (_mediaRecords.value.any { it.id == MediaRecord.slotKey(sessionId, item.messageId, item.occurrence) }) return
-        val state = triggersFor(sessionId)
-        if (!state.processing.add(item.promptHash)) return
-        state.failures.remove(item.promptHash)
-        val record = MediaRecord(
-            id = MediaRecord.slotKey(sessionId, item.messageId, item.occurrence),
-            sessionId = sessionId,
-            messageId = item.messageId,
-            occurrence = item.occurrence,
-            promptHash = item.promptHash,
-            rawPrompt = item.rawPrompt,
-            declare = item.declare,
-            status = MediaGenStatus.QUEUED,
-            mediaType = item.mediaType,
-            createdAtMillis = System.currentTimeMillis(),
-        )
-        scope.launch {
-            if (upsert(record, create = true)) enqueue(record, item.modifiedPrompt)
-            else state.processing.remove(item.promptHash)
-        }
+        jobs.retryDormant(item)
     }
 
     /**
@@ -617,13 +295,13 @@ internal class MediaGenerationCoordinator(
         scope.launch {
             val settings = settingsStore.load()
             val sessionId = loadedSessionId
-            val state = sessionId?.let(::triggersFor) ?: Triggers()
+            val state = sessionId?.let(jobs::triggersFor) ?: MediaGenerationJobs.Triggers()
             val model = withContext(Dispatchers.Default) {
                 MediaPreviewModelBuilder.build(
                     messages = messages,
-                    records = _mediaRecords.value,
+                    records = mediaRecords.value,
                     streamingRecords = _streamingRecords.value,
-                    regexSources = displayRegexes(settings),
+                    regexSources = settings.displayRegexes(),
                     sourceMediaTypes = displaySourceTypes(settings),
                     characterTags = settings.characterTags,
                     declareTagNames = settings.effectiveDeclareTags(),
@@ -636,9 +314,9 @@ internal class MediaGenerationCoordinator(
         }
     }
 
-    /** Media type per display-regex source (image/video); indices match [displayRegexes]. */
+    /** Media type per display-regex source (image/video); indices match [MediaGenSettings.displayRegexes]. */
     private fun displaySourceTypes(settings: MediaGenSettings): List<String> =
-        displayRegexes(settings).mapIndexed { i, _ -> settings.tagMediaType(i) }
+        settings.displayRegexes().mapIndexed { i, _ -> settings.tagMediaType(i) }
 
     /**
      * Whole-floor「declare blocks + media tag originals」text (preview floor copy). Scanned off
@@ -652,7 +330,7 @@ internal class MediaGenerationCoordinator(
             val text = if (message == null) "" else withContext(Dispatchers.Default) {
                 MediaTagScanner.floorTagsText(
                     message.content,
-                    displayRegexes(settings),
+                    settings.displayRegexes(),
                     settings.effectiveDeclareTags(),
                     WechatReplyParser.phoneBlockRanges(message.content),
                 )
@@ -681,7 +359,7 @@ internal class MediaGenerationCoordinator(
                 runner.generate(modifiedPrompt, record.mediaType)
             }
             job.result.complete(result)
-            publish(result.fold({ done(record, it) }, {
+            publish(result.fold({ jobs.done(record, it) }, {
                 record.copy(status = MediaGenStatus.ERROR, error = it.message)
             }))
         }
@@ -694,51 +372,25 @@ internal class MediaGenerationCoordinator(
             occurrence = occurrence,
             status = MediaGenStatus.GENERATING,
         )
-        if (!upsert(record, create = true)) {
+        if (!sessions.upsert(record, create = true)) {
             discard(job)
             return
         }
-        val state = triggersFor(record.sessionId)
+        val state = jobs.triggersFor(record.sessionId)
         state.history[record.promptHash] = System.currentTimeMillis()
         state.processing.add(record.promptHash)
         scope.launch {
             try {
                 job.result.await().fold({ output ->
-                    if (!upsert(done(record, output))) removeOutput(output)
-                }, { fail(record, it.message ?: it.javaClass.simpleName) })
+                    if (!sessions.upsert(jobs.done(record, output))) sessions.removeOutput(output)
+                }, { jobs.fail(record, it.message ?: it.javaClass.simpleName) })
             } finally {
                 state.processing.remove(record.promptHash)
             }
         }
     }
 
-    private fun done(record: MediaRecord, output: MediaGenerationRunner.Output): MediaRecord = record.copy(
-        status = MediaGenStatus.DONE,
-        relativePath = output.relativePath,
-        mediaType = output.mediaType,
-        format = output.format,
-        posterPath = output.posterPath,
-        finalPrompt = output.finalPrompt,
-        prefixName = output.prefixName,
-        error = null,
-    )
-
-    private suspend fun fail(record: MediaRecord, message: String) {
-        if (upsert(record.copy(status = MediaGenStatus.ERROR, error = message))) {
-            triggers[record.sessionId]?.failures?.put(record.promptHash, message)
-        }
-    }
-
-    /** Image + video patterns for display splitting; blank user patterns drop out. */
-    private fun displayRegexes(settings: MediaGenSettings): List<String> =
-        listOf(settings.tagRegex, settings.videoRegex)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .ifEmpty { listOf(app.tellev.core.media.DEFAULT_MEDIA_TAG_REGEX) }
-
     private companion object {
-        const val FAILED_PROMPTS_CAP = 200
-
         /** messageId the streaming bubble resolves against (ChatScreen's tavernRuntime.messageId). */
         const val STREAMING_MESSAGE_ID = "streaming"
     }
