@@ -62,7 +62,6 @@ jobs:
           print('| Total | Passed | Failed | Skipped |')
           print('| ---: | ---: | ---: | ---: |')
           print(f'| {len(cases)} | {passed} | {failed} | {skipped} |')
-          print('\nPrivate PNG fixtures are not supplied in public CI.')
           if not passed or failed:
               raise SystemExit(1)
           PY
@@ -76,10 +75,7 @@ jobs:
         run: |
           test -s ../../app/build/compat-host.html
           echo '## JavaScript tests' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Excludes the DaoYuan Zod replay which requires a private card.' >> "$GITHUB_STEP_SUMMARY"
-          node --test --test-force-exit --test-reporter=tap \
-            --test-skip-pattern='^actual MVU bundle initializes and applies DaoYuan Zod updates$' \
-            test/*.test.mjs | tee "$RUNNER_TEMP/mvu.tap"
+          node --test --test-force-exit --test-reporter=tap test/*.test.mjs | tee "$RUNNER_TEMP/mvu.tap"
           grep -E '^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/mvu.tap" | sed 's/^# /- /' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build debug APK
