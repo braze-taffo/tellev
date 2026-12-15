@@ -18,7 +18,6 @@ object WebpCardParser {
     private val RIFF_HEADER = "RIFF".toByteArray(Charsets.US_ASCII)
     private val WEBP_HEADER = "WEBP".toByteArray(Charsets.US_ASCII)
     private val XMP_FOURCC = "XMP ".toByteArray(Charsets.US_ASCII)
-    private val EXIF_FOURCC = "EXIF".toByteArray(Charsets.US_ASCII)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -208,44 +207,5 @@ object WebpCardParser {
         bytes[offset + 1] = ((value shr 8) and 0xFF).toByte()
         bytes[offset + 2] = ((value shr 16) and 0xFF).toByte()
         bytes[offset + 3] = ((value shr 24) and 0xFF).toByte()
-    }
-
-    /**
-     * Build a minimal valid WebP file for testing purposes.
-     * Creates a 1x1 pixel lossy WebP.
-     */
-    fun createMinimalWebp(): ByteArray {
-        val output = ByteArrayOutputStream()
-
-        // Minimal VP8 bitstream for a 1x1 pixel image
-        // VP8 chunk data: a minimal valid VP8 bitstream
-        val vp8Data = byteArrayOf(
-            0x9D.toByte(), 0x01, 0x2A, // VP8 frame tag
-            0x01, 0x00, // width = 1
-            0x01, 0x00, // height = 1
-            // Minimal quantizer and partition data
-            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        )
-
-        val vp8FourCC = "VP8 ".toByteArray(Charsets.US_ASCII)
-
-        // Calculate RIFF payload size
-        val chunkHeaderSize = 8 // FourCC + size
-        val paddedDataSize = if (vp8Data.size % 2 != 0) vp8Data.size + 1 else vp8Data.size
-        val riffPayloadSize = 4 + chunkHeaderSize + paddedDataSize // "WEBP" + VP8 chunk
-
-        // RIFF header
-        output.write(RIFF_HEADER)
-        writeInt32LittleEndianToStream(output, riffPayloadSize)
-        output.write(WEBP_HEADER)
-
-        // VP8 chunk
-        output.write(vp8FourCC)
-        writeInt32LittleEndianToStream(output, vp8Data.size)
-        output.write(vp8Data)
-        if (vp8Data.size % 2 != 0) output.write(0)
-
-        return output.toByteArray()
     }
 }

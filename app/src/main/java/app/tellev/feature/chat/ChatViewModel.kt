@@ -31,7 +31,6 @@ import app.tellev.core.memory.withMemoryMode
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.provider.GenerationRuntimeResolver
 import app.tellev.core.provider.ProviderConfig
-import app.tellev.core.provider.ProviderConfigPersistence
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.provider.presetCategoryForProvider
 import app.tellev.core.security.SecretStore
@@ -941,11 +940,6 @@ class ChatViewModel(
         )
     }
 
-    fun regenerateLastMessage(): Boolean {
-        val lastResponse = _uiState.value.messages.lastOrNull() ?: return false
-        return regenerateResponse(lastResponse.id)
-    }
-
     fun stopGeneration() {
         generationCoordinator.stopGeneration(_uiState, viewModelScope)
     }
@@ -1111,8 +1105,6 @@ class ChatViewModel(
             }
         }
     }
-
-    fun deleteSession(sessionId: String) = deleteSessions(listOf(sessionId))
 
     fun deleteSessions(sessionIds: Collection<String>) {
         val ids = sessionIds.distinct()
@@ -1365,15 +1357,6 @@ class ChatViewModel(
 
     fun clearImageError() {
         _uiState.update { it.copy(imageGenError = null) }
-    }
-
-    fun updateProviderConfig(config: ProviderConfig) {
-        _uiState.update {
-            it.copy(
-                providerConfig = config,
-                selectedProvider = config.providerType,
-            )
-        }
     }
 
     fun selectPreset(presetId: String) {

@@ -142,9 +142,6 @@ val WxDarkPalette = WxPalette(
 
 val LocalWxPalette = staticCompositionLocalOf { WxLightPalette }
 
-/** 微信官方品牌绿：经典/夜间固定皮肤的种子色。 */
-internal val WxGreen = Color(0xFF07C160)
-
 /** RGB → HSV（h 0..360，s/v 0..1），供品牌色派生用。 */
 private fun Color.toHsv(): Triple<Float, Float, Float> {
     val max = maxOf(red, green, blue)

@@ -131,11 +131,6 @@ internal class TavernMessageBridge(
 
     fun shouldLoad(html: String): Boolean = loadTracker.shouldLoad(html, runtime.allowContentUpdates)
 
-    /** 新 HTML 即将加载时调用：旧高度门限不能带到新页面。 */
-    fun resetDeliveredHeight() {
-        lastDeliveredHeight = 0
-    }
-
     fun beginNativeTouchGesture() {
         if (closed) return
         nestedScrollGesture = false
@@ -614,13 +609,6 @@ internal fun tavernPanelInstallScript(documentId: String, viewportHeight: Int, s
     """.trimIndent()
 }
 
-internal fun Dp.coercePanelHeight(min: Dp, max: Dp): Dp =
-    when {
-        this < min -> min
-        this > max -> max
-        else -> this
-    }
-
 private val viewportUnitRegex = Regex("""\d(?:[\d.]*\s*)(?:vmin|vmax|dvh|svh|lvh|dvw|svw|lvw|vh|vw)\b""")
 private val fixedPositionRegex = Regex("""position\s*:\s*fixed""", RegexOption.IGNORE_CASE)
 
@@ -632,13 +620,6 @@ private val fixedPositionRegex = Regex("""position\s*:\s*fixed""", RegexOption.I
  */
 internal fun isViewportDependentHtml(html: String): Boolean =
     fixedPositionRegex.containsMatchIn(html) || viewportUnitRegex.containsMatchIn(html)
-
-internal fun String.isLargeTavernFrontend(): Boolean =
-    length > 1600 ||
-        contains("Tavern", ignoreCase = true) ||
-        contains("酒馆", ignoreCase = true) ||
-        contains("swiper", ignoreCase = true) ||
-        contains("carousel", ignoreCase = true)
 
 internal fun androidx.compose.ui.graphics.Color.toCssHex(): String =
     "#%06X".format(0xFFFFFF and toArgb())

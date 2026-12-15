@@ -84,7 +84,6 @@ import app.tellev.core.prompt.worldInfoBudgetFor
 import app.tellev.core.guide.StartupGuide
 import app.tellev.core.guide.decideStartupGuide
 import app.tellev.core.guide.hasAnyUserData
-import app.tellev.feature.about.AboutScreen
 import app.tellev.feature.characters.CharacterDetailScreen
 import app.tellev.feature.characters.CharactersListScreen
 import app.tellev.feature.characters.CharactersViewModel

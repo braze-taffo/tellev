@@ -24,7 +24,6 @@ object S {
     const val chatvm_memory_resume_failed = "chatvm_memory_resume_failed"
     const val chatvm_switch_session_failed = "chatvm_switch_session_failed"
     const val chatvm_cleanup_images_failed = "chatvm_cleanup_images_failed"
-    const val chatvm_delete_session_failed = "chatvm_delete_session_failed"
     const val chatvm_delete_sessions_failed = "chatvm_delete_sessions_failed"
     const val chatvm_rename_session_failed = "chatvm_rename_session_failed"
     const val chatvm_deleted_cleanup_failed = "chatvm_deleted_cleanup_failed"
@@ -86,7 +85,6 @@ object S {
     const val qr_edit_name = "qr_edit_name"
     const val qr_edit_fixed = "qr_edit_fixed"
     const val qr_prompt_input_hint = "qr_prompt_input_hint"
-    const val qr_prompt_dialog_title = "qr_prompt_dialog_title"
     const val qr_prompt_placeholder_hint = "qr_prompt_placeholder_hint"
     const val qr_edit = "qr_edit"
     const val qr_move_up = "qr_move_up"
@@ -244,7 +242,6 @@ object S {
     const val crs_cover_failed = "crs_cover_failed"
     const val crs_cover_missing_hint = "crs_cover_missing_hint"
     const val crs_cover_pick = "crs_cover_pick"
-    const val crs_cover_title = "crs_cover_title"
     const val crs_delete = "crs_delete"
     const val crs_delete_draft_body = "crs_delete_draft_body"
     const val crs_delete_draft_title = "crs_delete_draft_title"
@@ -299,7 +296,6 @@ object S {
     const val crs_field_worldbook_name = "crs_field_worldbook_name"
     const val crs_first_message_preview = "crs_first_message_preview"
     const val crs_frontend_hint = "crs_frontend_hint"
-    const val crs_home_intro = "crs_home_intro"
     const val crs_home_title = "crs_home_title"
     const val crs_import_failed = "crs_import_failed"
     const val crs_import_text_file = "crs_import_text_file"
@@ -369,7 +365,6 @@ object S {
     const val crs_world_to_card_hint = "crs_world_to_card_hint"
     const val crs_card_to_world = "crs_card_to_world"
     const val crs_workflow_source_card = "crs_workflow_source_card"
-    const val crs_link_worldbook = "crs_link_worldbook"
     const val crs_link_worldbook_empty = "crs_link_worldbook_empty"
     const val crs_link_source_draft = "crs_link_source_draft"
     const val crs_link_source_saved = "crs_link_source_saved"
@@ -478,12 +473,6 @@ object S {
     const val setimg_anlas_guard_label = "setimg_anlas_guard_label"
     const val setimg_cancel = "setimg_cancel"
     const val setimg_comfy_header = "setimg_comfy_header"
-    const val setimg_comfy_model_help_empty = "setimg_comfy_model_help_empty"
-    const val setimg_comfy_model_label = "setimg_comfy_model_label"
-    const val setimg_comfy_model_placeholder = "setimg_comfy_model_placeholder"
-    const val setimg_comfy_params_button = "setimg_comfy_params_button"
-    const val setimg_comfy_url_help = "setimg_comfy_url_help"
-    const val setimg_comfy_url_label = "setimg_comfy_url_label"
     const val setimg_decrisper_label = "setimg_decrisper_label"
     const val setimg_engine_comfy = "setimg_engine_comfy"
     const val setimg_engine_desc = "setimg_engine_desc"
@@ -505,23 +494,15 @@ object S {
     const val setimg_novelai_token_help = "setimg_novelai_token_help"
     const val setimg_novelai_token_label = "setimg_novelai_token_label"
     const val setimg_ok = "setimg_ok"
-    const val setimg_params_dialog_body = "setimg_params_dialog_body"
-    const val setimg_params_dialog_title = "setimg_params_dialog_title"
     const val setimg_prefix_help = "setimg_prefix_help"
     const val setimg_prefix_label = "setimg_prefix_label"
-    const val setimg_sampler_label = "setimg_sampler_label"
-    const val setimg_sampler_placeholder = "setimg_sampler_placeholder"
     const val setimg_save = "setimg_save"
-    const val setimg_scheduler_label = "setimg_scheduler_label"
-    const val setimg_scheduler_placeholder = "setimg_scheduler_placeholder"
     const val setimg_seed_help = "setimg_seed_help"
     const val setimg_seed_label = "setimg_seed_label"
     const val setimg_smea_dyn_label = "setimg_smea_dyn_label"
     const val setimg_smea_label = "setimg_smea_label"
     const val setimg_state_configured = "setimg_state_configured"
     const val setimg_state_unconfigured = "setimg_state_unconfigured"
-    const val setimg_status_connected = "setimg_status_connected"
-    const val setimg_status_failed = "setimg_status_failed"
     const val setimg_steps_label = "setimg_steps_label"
     const val setimg_test_connection = "setimg_test_connection"
     const val setimg_test_token = "setimg_test_token"
@@ -532,12 +513,6 @@ object S {
     const val setimg_upscale_label = "setimg_upscale_label"
     const val setimg_variety_label = "setimg_variety_label"
     const val setimg_width_label = "setimg_width_label"
-    const val setimg_workflow_configured = "setimg_workflow_configured"
-    const val setimg_workflow_dialog_body = "setimg_workflow_dialog_body"
-    const val setimg_workflow_dialog_title = "setimg_workflow_dialog_title"
-    const val setimg_workflow_field_label = "setimg_workflow_field_label"
-    const val setimg_workflow_json_error = "setimg_workflow_json_error"
-    const val setimg_workflow_unconfigured = "setimg_workflow_unconfigured"
     const val setpre_cancel = "setpre_cancel"
     const val setpre_cat_openai_compatible = "setpre_cat_openai_compatible"
     const val setpre_cd_close_editor = "setpre_cd_close_editor"
@@ -776,10 +751,6 @@ object S {
     const val persctl_secret_save_failed = "persctl_secret_save_failed"
     const val persctl_secret_deleted = "persctl_secret_deleted"
     const val persctl_secret_delete_failed = "persctl_secret_delete_failed"
-    const val imgctl_comfy_test_failed = "imgctl_comfy_test_failed"
-    const val imgctl_workflow_parse_failed = "imgctl_workflow_parse_failed"
-    const val imgctl_comfy_saved = "imgctl_comfy_saved"
-    const val imgctl_comfy_save_failed = "imgctl_comfy_save_failed"
     const val imgctl_novelai_test_failed = "imgctl_novelai_test_failed"
     const val imgctl_novelai_saved = "imgctl_novelai_saved"
     const val imgctl_novelai_save_failed = "imgctl_novelai_save_failed"
@@ -1053,7 +1024,6 @@ object S {
     const val extvm_client_version_too_low = "extvm_client_version_too_low"
     const val extvm_toggle_failed = "extvm_toggle_failed"
     const val extvm_regex_script_not_found = "extvm_regex_script_not_found"
-    const val extvm_regex_toggle_failed = "extvm_regex_toggle_failed"
     const val extvm_permission_request_failed = "extvm_permission_request_failed"
     const val extvm_builtin_th_name = "extvm_builtin_th_name"
     const val extvm_builtin_th_desc = "extvm_builtin_th_desc"
@@ -1154,7 +1124,6 @@ object S {
     const val chars_avatar_preview_cd = "chars_avatar_preview_cd"
     const val chars_card_section = "chars_card_section"
     const val chars_name_only_hint = "chars_name_only_hint"
-    const val chars_character_id = "chars_character_id"
     const val chars_pick_avatar_optional = "chars_pick_avatar_optional"
     const val chars_change_avatar = "chars_change_avatar"
     const val chars_field_name = "chars_field_name"
@@ -1316,7 +1285,6 @@ object S {
     const val chat_negative_prompt = "chat_negative_prompt"
     const val chat_generate = "chat_generate"
     const val chat_image_gen_cancel = "chat_image_gen_cancel"
-    const val chat_select_character = "chat_select_character"
     const val chat_no_characters = "chat_no_characters"
     const val chat_import_hint = "chat_import_hint"
     const val chat_character_card_interface = "chat_character_card_interface"
@@ -1345,11 +1313,8 @@ object S {
     const val nav_update_apk_size = "nav_update_apk_size"
     const val nav_update_now = "nav_update_now"
     const val nav_update_download_started = "nav_update_download_started"
-    const val ui_placeholder_message = "ui_placeholder_message"
-    const val mediagen_title = "mediagen_title"
     const val mediagen_desc = "mediagen_desc"
     const val mediagen_desc_video = "mediagen_desc_video"
-    const val mediagen_desc_disabled = "mediagen_desc_disabled"
     const val mediagen_enabled = "mediagen_enabled"
     const val mediagen_tag_regex = "mediagen_tag_regex"
     const val mediagen_cooldown_sec = "mediagen_cooldown_sec"
@@ -1359,15 +1324,6 @@ object S {
     const val mediagen_presets = "mediagen_presets"
     const val mediagen_preset_name = "mediagen_preset_name"
     const val mediagen_workflow_json = "mediagen_workflow_json"
-    const val mediagen_model = "mediagen_model"
-    const val mediagen_sampler = "mediagen_sampler"
-    const val mediagen_scheduler = "mediagen_scheduler"
-    const val mediagen_width = "mediagen_width"
-    const val mediagen_height = "mediagen_height"
-    const val mediagen_steps = "mediagen_steps"
-    const val mediagen_scale = "mediagen_scale"
-    const val mediagen_denoise = "mediagen_denoise"
-    const val mediagen_seed = "mediagen_seed"
     const val mediagen_force_random_seed = "mediagen_force_random_seed"
     const val mediagen_upscale_model = "mediagen_upscale_model"
     const val mediagen_style_cycle = "mediagen_style_cycle"
@@ -1390,8 +1346,6 @@ object S {
     const val mediagen_workflow_invalid_json = "mediagen_workflow_invalid_json"
     const val mediagen_loras = "mediagen_loras"
     const val mediagen_add_lora = "mediagen_add_lora"
-    const val mediagen_lora_strength = "mediagen_lora_strength"
-    const val mediagen_test_generate = "mediagen_test_generate"
     const val mediagen_test_prompt = "mediagen_test_prompt"
     const val mediagen_test_generate_image = "mediagen_test_generate_image"
     const val mediagen_preview = "mediagen_preview"
@@ -1423,12 +1377,9 @@ object S {
     const val mediagen_regenerate = "mediagen_regenerate"
     const val mediagen_copy_prompt = "mediagen_copy_prompt"
     const val mediagen_copy_final_prompt = "mediagen_copy_final_prompt"
-    const val mediagen_zoom = "mediagen_zoom"
     const val mediagen_status_queued = "mediagen_status_queued"
     const val mediagen_status_generating = "mediagen_status_generating"
     const val mediagen_status_error = "mediagen_status_error"
-    const val mediagen_status_done = "mediagen_status_done"
-    const val mediagen_click_retry = "mediagen_click_retry"
     const val mediagen_gallery = "mediagen_gallery"
     const val mediagen_gallery_empty = "mediagen_gallery_empty"
     const val mediagen_select_all = "mediagen_select_all"
@@ -1450,7 +1401,6 @@ object S {
     const val mediagen_lora_more = "mediagen_lora_more"
     const val mediagen_duplicate_preset = "mediagen_duplicate_preset"
     const val mediagen_duplicate_style = "mediagen_duplicate_style"
-    const val mediagen_media_type_disabled = "mediagen_media_type_disabled"
     const val mediagen_media_type_image = "mediagen_media_type_image"
     const val mediagen_media_type_video = "mediagen_media_type_video"
     const val mediagen_video_regex = "mediagen_video_regex"
@@ -1505,7 +1455,6 @@ object S {
     const val wx_delete_chat_confirm = "wx_delete_chat_confirm"
     const val wx_voice_unsupported = "wx_voice_unsupported"
     const val wx_plus_unsupported = "wx_plus_unsupported"
-    const val wx_emoji_panel = "wx_emoji_panel"
     const val wx_empty_chats = "wx_empty_chats"
     const val wx_chat_unnamed = "wx_chat_unnamed"
     const val wx_preview_image = "wx_preview_image"
@@ -1577,14 +1526,11 @@ object S {
     const val wx_contact_new = "wx_contact_new"
     const val wx_contact_edit = "wx_contact_edit"
     const val wx_group_info = "wx_group_info"
-    const val wx_group_delete_confirm = "wx_group_delete_confirm"
     const val wx_field_nickname = "wx_field_nickname"
     const val wx_field_remark = "wx_field_remark"
     const val wx_field_gender = "wx_field_gender"
     const val wx_field_relation = "wx_field_relation"
     const val wx_field_persona = "wx_field_persona"
-    const val wx_field_character_id = "wx_field_character_id"
-    const val wx_field_character_hint = "wx_field_character_hint"
     const val wx_gender_unknown = "wx_gender_unknown"
     const val wx_gender_male = "wx_gender_male"
     const val wx_gender_female = "wx_gender_female"
@@ -1621,7 +1567,6 @@ object S {
     const val wx_api_test_failed = "wx_api_test_failed"
     const val wx_api_models_found = "wx_api_models_found"
     const val wx_api_need_baseurl = "wx_api_need_baseurl"
-    const val wx_api_no_options = "wx_api_no_options"
     const val wx_gen_max_tokens = "wx_gen_max_tokens"
     const val wx_gen_max_tokens_hint = "wx_gen_max_tokens_hint"
     const val wx_gen_temperature = "wx_gen_temperature"
@@ -1780,7 +1725,6 @@ object S {
     const val wx_avatar_done_title = "wx_avatar_done_title"
     const val wx_avatar_done = "wx_avatar_done"
     const val wx_avatar_failed_title = "wx_avatar_failed_title"
-    const val wx_avatar_prompt_label = "wx_avatar_prompt_label"
     const val wx_avatar_prompt_hint = "wx_avatar_prompt_hint"
     const val wx_avatar_generate = "wx_avatar_generate"
     const val wx_avatar_regen = "wx_avatar_regen"
@@ -1816,7 +1760,6 @@ object S {
         "chatvm_memory_resume_failed" to R.string.chatvm_memory_resume_failed,
         "chatvm_switch_session_failed" to R.string.chatvm_switch_session_failed,
         "chatvm_cleanup_images_failed" to R.string.chatvm_cleanup_images_failed,
-        "chatvm_delete_session_failed" to R.string.chatvm_delete_session_failed,
         "chatvm_delete_sessions_failed" to R.string.chatvm_delete_sessions_failed,
         "chatvm_rename_session_failed" to R.string.chatvm_rename_session_failed,
         "chatvm_deleted_cleanup_failed" to R.string.chatvm_deleted_cleanup_failed,
@@ -1878,7 +1821,6 @@ object S {
         "qr_edit_name" to R.string.qr_edit_name,
         "qr_edit_fixed" to R.string.qr_edit_fixed,
         "qr_prompt_input_hint" to R.string.qr_prompt_input_hint,
-        "qr_prompt_dialog_title" to R.string.qr_prompt_dialog_title,
         "qr_prompt_placeholder_hint" to R.string.qr_prompt_placeholder_hint,
         "qr_edit" to R.string.qr_edit,
         "qr_move_up" to R.string.qr_move_up,
@@ -2036,7 +1978,6 @@ object S {
         "crs_cover_failed" to R.string.crs_cover_failed,
         "crs_cover_missing_hint" to R.string.crs_cover_missing_hint,
         "crs_cover_pick" to R.string.crs_cover_pick,
-        "crs_cover_title" to R.string.crs_cover_title,
         "crs_delete" to R.string.crs_delete,
         "crs_delete_draft_body" to R.string.crs_delete_draft_body,
         "crs_delete_draft_title" to R.string.crs_delete_draft_title,
@@ -2091,7 +2032,6 @@ object S {
         "crs_field_worldbook_name" to R.string.crs_field_worldbook_name,
         "crs_first_message_preview" to R.string.crs_first_message_preview,
         "crs_frontend_hint" to R.string.crs_frontend_hint,
-        "crs_home_intro" to R.string.crs_home_intro,
         "crs_home_title" to R.string.crs_home_title,
         "crs_import_failed" to R.string.crs_import_failed,
         "crs_import_text_file" to R.string.crs_import_text_file,
@@ -2161,7 +2101,6 @@ object S {
         "crs_world_to_card_hint" to R.string.crs_world_to_card_hint,
         "crs_card_to_world" to R.string.crs_card_to_world,
         "crs_workflow_source_card" to R.string.crs_workflow_source_card,
-        "crs_link_worldbook" to R.string.crs_link_worldbook,
         "crs_link_worldbook_empty" to R.string.crs_link_worldbook_empty,
         "crs_link_source_draft" to R.string.crs_link_source_draft,
         "crs_link_source_saved" to R.string.crs_link_source_saved,
@@ -2270,12 +2209,6 @@ object S {
         "setimg_anlas_guard_label" to R.string.setimg_anlas_guard_label,
         "setimg_cancel" to R.string.setimg_cancel,
         "setimg_comfy_header" to R.string.setimg_comfy_header,
-        "setimg_comfy_model_help_empty" to R.string.setimg_comfy_model_help_empty,
-        "setimg_comfy_model_label" to R.string.setimg_comfy_model_label,
-        "setimg_comfy_model_placeholder" to R.string.setimg_comfy_model_placeholder,
-        "setimg_comfy_params_button" to R.string.setimg_comfy_params_button,
-        "setimg_comfy_url_help" to R.string.setimg_comfy_url_help,
-        "setimg_comfy_url_label" to R.string.setimg_comfy_url_label,
         "setimg_decrisper_label" to R.string.setimg_decrisper_label,
         "setimg_engine_comfy" to R.string.setimg_engine_comfy,
         "setimg_engine_desc" to R.string.setimg_engine_desc,
@@ -2297,23 +2230,15 @@ object S {
         "setimg_novelai_token_help" to R.string.setimg_novelai_token_help,
         "setimg_novelai_token_label" to R.string.setimg_novelai_token_label,
         "setimg_ok" to R.string.setimg_ok,
-        "setimg_params_dialog_body" to R.string.setimg_params_dialog_body,
-        "setimg_params_dialog_title" to R.string.setimg_params_dialog_title,
         "setimg_prefix_help" to R.string.setimg_prefix_help,
         "setimg_prefix_label" to R.string.setimg_prefix_label,
-        "setimg_sampler_label" to R.string.setimg_sampler_label,
-        "setimg_sampler_placeholder" to R.string.setimg_sampler_placeholder,
         "setimg_save" to R.string.setimg_save,
-        "setimg_scheduler_label" to R.string.setimg_scheduler_label,
-        "setimg_scheduler_placeholder" to R.string.setimg_scheduler_placeholder,
         "setimg_seed_help" to R.string.setimg_seed_help,
         "setimg_seed_label" to R.string.setimg_seed_label,
         "setimg_smea_dyn_label" to R.string.setimg_smea_dyn_label,
         "setimg_smea_label" to R.string.setimg_smea_label,
         "setimg_state_configured" to R.string.setimg_state_configured,
         "setimg_state_unconfigured" to R.string.setimg_state_unconfigured,
-        "setimg_status_connected" to R.string.setimg_status_connected,
-        "setimg_status_failed" to R.string.setimg_status_failed,
         "setimg_steps_label" to R.string.setimg_steps_label,
         "setimg_test_connection" to R.string.setimg_test_connection,
         "setimg_test_token" to R.string.setimg_test_token,
@@ -2324,12 +2249,6 @@ object S {
         "setimg_upscale_label" to R.string.setimg_upscale_label,
         "setimg_variety_label" to R.string.setimg_variety_label,
         "setimg_width_label" to R.string.setimg_width_label,
-        "setimg_workflow_configured" to R.string.setimg_workflow_configured,
-        "setimg_workflow_dialog_body" to R.string.setimg_workflow_dialog_body,
-        "setimg_workflow_dialog_title" to R.string.setimg_workflow_dialog_title,
-        "setimg_workflow_field_label" to R.string.setimg_workflow_field_label,
-        "setimg_workflow_json_error" to R.string.setimg_workflow_json_error,
-        "setimg_workflow_unconfigured" to R.string.setimg_workflow_unconfigured,
         "setpre_cancel" to R.string.setpre_cancel,
         "setpre_cat_openai_compatible" to R.string.setpre_cat_openai_compatible,
         "setpre_cd_close_editor" to R.string.setpre_cd_close_editor,
@@ -2568,10 +2487,6 @@ object S {
         "persctl_secret_save_failed" to R.string.persctl_secret_save_failed,
         "persctl_secret_deleted" to R.string.persctl_secret_deleted,
         "persctl_secret_delete_failed" to R.string.persctl_secret_delete_failed,
-        "imgctl_comfy_test_failed" to R.string.imgctl_comfy_test_failed,
-        "imgctl_workflow_parse_failed" to R.string.imgctl_workflow_parse_failed,
-        "imgctl_comfy_saved" to R.string.imgctl_comfy_saved,
-        "imgctl_comfy_save_failed" to R.string.imgctl_comfy_save_failed,
         "imgctl_novelai_test_failed" to R.string.imgctl_novelai_test_failed,
         "imgctl_novelai_saved" to R.string.imgctl_novelai_saved,
         "imgctl_novelai_save_failed" to R.string.imgctl_novelai_save_failed,
@@ -2845,7 +2760,6 @@ object S {
         "extvm_client_version_too_low" to R.string.extvm_client_version_too_low,
         "extvm_toggle_failed" to R.string.extvm_toggle_failed,
         "extvm_regex_script_not_found" to R.string.extvm_regex_script_not_found,
-        "extvm_regex_toggle_failed" to R.string.extvm_regex_toggle_failed,
         "extvm_permission_request_failed" to R.string.extvm_permission_request_failed,
         "extvm_builtin_th_name" to R.string.extvm_builtin_th_name,
         "extvm_builtin_th_desc" to R.string.extvm_builtin_th_desc,
@@ -2946,7 +2860,6 @@ object S {
         "chars_avatar_preview_cd" to R.string.chars_avatar_preview_cd,
         "chars_card_section" to R.string.chars_card_section,
         "chars_name_only_hint" to R.string.chars_name_only_hint,
-        "chars_character_id" to R.string.chars_character_id,
         "chars_pick_avatar_optional" to R.string.chars_pick_avatar_optional,
         "chars_change_avatar" to R.string.chars_change_avatar,
         "chars_field_name" to R.string.chars_field_name,
@@ -3108,7 +3021,6 @@ object S {
         "chat_negative_prompt" to R.string.chat_negative_prompt,
         "chat_generate" to R.string.chat_generate,
         "chat_image_gen_cancel" to R.string.chat_image_gen_cancel,
-        "chat_select_character" to R.string.chat_select_character,
         "chat_no_characters" to R.string.chat_no_characters,
         "chat_import_hint" to R.string.chat_import_hint,
         "chat_character_card_interface" to R.string.chat_character_card_interface,
@@ -3137,11 +3049,8 @@ object S {
         "nav_update_apk_size" to R.string.nav_update_apk_size,
         "nav_update_now" to R.string.nav_update_now,
         "nav_update_download_started" to R.string.nav_update_download_started,
-        "ui_placeholder_message" to R.string.ui_placeholder_message,
-        "mediagen_title" to R.string.mediagen_title,
         "mediagen_desc" to R.string.mediagen_desc,
         "mediagen_desc_video" to R.string.mediagen_desc_video,
-        "mediagen_desc_disabled" to R.string.mediagen_desc_disabled,
         "mediagen_enabled" to R.string.mediagen_enabled,
         "mediagen_tag_regex" to R.string.mediagen_tag_regex,
         "mediagen_cooldown_sec" to R.string.mediagen_cooldown_sec,
@@ -3151,15 +3060,6 @@ object S {
         "mediagen_presets" to R.string.mediagen_presets,
         "mediagen_preset_name" to R.string.mediagen_preset_name,
         "mediagen_workflow_json" to R.string.mediagen_workflow_json,
-        "mediagen_model" to R.string.mediagen_model,
-        "mediagen_sampler" to R.string.mediagen_sampler,
-        "mediagen_scheduler" to R.string.mediagen_scheduler,
-        "mediagen_width" to R.string.mediagen_width,
-        "mediagen_height" to R.string.mediagen_height,
-        "mediagen_steps" to R.string.mediagen_steps,
-        "mediagen_scale" to R.string.mediagen_scale,
-        "mediagen_denoise" to R.string.mediagen_denoise,
-        "mediagen_seed" to R.string.mediagen_seed,
         "mediagen_force_random_seed" to R.string.mediagen_force_random_seed,
         "mediagen_upscale_model" to R.string.mediagen_upscale_model,
         "mediagen_style_cycle" to R.string.mediagen_style_cycle,
@@ -3182,8 +3082,6 @@ object S {
         "mediagen_workflow_invalid_json" to R.string.mediagen_workflow_invalid_json,
         "mediagen_loras" to R.string.mediagen_loras,
         "mediagen_add_lora" to R.string.mediagen_add_lora,
-        "mediagen_lora_strength" to R.string.mediagen_lora_strength,
-        "mediagen_test_generate" to R.string.mediagen_test_generate,
         "mediagen_test_prompt" to R.string.mediagen_test_prompt,
         "mediagen_test_generate_image" to R.string.mediagen_test_generate_image,
         "mediagen_preview" to R.string.mediagen_preview,
@@ -3215,12 +3113,9 @@ object S {
         "mediagen_regenerate" to R.string.mediagen_regenerate,
         "mediagen_copy_prompt" to R.string.mediagen_copy_prompt,
         "mediagen_copy_final_prompt" to R.string.mediagen_copy_final_prompt,
-        "mediagen_zoom" to R.string.mediagen_zoom,
         "mediagen_status_queued" to R.string.mediagen_status_queued,
         "mediagen_status_generating" to R.string.mediagen_status_generating,
         "mediagen_status_error" to R.string.mediagen_status_error,
-        "mediagen_status_done" to R.string.mediagen_status_done,
-        "mediagen_click_retry" to R.string.mediagen_click_retry,
         "mediagen_gallery" to R.string.mediagen_gallery,
         "mediagen_gallery_empty" to R.string.mediagen_gallery_empty,
         "mediagen_select_all" to R.string.mediagen_select_all,
@@ -3242,7 +3137,6 @@ object S {
         "mediagen_lora_more" to R.string.mediagen_lora_more,
         "mediagen_duplicate_preset" to R.string.mediagen_duplicate_preset,
         "mediagen_duplicate_style" to R.string.mediagen_duplicate_style,
-        "mediagen_media_type_disabled" to R.string.mediagen_media_type_disabled,
         "mediagen_media_type_image" to R.string.mediagen_media_type_image,
         "mediagen_media_type_video" to R.string.mediagen_media_type_video,
         "mediagen_video_regex" to R.string.mediagen_video_regex,
@@ -3297,7 +3191,6 @@ object S {
         "wx_delete_chat_confirm" to R.string.wx_delete_chat_confirm,
         "wx_voice_unsupported" to R.string.wx_voice_unsupported,
         "wx_plus_unsupported" to R.string.wx_plus_unsupported,
-        "wx_emoji_panel" to R.string.wx_emoji_panel,
         "wx_empty_chats" to R.string.wx_empty_chats,
         "wx_chat_unnamed" to R.string.wx_chat_unnamed,
         "wx_preview_image" to R.string.wx_preview_image,
@@ -3369,14 +3262,11 @@ object S {
         "wx_contact_new" to R.string.wx_contact_new,
         "wx_contact_edit" to R.string.wx_contact_edit,
         "wx_group_info" to R.string.wx_group_info,
-        "wx_group_delete_confirm" to R.string.wx_group_delete_confirm,
         "wx_field_nickname" to R.string.wx_field_nickname,
         "wx_field_remark" to R.string.wx_field_remark,
         "wx_field_gender" to R.string.wx_field_gender,
         "wx_field_relation" to R.string.wx_field_relation,
         "wx_field_persona" to R.string.wx_field_persona,
-        "wx_field_character_id" to R.string.wx_field_character_id,
-        "wx_field_character_hint" to R.string.wx_field_character_hint,
         "wx_gender_unknown" to R.string.wx_gender_unknown,
         "wx_gender_male" to R.string.wx_gender_male,
         "wx_gender_female" to R.string.wx_gender_female,
@@ -3413,7 +3303,6 @@ object S {
         "wx_api_test_failed" to R.string.wx_api_test_failed,
         "wx_api_models_found" to R.string.wx_api_models_found,
         "wx_api_need_baseurl" to R.string.wx_api_need_baseurl,
-        "wx_api_no_options" to R.string.wx_api_no_options,
         "wx_gen_max_tokens" to R.string.wx_gen_max_tokens,
         "wx_gen_max_tokens_hint" to R.string.wx_gen_max_tokens_hint,
         "wx_gen_temperature" to R.string.wx_gen_temperature,
@@ -3572,7 +3461,6 @@ object S {
         "wx_avatar_done_title" to R.string.wx_avatar_done_title,
         "wx_avatar_done" to R.string.wx_avatar_done,
         "wx_avatar_failed_title" to R.string.wx_avatar_failed_title,
-        "wx_avatar_prompt_label" to R.string.wx_avatar_prompt_label,
         "wx_avatar_prompt_hint" to R.string.wx_avatar_prompt_hint,
         "wx_avatar_generate" to R.string.wx_avatar_generate,
         "wx_avatar_regen" to R.string.wx_avatar_regen,
@@ -3609,7 +3497,6 @@ object S {
         "chatvm_memory_resume_failed" to "记忆恢复失败：%1\$s",
         "chatvm_switch_session_failed" to "切换会话失败：%1\$s",
         "chatvm_cleanup_images_failed" to "清理消息图片失败：%1\$s",
-        "chatvm_delete_session_failed" to "删除会话失败：%1\$s",
         "chatvm_delete_sessions_failed" to "%1\$d 个会话删除失败：%2\$s",
         "chatvm_rename_session_failed" to "重命名会话失败：%1\$s",
         "chatvm_deleted_cleanup_failed" to "会话已删除，但清理未完成：%1\$s",
@@ -3671,7 +3558,6 @@ object S {
         "qr_edit_name" to "名称",
         "qr_edit_fixed" to "固定内容",
         "qr_prompt_input_hint" to "请输入内容",
-        "qr_prompt_dialog_title" to "快速回复输入",
         "qr_prompt_placeholder_hint" to "可在固定内容中用 %input% 占位符指定输入的插入位置，默认拼在固定内容之后",
         "qr_edit" to "编辑",
         "qr_move_up" to "上移",
@@ -3829,7 +3715,6 @@ object S {
         "crs_cover_failed" to "设置封面失败：%1\$s",
         "crs_cover_missing_hint" to "尚未设置封面；JSON 可直接导出，PNG 需先选择封面。",
         "crs_cover_pick" to "选择封面图片",
-        "crs_cover_title" to "角色封面",
         "crs_delete" to "删除",
         "crs_delete_draft_body" to "将删除“%1\$s”的对话、原文和封面。已保存到角色列表或世界书的成品会保留。",
         "crs_delete_draft_title" to "删除创作草稿？",
@@ -3884,7 +3769,6 @@ object S {
         "crs_field_worldbook_name" to "世界书名称",
         "crs_first_message_preview" to "开场正文：%1\$s",
         "crs_frontend_hint" to "前端源代码会随开场消息保存。此处为隔离预览，最终仍需在 SillyTavern 和 Tellev 的真实聊天中验证。",
-        "crs_home_intro" to "与独立创作 agent 对话，制作角色卡、前端或世界书。",
         "crs_home_title" to "AI 协作创作",
         "crs_import_failed" to "导入失败",
         "crs_import_text_file" to "导入文本文件",
@@ -3954,7 +3838,6 @@ object S {
         "crs_world_to_card_hint" to "新建人物卡或导演卡制作会话，AI 可读取这本世界书的设定。",
         "crs_card_to_world" to "基于角色卡制作世界书",
         "crs_workflow_source_card" to "来源角色卡：%1\$s",
-        "crs_link_worldbook" to "关联世界书",
         "crs_link_worldbook_empty" to "暂无可关联的世界书，请先制作或导入世界书。",
         "crs_link_source_draft" to "制作草稿",
         "crs_link_source_saved" to "已保存世界书",
@@ -4063,12 +3946,6 @@ object S {
         "setimg_anlas_guard_label" to "Anlas 防护（免费额度内生成）",
         "setimg_cancel" to "取消",
         "setimg_comfy_header" to "生图模型（ComfyUI）",
-        "setimg_comfy_model_help_empty" to "测试连接后可从 ComfyUI 获取模型列表",
-        "setimg_comfy_model_label" to "模型（Checkpoint）",
-        "setimg_comfy_model_placeholder" to "填入工作流 %model% 占位符对应的模型名，可留空",
-        "setimg_comfy_params_button" to "生成参数与默认负面提示词",
-        "setimg_comfy_url_help" to "电脑上运行的 ComfyUI 地址；配置工作流并保存后，对话输入栏会出现“生成图片”入口",
-        "setimg_comfy_url_label" to "ComfyUI 服务地址",
         "setimg_decrisper_label" to "Decrisper（高 CFG 去伪影）",
         "setimg_engine_comfy" to "ComfyUI（远程）",
         "setimg_engine_desc" to "聊天输入栏「生成图片」按钮使用的引擎（立即生效，无需保存）；各引擎的连接与参数在下方对应区块配置。",
@@ -4090,23 +3967,15 @@ object S {
         "setimg_novelai_token_help" to "novelai.net → 账户设置 → Persistent Token；需要有效订阅（如 Opus）",
         "setimg_novelai_token_label" to "NovelAI 令牌（Persistent Token）",
         "setimg_ok" to "确定",
-        "setimg_params_dialog_body" to "参数会替换工作流中对应的占位符；采样器与调度器留空表示沿用工作流自身的值。修改后请回到设置页点击「保存」。",
-        "setimg_params_dialog_title" to "生图参数",
         "setimg_prefix_help" to "酒馆默认：best quality, absurdres, aesthetic；支持 {prompt} 占位",
         "setimg_prefix_label" to "提示词前缀",
-        "setimg_sampler_label" to "采样器（可留空）",
-        "setimg_sampler_placeholder" to "euler, dpmpp_2m 等",
         "setimg_save" to "保存",
-        "setimg_scheduler_label" to "调度器（可留空）",
-        "setimg_scheduler_placeholder" to "normal, karras 等",
         "setimg_seed_help" to "-1 为每次随机",
         "setimg_seed_label" to "种子",
         "setimg_smea_dyn_label" to "DYN（更多样的 SMEA）",
         "setimg_smea_label" to "SMEA（高分辨率增强）",
         "setimg_state_configured" to "已配置",
         "setimg_state_unconfigured" to "未配置",
-        "setimg_status_connected" to "已连接",
-        "setimg_status_failed" to "连接失败",
         "setimg_steps_label" to "步数",
         "setimg_test_connection" to "测试连接",
         "setimg_test_token" to "测试令牌",
@@ -4117,12 +3986,6 @@ object S {
         "setimg_upscale_label" to "放大倍数",
         "setimg_variety_label" to "Variety+（多样性增强）",
         "setimg_width_label" to "宽度",
-        "setimg_workflow_configured" to "工作流 JSON（已配置，点击编辑）",
-        "setimg_workflow_dialog_body" to "在 ComfyUI 网页开启开发者模式，用「保存（API 格式）」导出工作流并粘贴到此处，再把正向/负向提示词节点的文本改为占位符 \"%prompt%\" 与 \"%negative_prompt%\"。可选占位符：\"%model%\"、\"%seed%\"、\"%steps%\"、\"%scale%\"、\"%width%\"、\"%height%\"、\"%sampler%\"、\"%scheduler%\"、\"%denoise%\"、\"%clip_skip%\"（工作流中不含对应占位符时参数不生效）。修改后请回到设置页点击「保存」。",
-        "setimg_workflow_dialog_title" to "ComfyUI 工作流 JSON",
-        "setimg_workflow_field_label" to "API 格式工作流",
-        "setimg_workflow_json_error" to "JSON 无法解析，请检查后再确定",
-        "setimg_workflow_unconfigured" to "工作流 JSON（未配置）",
         "setpre_cancel" to "取消",
         "setpre_cat_openai_compatible" to "OpenAI 兼容",
         "setpre_cd_close_editor" to "关闭预设编辑器",
@@ -4361,10 +4224,6 @@ object S {
         "persctl_secret_save_failed" to "保存密钥失败：%1\$s",
         "persctl_secret_deleted" to "密钥“%1\$s”已删除。",
         "persctl_secret_delete_failed" to "删除密钥失败：%1\$s",
-        "imgctl_comfy_test_failed" to "ComfyUI 连接测试失败：%1\$s",
-        "imgctl_workflow_parse_failed" to "工作流 JSON 无法解析，未保存。请粘贴 ComfyUI「保存（API 格式）」导出的 JSON。",
-        "imgctl_comfy_saved" to "生图模型配置已保存。",
-        "imgctl_comfy_save_failed" to "保存生图模型配置失败：%1\$s",
         "imgctl_novelai_test_failed" to "NovelAI 测试失败：%1\$s",
         "imgctl_novelai_saved" to "NovelAI 生图配置已保存。",
         "imgctl_novelai_save_failed" to "保存 NovelAI 生图配置失败：%1\$s",
@@ -4638,7 +4497,6 @@ object S {
         "extvm_client_version_too_low" to "扩展 %1\$s 要求客户端版本 ≥ %2\$s，当前 tellev 版本更低",
         "extvm_toggle_failed" to "扩展切换失败：%1\$s",
         "extvm_regex_script_not_found" to "未找到正则脚本：%1\$s",
-        "extvm_regex_toggle_failed" to "更新正则开关失败：%1\$s",
         "extvm_permission_request_failed" to "权限请求处理失败：%1\$s",
         "extvm_builtin_th_name" to "酒馆助手兼容",
         "extvm_builtin_th_desc" to "SillyTavern 事件总线、getContext、TavernHelper、fetch /api/* 桥与角色卡脚本运行",
@@ -4739,7 +4597,6 @@ object S {
         "chars_avatar_preview_cd" to "角色头像预览",
         "chars_card_section" to "角色卡",
         "chars_name_only_hint" to "仅名称必填，其余内容可稍后补充",
-        "chars_character_id" to "ID: %1\$s",
         "chars_pick_avatar_optional" to "选择头像（可选）",
         "chars_change_avatar" to "更换头像",
         "chars_field_name" to "名称",
@@ -4901,7 +4758,6 @@ object S {
         "chat_negative_prompt" to "负面提示词（可选）",
         "chat_generate" to "生成",
         "chat_image_gen_cancel" to "取消",
-        "chat_select_character" to "选择角色",
         "chat_no_characters" to "暂无角色",
         "chat_import_hint" to "请先在“角色”页导入角色卡。",
         "chat_character_card_interface" to "角色卡界面",
@@ -4930,11 +4786,8 @@ object S {
         "nav_update_apk_size" to "安装包约 %1\$s MB",
         "nav_update_now" to "立即更新",
         "nav_update_download_started" to "开始下载新版本…",
-        "ui_placeholder_message" to "架构入口已就绪，具体功能实现放在当前模块。",
-        "mediagen_title" to "媒体自动生成",
         "mediagen_desc" to "AI 回复含 [image] 标签时自动调用 ComfyUI 生成图片",
         "mediagen_desc_video" to "AI 回复含 [video] 标签时自动调用 ComfyUI 生成视频",
-        "mediagen_desc_disabled" to "不自动生成媒体；聊天中的标签仅用于展示",
         "mediagen_enabled" to "启用媒体自动生成",
         "mediagen_tag_regex" to "图片标签正则",
         "mediagen_cooldown_sec" to "相同提示词冷却（秒）",
@@ -4944,15 +4797,6 @@ object S {
         "mediagen_presets" to "配置档",
         "mediagen_preset_name" to "配置档名称",
         "mediagen_workflow_json" to "工作流 JSON（API 格式，%prompt% 占位符）",
-        "mediagen_model" to "模型",
-        "mediagen_sampler" to "采样器",
-        "mediagen_scheduler" to "调度器",
-        "mediagen_width" to "宽度",
-        "mediagen_height" to "高度",
-        "mediagen_steps" to "迭代步数",
-        "mediagen_scale" to "提示词引导系数",
-        "mediagen_denoise" to "重绘幅度",
-        "mediagen_seed" to "种子（-1 为随机）",
         "mediagen_force_random_seed" to "每次生成强制随机种子",
         "mediagen_upscale_model" to "放大模型（不使用则留空）",
         "mediagen_style_cycle" to "循环风格",
@@ -4975,8 +4819,6 @@ object S {
         "mediagen_workflow_invalid_json" to "工作流 JSON 无效",
         "mediagen_loras" to "LoRA 列表",
         "mediagen_add_lora" to "新增 LoRA",
-        "mediagen_lora_strength" to "强度",
-        "mediagen_test_generate" to "测试生成",
         "mediagen_test_prompt" to "测试提示词",
         "mediagen_test_generate_image" to "生成测试图",
         "mediagen_preview" to "媒体预览",
@@ -5008,12 +4850,9 @@ object S {
         "mediagen_regenerate" to "重新生成",
         "mediagen_copy_prompt" to "复制提示词",
         "mediagen_copy_final_prompt" to "复制完整提示词",
-        "mediagen_zoom" to "放大",
         "mediagen_status_queued" to "排队中",
         "mediagen_status_generating" to "生成中… %1\$s",
         "mediagen_status_error" to "失败",
-        "mediagen_status_done" to "已生成",
-        "mediagen_click_retry" to "点击重试",
         "mediagen_gallery" to "媒体库",
         "mediagen_gallery_empty" to "本会话还没有图片或视频",
         "mediagen_select_all" to "全选",
@@ -5035,7 +4874,6 @@ object S {
         "mediagen_lora_more" to "…共 %1\$d 项，输入关键字过滤",
         "mediagen_duplicate_preset" to "复制配置档",
         "mediagen_duplicate_style" to "复制风格",
-        "mediagen_media_type_disabled" to "关闭",
         "mediagen_media_type_image" to "图片",
         "mediagen_media_type_video" to "视频",
         "mediagen_video_regex" to "视频标签正则",
@@ -5090,7 +4928,6 @@ object S {
         "wx_delete_chat_confirm" to "将删除「%1\$s」的全部聊天记录，联系人会保留。",
         "wx_voice_unsupported" to "这部手机不支持语音输入，请用键盘打字",
         "wx_plus_unsupported" to "暂时只能发送文字和表情",
-        "wx_emoji_panel" to "表情",
         "wx_empty_chats" to "还没有聊天，去通讯录添加联系人吧",
         "wx_chat_unnamed" to "未命名",
         "wx_preview_image" to "[图片]",
@@ -5162,14 +4999,11 @@ object S {
         "wx_contact_new" to "添加联系人",
         "wx_contact_edit" to "联系人资料",
         "wx_group_info" to "群聊信息",
-        "wx_group_delete_confirm" to "将删除群聊「%1\$s」的全部聊天记录。",
         "wx_field_nickname" to "昵称",
         "wx_field_remark" to "备注",
         "wx_field_gender" to "性别",
         "wx_field_relation" to "关系",
         "wx_field_persona" to "人设简介",
-        "wx_field_character_id" to "关联角色 ID",
-        "wx_field_character_hint" to "填写应用内角色卡 ID 可使用其头像",
         "wx_gender_unknown" to "未知",
         "wx_gender_male" to "男",
         "wx_gender_female" to "女",
@@ -5206,7 +5040,6 @@ object S {
         "wx_api_test_failed" to "连接失败：%1\$s",
         "wx_api_models_found" to "拉取到 %1\$d 个模型，点击选用",
         "wx_api_need_baseurl" to "请先填写接口地址",
-        "wx_api_no_options" to "没有可选配置，请先在主设置中添加",
         "wx_gen_max_tokens" to "回复 token 上限",
         "wx_gen_max_tokens_hint" to "推理模型（GLM、R1 等）的思考过程也计入这个上限，太小会导致没有正文。建议 4096 以上",
         "wx_gen_temperature" to "温度",
@@ -5365,7 +5198,6 @@ object S {
         "wx_avatar_done_title" to "头像已生成",
         "wx_avatar_done" to "成功 %1\$d 个，失败 %2\$d 个",
         "wx_avatar_failed_title" to "头像生成失败",
-        "wx_avatar_prompt_label" to "角色特征提示词",
         "wx_avatar_prompt_hint" to "AI 生成的头像提示词，可手动修改；「重新生成」按这里的内容出图",
         "wx_avatar_generate" to "AI 生成头像",
         "wx_avatar_regen" to "重新生成",

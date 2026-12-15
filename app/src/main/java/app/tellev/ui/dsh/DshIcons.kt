@@ -9,45 +9,8 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/**
- * dsh 图标（dshmob MobileNavToggle 用的 IconPanelLeft 语义：圆角外框 + 左栏分隔线）。
- * lucide panel-left 的几何，2px 圆头描边，跟随 Icon tint。
- */
 object DshIcons {
-
-    val PanelLeft: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "DshPanelLeft",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                // 圆角矩形外框（lucide rect x=3 y=3 w=18 h=18 rx=2）。
-                moveTo(5f, 3f)
-                horizontalLineToRelative(14f)
-                arcTo(2f, 2f, 0f, false, true, 21f, 5f)
-                verticalLineToRelative(14f)
-                arcTo(2f, 2f, 0f, false, true, 19f, 21f)
-                horizontalLineToRelative(-14f)
-                arcTo(2f, 2f, 0f, false, true, 3f, 19f)
-                verticalLineToRelative(-14f)
-                arcTo(2f, 2f, 0f, false, true, 5f, 3f)
-                close()
-                // 左栏分隔线 M9 3v18。
-                moveTo(9f, 3f)
-                verticalLineToRelative(18f)
-            }
-        }.build()
-    }
-
-    /** 数据库圆柱（图一 DeepSeek 应用模型键的图标语义），2px 圆头描边。 */
+    /** 数据库圆柱，用于模型选择。 */
     val Database: ImageVector by lazy {
         ImageVector.Builder(
             name = "DshDatabase",
@@ -75,39 +38,6 @@ object DshIcons {
                 moveTo(4f, 9f)
                 curveTo(4f, 10.4f, 7.6f, 11.5f, 12f, 11.5f)
                 curveToRelative(4.4f, 0f, 8f, -1.1f, 8f, -2.5f)
-            }
-        }.build()
-    }
-
-    /** 分支（lucide git-branch 语义，消息行直接分支键），圆头描边。 */
-    val Branch: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "DshBranch",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                // M6 3v12
-                moveTo(6f, 3f)
-                verticalLineToRelative(12f)
-                // 下端节点圆 (6,18) r3。
-                moveTo(9f, 18f)
-                arcTo(3f, 3f, 0f, false, true, 3f, 18f)
-                arcTo(3f, 3f, 0f, false, true, 9f, 18f)
-                // 上端节点圆 (18,6) r3。
-                moveTo(21f, 6f)
-                arcTo(3f, 3f, 0f, false, true, 15f, 6f)
-                arcTo(3f, 3f, 0f, false, true, 21f, 6f)
-                // M18 9a9 9 0 0 1-9 9
-                moveTo(18f, 9f)
-                arcToRelative(9f, 9f, 0f, false, true, -9f, 9f)
             }
         }.build()
     }
@@ -153,39 +83,6 @@ object DshIcons {
         }.build()
     }
 
-    /** 图钉（tabler pin 语义，会话行置顶），圆头描边。 */
-    val Pin: ImageVector by lazy {
-        ImageVector.Builder(
-            name = "DshPin",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                // M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7z
-                moveTo(9f, 4f)
-                horizontalLineToRelative(6f)
-                lineToRelative(-1f, 7f)
-                lineToRelative(3f, 3f)
-                verticalLineToRelative(2f)
-                horizontalLineTo(7f)
-                verticalLineToRelative(-2f)
-                lineToRelative(3f, -3f)
-                lineToRelative(-1f, -7f)
-                close()
-                // M12 16v5
-                moveTo(12f, 16f)
-                verticalLineToRelative(5f)
-            }
-        }.build()
-    }
-
     /** Lucide 描边图标：SVG 路径串直接解析，2px 圆头描边，跟随 Icon tint。 */
     private fun lucide(name: String, vararg paths: String): ImageVector =
         ImageVector.Builder(
@@ -214,33 +111,6 @@ object DshIcons {
         )
     }
 
-    /** 魔杖+星光（Lucide wand-sparkles）：优化提示词。 */
-    val WandSparkles: ImageVector by lazy {
-        lucide(
-            "DshWandSparkles",
-            "m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72",
-            "m14 7 3 3", "M5 6v4", "M19 14v4", "M10 2v2", "M7 8H3", "M21 16h-4", "M11 3H9",
-        )
-    }
-
     /** 关闭（Lucide x）：附件条移除键。 */
     val Close: ImageVector by lazy { lucide("DshClose", "M18 6 6 18", "m6 6 12 12") }
-
-    /** 垃圾桶图标已有 [Trash]；这里补「清空」用的扫帚/橡皮语义：Lucide eraser。 */
-    val Eraser: ImageVector by lazy {
-        lucide(
-            "DshEraser",
-            "m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21",
-            "M22 21H7", "m5 11 9 9",
-        )
-    }
-
-    /** 滑杆（Lucide sliders-horizontal）：模型配置键。 */
-    val SlidersHorizontal: ImageVector by lazy {
-        lucide(
-            "DshSlidersHorizontal",
-            "M21 4h-7", "M10 4H3", "M21 12h-9", "M8 12H3", "M21 20h-5", "M12 20H3",
-            "M14 2v4", "M8 10v4", "M16 18v4",
-        )
-    }
 }

@@ -45,10 +45,6 @@ persctl_secret_saved	密钥“%1$s”已保存。
 persctl_secret_save_failed	保存密钥失败：%1$s
 persctl_secret_deleted	密钥“%1$s”已删除。
 persctl_secret_delete_failed	删除密钥失败：%1$s
-imgctl_comfy_test_failed	ComfyUI 连接测试失败：%1$s
-imgctl_workflow_parse_failed	工作流 JSON 无法解析，未保存。请粘贴 ComfyUI「保存（API 格式）」导出的 JSON。
-imgctl_comfy_saved	生图模型配置已保存。
-imgctl_comfy_save_failed	保存生图模型配置失败：%1$s
 imgctl_novelai_test_failed	NovelAI 测试失败：%1$s
 imgctl_novelai_saved	NovelAI 生图配置已保存。
 imgctl_novelai_save_failed	保存 NovelAI 生图配置失败：%1$s

@@ -1,8 +1,6 @@
 package app.tellev.feature.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.core.quickreply.QuickReplyInsert
 import app.tellev.core.quickreply.QuickReplyNode
-import app.tellev.core.quickreply.QuickReplyTree
 
 /**
  * Multi-level quick reply menu (plugin-free, native take on SillyTavern Quick Reply):

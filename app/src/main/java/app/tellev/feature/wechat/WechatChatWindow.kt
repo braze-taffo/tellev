@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.animation.animateContentSize
@@ -86,7 +85,6 @@ import app.tellev.core.wechat.WX_ME
 import app.tellev.core.wechat.WX_MEDIA_DONE
 import app.tellev.core.wechat.WX_MEDIA_ERROR
 import app.tellev.core.wechat.WX_MEDIA_GENERATING
-import app.tellev.core.wechat.WX_MEDIA_PENDING
 import app.tellev.core.wechat.WX_ACTION_ACCEPTED
 import app.tellev.core.wechat.WX_ACTION_CLAIMED
 import app.tellev.core.wechat.WX_ACTION_RETURNED

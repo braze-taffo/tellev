@@ -21,7 +21,6 @@
     <string name="chatvm_memory_resume_failed">记忆恢复失败：%1$s</string>
     <string name="chatvm_switch_session_failed">切换会话失败：%1$s</string>
     <string name="chatvm_cleanup_images_failed">清理消息图片失败：%1$s</string>
-    <string name="chatvm_delete_session_failed">删除会话失败：%1$s</string>
     <string name="chatvm_delete_sessions_failed">%1$d 个会话删除失败：%2$s</string>
     <string name="chatvm_rename_session_failed">重命名会话失败：%1$s</string>
     <string name="chatvm_deleted_cleanup_failed">会话已删除，但清理未完成：%1$s</string>
@@ -83,7 +82,6 @@
     <string name="qr_edit_name">名称</string>
     <string name="qr_edit_fixed">固定内容</string>
     <string name="qr_prompt_input_hint">请输入内容</string>
-    <string name="qr_prompt_dialog_title">快速回复输入</string>
     <string name="qr_prompt_placeholder_hint" formatted="false">可在固定内容中用 %input% 占位符指定输入的插入位置，默认拼在固定内容之后</string>
     <string name="qr_edit">编辑</string>
     <string name="qr_move_up">上移</string>
@@ -241,7 +239,6 @@
     <string name="crs_cover_failed">设置封面失败：%1$s</string>
     <string name="crs_cover_missing_hint">尚未设置封面；JSON 可直接导出，PNG 需先选择封面。</string>
     <string name="crs_cover_pick">选择封面图片</string>
-    <string name="crs_cover_title">角色封面</string>
     <string name="crs_delete">删除</string>
     <string name="crs_delete_draft_body">将删除“%1$s”的对话、原文和封面。已保存到角色列表或世界书的成品会保留。</string>
     <string name="crs_delete_draft_title">删除创作草稿？</string>
@@ -296,7 +293,6 @@
     <string name="crs_field_worldbook_name">世界书名称</string>
     <string name="crs_first_message_preview">开场正文：%1$s</string>
     <string name="crs_frontend_hint">前端源代码会随开场消息保存。此处为隔离预览，最终仍需在 SillyTavern 和 Tellev 的真实聊天中验证。</string>
-    <string name="crs_home_intro">与独立创作 agent 对话，制作角色卡、前端或世界书。</string>
     <string name="crs_home_title">AI 协作创作</string>
     <string name="crs_import_failed">导入失败</string>
     <string name="crs_import_text_file">导入文本文件</string>
@@ -366,7 +362,6 @@
     <string name="crs_world_to_card_hint">新建人物卡或导演卡制作会话，AI 可读取这本世界书的设定。</string>
     <string name="crs_card_to_world">基于角色卡制作世界书</string>
     <string name="crs_workflow_source_card">来源角色卡：%1$s</string>
-    <string name="crs_link_worldbook">关联世界书</string>
     <string name="crs_link_worldbook_empty">暂无可关联的世界书，请先制作或导入世界书。</string>
     <string name="crs_link_source_draft">制作草稿</string>
     <string name="crs_link_source_saved">已保存世界书</string>
@@ -475,12 +470,6 @@
     <string name="setimg_anlas_guard_label">Anlas 防护（免费额度内生成）</string>
     <string name="setimg_cancel">取消</string>
     <string name="setimg_comfy_header">生图模型（ComfyUI）</string>
-    <string name="setimg_comfy_model_help_empty">测试连接后可从 ComfyUI 获取模型列表</string>
-    <string name="setimg_comfy_model_label">模型（Checkpoint）</string>
-    <string name="setimg_comfy_model_placeholder" formatted="false">填入工作流 %model% 占位符对应的模型名，可留空</string>
-    <string name="setimg_comfy_params_button">生成参数与默认负面提示词</string>
-    <string name="setimg_comfy_url_help">电脑上运行的 ComfyUI 地址；配置工作流并保存后，对话输入栏会出现“生成图片”入口</string>
-    <string name="setimg_comfy_url_label">ComfyUI 服务地址</string>
     <string name="setimg_decrisper_label">Decrisper（高 CFG 去伪影）</string>
     <string name="setimg_engine_comfy">ComfyUI（远程）</string>
     <string name="setimg_engine_desc">聊天输入栏「生成图片」按钮使用的引擎（立即生效，无需保存）；各引擎的连接与参数在下方对应区块配置。</string>
@@ -502,23 +491,15 @@
     <string name="setimg_novelai_token_help">novelai.net → 账户设置 → Persistent Token；需要有效订阅（如 Opus）</string>
     <string name="setimg_novelai_token_label">NovelAI 令牌（Persistent Token）</string>
     <string name="setimg_ok">确定</string>
-    <string name="setimg_params_dialog_body">参数会替换工作流中对应的占位符；采样器与调度器留空表示沿用工作流自身的值。修改后请回到设置页点击「保存」。</string>
-    <string name="setimg_params_dialog_title">生图参数</string>
     <string name="setimg_prefix_help">酒馆默认：best quality, absurdres, aesthetic；支持 {prompt} 占位</string>
     <string name="setimg_prefix_label">提示词前缀</string>
-    <string name="setimg_sampler_label">采样器（可留空）</string>
-    <string name="setimg_sampler_placeholder">euler, dpmpp_2m 等</string>
     <string name="setimg_save">保存</string>
-    <string name="setimg_scheduler_label">调度器（可留空）</string>
-    <string name="setimg_scheduler_placeholder">normal, karras 等</string>
     <string name="setimg_seed_help">-1 为每次随机</string>
     <string name="setimg_seed_label">种子</string>
     <string name="setimg_smea_dyn_label">DYN（更多样的 SMEA）</string>
     <string name="setimg_smea_label">SMEA（高分辨率增强）</string>
     <string name="setimg_state_configured">已配置</string>
     <string name="setimg_state_unconfigured">未配置</string>
-    <string name="setimg_status_connected">已连接</string>
-    <string name="setimg_status_failed">连接失败</string>
     <string name="setimg_steps_label">步数</string>
     <string name="setimg_test_connection">测试连接</string>
     <string name="setimg_test_token">测试令牌</string>
@@ -529,12 +510,6 @@
     <string name="setimg_upscale_label">放大倍数</string>
     <string name="setimg_variety_label">Variety+（多样性增强）</string>
     <string name="setimg_width_label">宽度</string>
-    <string name="setimg_workflow_configured">工作流 JSON（已配置，点击编辑）</string>
-    <string name="setimg_workflow_dialog_body" formatted="false">在 ComfyUI 网页开启开发者模式，用「保存（API 格式）」导出工作流并粘贴到此处，再把正向/负向提示词节点的文本改为占位符 \"%prompt%\" 与 \"%negative_prompt%\"。可选占位符：\"%model%\"、\"%seed%\"、\"%steps%\"、\"%scale%\"、\"%width%\"、\"%height%\"、\"%sampler%\"、\"%scheduler%\"、\"%denoise%\"、\"%clip_skip%\"（工作流中不含对应占位符时参数不生效）。修改后请回到设置页点击「保存」。</string>
-    <string name="setimg_workflow_dialog_title">ComfyUI 工作流 JSON</string>
-    <string name="setimg_workflow_field_label">API 格式工作流</string>
-    <string name="setimg_workflow_json_error">JSON 无法解析，请检查后再确定</string>
-    <string name="setimg_workflow_unconfigured">工作流 JSON（未配置）</string>
     <string name="setpre_cancel">取消</string>
     <string name="setpre_cat_openai_compatible">OpenAI 兼容</string>
     <string name="setpre_cd_close_editor">关闭预设编辑器</string>
@@ -773,10 +748,6 @@
     <string name="persctl_secret_save_failed">保存密钥失败：%1$s</string>
     <string name="persctl_secret_deleted">密钥“%1$s”已删除。</string>
     <string name="persctl_secret_delete_failed">删除密钥失败：%1$s</string>
-    <string name="imgctl_comfy_test_failed">ComfyUI 连接测试失败：%1$s</string>
-    <string name="imgctl_workflow_parse_failed">工作流 JSON 无法解析，未保存。请粘贴 ComfyUI「保存（API 格式）」导出的 JSON。</string>
-    <string name="imgctl_comfy_saved">生图模型配置已保存。</string>
-    <string name="imgctl_comfy_save_failed">保存生图模型配置失败：%1$s</string>
     <string name="imgctl_novelai_test_failed">NovelAI 测试失败：%1$s</string>
     <string name="imgctl_novelai_saved">NovelAI 生图配置已保存。</string>
     <string name="imgctl_novelai_save_failed">保存 NovelAI 生图配置失败：%1$s</string>
@@ -1050,7 +1021,6 @@
     <string name="extvm_client_version_too_low">扩展 %1$s 要求客户端版本 ≥ %2$s，当前 tellev 版本更低</string>
     <string name="extvm_toggle_failed">扩展切换失败：%1$s</string>
     <string name="extvm_regex_script_not_found">未找到正则脚本：%1$s</string>
-    <string name="extvm_regex_toggle_failed">更新正则开关失败：%1$s</string>
     <string name="extvm_permission_request_failed">权限请求处理失败：%1$s</string>
     <string name="extvm_builtin_th_name">酒馆助手兼容</string>
     <string name="extvm_builtin_th_desc">SillyTavern 事件总线、getContext、TavernHelper、fetch /api/* 桥与角色卡脚本运行</string>
@@ -1151,7 +1121,6 @@
     <string name="chars_avatar_preview_cd">角色头像预览</string>
     <string name="chars_card_section">角色卡</string>
     <string name="chars_name_only_hint">仅名称必填，其余内容可稍后补充</string>
-    <string name="chars_character_id">ID: %1$s</string>
     <string name="chars_pick_avatar_optional">选择头像（可选）</string>
     <string name="chars_change_avatar">更换头像</string>
     <string name="chars_field_name">名称</string>
@@ -1313,7 +1282,6 @@
     <string name="chat_negative_prompt">负面提示词（可选）</string>
     <string name="chat_generate">生成</string>
     <string name="chat_image_gen_cancel">取消</string>
-    <string name="chat_select_character">选择角色</string>
     <string name="chat_no_characters">暂无角色</string>
     <string name="chat_import_hint">请先在“角色”页导入角色卡。</string>
     <string name="chat_character_card_interface">角色卡界面</string>
@@ -1342,11 +1310,8 @@
     <string name="nav_update_apk_size">安装包约 %1$s MB</string>
     <string name="nav_update_now">立即更新</string>
     <string name="nav_update_download_started">开始下载新版本…</string>
-    <string name="ui_placeholder_message">架构入口已就绪，具体功能实现放在当前模块。</string>
-    <string name="mediagen_title">媒体自动生成</string>
     <string name="mediagen_desc">AI 回复含 [image] 标签时自动调用 ComfyUI 生成图片</string>
     <string name="mediagen_desc_video">AI 回复含 [video] 标签时自动调用 ComfyUI 生成视频</string>
-    <string name="mediagen_desc_disabled">不自动生成媒体；聊天中的标签仅用于展示</string>
     <string name="mediagen_enabled">启用媒体自动生成</string>
     <string name="mediagen_tag_regex">图片标签正则</string>
     <string name="mediagen_cooldown_sec">相同提示词冷却（秒）</string>
@@ -1356,15 +1321,6 @@
     <string name="mediagen_presets">配置档</string>
     <string name="mediagen_preset_name">配置档名称</string>
     <string name="mediagen_workflow_json" formatted="false">工作流 JSON（API 格式，%prompt% 占位符）</string>
-    <string name="mediagen_model">模型</string>
-    <string name="mediagen_sampler">采样器</string>
-    <string name="mediagen_scheduler">调度器</string>
-    <string name="mediagen_width">宽度</string>
-    <string name="mediagen_height">高度</string>
-    <string name="mediagen_steps">迭代步数</string>
-    <string name="mediagen_scale">提示词引导系数</string>
-    <string name="mediagen_denoise">重绘幅度</string>
-    <string name="mediagen_seed">种子（-1 为随机）</string>
     <string name="mediagen_force_random_seed">每次生成强制随机种子</string>
     <string name="mediagen_upscale_model">放大模型（不使用则留空）</string>
     <string name="mediagen_style_cycle">循环风格</string>
@@ -1387,8 +1343,6 @@
     <string name="mediagen_workflow_invalid_json">工作流 JSON 无效</string>
     <string name="mediagen_loras">LoRA 列表</string>
     <string name="mediagen_add_lora">新增 LoRA</string>
-    <string name="mediagen_lora_strength">强度</string>
-    <string name="mediagen_test_generate">测试生成</string>
     <string name="mediagen_test_prompt">测试提示词</string>
     <string name="mediagen_test_generate_image">生成测试图</string>
     <string name="mediagen_preview">媒体预览</string>
@@ -1420,12 +1374,9 @@
     <string name="mediagen_regenerate">重新生成</string>
     <string name="mediagen_copy_prompt">复制提示词</string>
     <string name="mediagen_copy_final_prompt">复制完整提示词</string>
-    <string name="mediagen_zoom">放大</string>
     <string name="mediagen_status_queued">排队中</string>
     <string name="mediagen_status_generating">生成中… %1$s</string>
     <string name="mediagen_status_error">失败</string>
-    <string name="mediagen_status_done">已生成</string>
-    <string name="mediagen_click_retry">点击重试</string>
     <string name="mediagen_gallery">媒体库</string>
     <string name="mediagen_gallery_empty">本会话还没有图片或视频</string>
     <string name="mediagen_select_all">全选</string>
@@ -1447,7 +1398,6 @@
     <string name="mediagen_lora_more">…共 %1$d 项，输入关键字过滤</string>
     <string name="mediagen_duplicate_preset">复制配置档</string>
     <string name="mediagen_duplicate_style">复制风格</string>
-    <string name="mediagen_media_type_disabled">关闭</string>
     <string name="mediagen_media_type_image">图片</string>
     <string name="mediagen_media_type_video">视频</string>
     <string name="mediagen_video_regex">视频标签正则</string>
@@ -1502,7 +1452,6 @@
     <string name="wx_delete_chat_confirm">将删除「%1$s」的全部聊天记录，联系人会保留。</string>
     <string name="wx_voice_unsupported">这部手机不支持语音输入，请用键盘打字</string>
     <string name="wx_plus_unsupported">暂时只能发送文字和表情</string>
-    <string name="wx_emoji_panel">表情</string>
     <string name="wx_empty_chats">还没有聊天，去通讯录添加联系人吧</string>
     <string name="wx_chat_unnamed">未命名</string>
     <string name="wx_preview_image">[图片]</string>
@@ -1574,14 +1523,11 @@
     <string name="wx_contact_new">添加联系人</string>
     <string name="wx_contact_edit">联系人资料</string>
     <string name="wx_group_info">群聊信息</string>
-    <string name="wx_group_delete_confirm">将删除群聊「%1$s」的全部聊天记录。</string>
     <string name="wx_field_nickname">昵称</string>
     <string name="wx_field_remark">备注</string>
     <string name="wx_field_gender">性别</string>
     <string name="wx_field_relation">关系</string>
     <string name="wx_field_persona">人设简介</string>
-    <string name="wx_field_character_id">关联角色 ID</string>
-    <string name="wx_field_character_hint">填写应用内角色卡 ID 可使用其头像</string>
     <string name="wx_gender_unknown">未知</string>
     <string name="wx_gender_male">男</string>
     <string name="wx_gender_female">女</string>
@@ -1618,7 +1564,6 @@
     <string name="wx_api_test_failed">连接失败：%1$s</string>
     <string name="wx_api_models_found">拉取到 %1$d 个模型，点击选用</string>
     <string name="wx_api_need_baseurl">请先填写接口地址</string>
-    <string name="wx_api_no_options">没有可选配置，请先在主设置中添加</string>
     <string name="wx_gen_max_tokens">回复 token 上限</string>
     <string name="wx_gen_max_tokens_hint">推理模型（GLM、R1 等）的思考过程也计入这个上限，太小会导致没有正文。建议 4096 以上</string>
     <string name="wx_gen_temperature">温度</string>
@@ -1777,7 +1722,6 @@
     <string name="wx_avatar_done_title">头像已生成</string>
     <string name="wx_avatar_done">成功 %1$d 个，失败 %2$d 个</string>
     <string name="wx_avatar_failed_title">头像生成失败</string>
-    <string name="wx_avatar_prompt_label">角色特征提示词</string>
     <string name="wx_avatar_prompt_hint">AI 生成的头像提示词，可手动修改；「重新生成」按这里的内容出图</string>
     <string name="wx_avatar_generate">AI 生成头像</string>
     <string name="wx_avatar_regen">重新生成</string>

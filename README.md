@@ -194,10 +194,10 @@ SillyTavern JSON 预设可按 OpenAI / TextGen / Kobold / NovelAI 类别导入�
 
 ### 安全
 
-- API 密钥通过 `AndroidKeystoreSecretStore` 存入 Android Keystore，不写入明文导出
-- `SensitiveFieldScanner` 与 `PrivacyGuard` 在备份/日志中脱敏
+- `AndroidKeystoreSecretStore` 使用 Android Keystore 管理的密钥加密凭据，密文保存在应用私有偏好设置中
+- 角色导出和默认备份使用 `SensitiveFieldScanner` 遮盖 JSON 对象中匹配规则的敏感字符串。导出文件仍可能含有个人数据。
 - WebView 扩展宿主强化：origin 校验、能力令牌、每扩展权限
-- `network_security_config.xml` 限制明文流量
+- 为兼容自建服务，`network_security_config.xml` 允许明文 HTTP 连接
 
 ## 兼容性范围说明
 
@@ -221,7 +221,7 @@ tellev 的扩展运行环境是 SillyTavern / 酒馆助手兼容层的一个**�
 
 - 应用名：`tellev`
 - 包名：`app.tellev`
-- 当前源码版本：1.7.1.7（versionCode 49）
+- 当前源码版本：1.7.2（versionCode 53）
 - 最低系统：Android 12 / API 31
 - 目标/编译 SDK：API 36
 - UI：Kotlin + Jetpack Compose + Material 3
@@ -291,15 +291,22 @@ app/src/main/java/app/tellev/
 ├── TellevGraph.kt               # 依赖图：组装 provider、扩展宿主、密钥存储等
 ├── core/
 │   ├── extension/               # 扩展宿主、slash 引擎、虚拟 API、事件目录
+│   ├── guide/                   # 新手引导与更新指引解析
+│   ├── i18n/                    # 多语言切换、UiStrings、生成的 S.kt
+│   ├── media/                   # 会话媒体生成与媒体库
+│   ├── memory/                  # 长期记忆提取、存储与检索
 │   ├── model/                   # 核心数据模型
-│   ├── plugin/                  # NativePluginApi（替代 Node 服务端插件）
 │   ├── prompt/                  # PromptEngine、宏、instruct、上下文模板、token 预算
 │   ├── provider/                # ProviderAdapter 及 16+ 个具体适配器
+│   ├── quickreply/              # 快速回复
 │   ├── regex/                   # 角色正则应用
 │   ├── security/                # Keystore、脱敏、隐私保护
-│   └── storage/                 # StDataStore、文件存储、角色卡解析、导入导出
-├── feature/                     # Compose 屏幕：about / characters / chat / extensions / settings / world
-└── ui/                          # 根导航、主题
+│   ├── storage/                 # StDataStore、文件存储、角色卡解析、导入导出
+│   ├── update/                  # 渠道锁定更新检查与下载
+│   └── wechat/                  # 虚拟微信（联系人、群聊、朋友圈、手机端生成）
+├── feature/                     # Compose 屏幕：about / characters / chat / creation / extensions / guide / settings / update / wechat / world
+├── ui/                          # 根导航、主题
+└── util/                        # 图片下采样、URI 工具
 ```
 
 架构原则与各层职责详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
@@ -327,15 +334,7 @@ SillyTavern 项目地址：
 
 ## 开发文档
 
-如果要继续开发，可以先阅读：
-
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/AI_TASKS.md](docs/AI_TASKS.md)
-- [docs/RELEASE_1.5.2.md](docs/RELEASE_1.5.2.md)
-- [docs/RELEASE_1.5.3.md](docs/RELEASE_1.5.3.md)
-- [docs/RELEASE_1.5.4.md](docs/RELEASE_1.5.4.md)
-- [docs/RELEASE_1.5.5.md](docs/RELEASE_1.5.5.md)
-- [docs/RELEASE_1.5.5.1.md](docs/RELEASE_1.5.5.1.md)
-- [docs/RELEASE_1.6.0.1.md](docs/RELEASE_1.6.0.1.md)
-- [docs/RELEASE_1.6.1.md](docs/RELEASE_1.6.1.md)
-- [docs/RELEASE_1.6.3.md](docs/RELEASE_1.6.3.md)
+- [架构与模块职责](docs/ARCHITECTURE.md) · [功能入口](docs/FEATURES.md)
+- [开发与发布约定](AGENTS.md) · [多语言资源](docs/i18n.md) · [更新指南](docs/UPDATE-GUIDE.md)
+- [MVU 兼容性](docs/MVU-COMPATIBILITY.md) · [回放与测试工具](tools/mvu/README.md)
+- [历史版本说明](docs/)

@@ -37,10 +37,10 @@
 - `lintDebug`、签名 Release 构建、`git diff --check` 通过。
 - APK：`app.tellev`，版本 `1.7.0.3`，versionCode 40，v2 签名通过；ZIP 中没有本地 MNN 核心或 ldcvt 资产，manifest 未见 Local Dream/MNN 项；7 项兼容资产哈希匹配。
 
-安装包：`C:/Users/nac/Documents/ttolk/_buildlogs/card-macros-20260930/tellev-1.7.0.3-compat-fix.apk`。
+安装包：`tellev-1.7.0.3-compat-fix.apk`。
 
 SHA-256：`BA7091FF6E2FA647266AD9550A28180328F577350D4995A37D5B3E5CF21656A6`。
 
-证据日志位于 `C:/Users/nac/Documents/ttolk/_buildlogs/card-macros-20260930/`：validation-fix.log、repack-fix.log、bridge-all-fix.log、upstream-results.jsonl、apk-signature.txt、apk-manifest.txt。未操作手机，未进行真实 Android UI/ICU/provider 验收，未提交、推送或发布发行版。
+当时保留的本地验证记录包括 validation-fix.log、repack-fix.log、bridge-all-fix.log、upstream-results.jsonl、apk-signature.txt、apk-manifest.txt。未操作手机，未进行真实 Android UI/ICU/provider 验收，未提交、推送或发布发行版。
 
 原卡中 `(?m)^◆$` 等正则写法及以后直接输出变量命令的使用方式仍应按酒馆规则评估；本补丁不改原卡，也不把每条普通 AI 回复改为自动全文执行宏。

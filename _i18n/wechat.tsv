@@ -10,7 +10,6 @@ wx_menu_delete_chat	删除该聊天
 wx_delete_chat_confirm	将删除「%1$s」的全部聊天记录，联系人会保留。
 wx_voice_unsupported	这部手机不支持语音输入，请用键盘打字
 wx_plus_unsupported	暂时只能发送文字和表情
-wx_emoji_panel	表情
 wx_empty_chats	还没有聊天，去通讯录添加联系人吧
 wx_chat_unnamed	未命名
 wx_preview_image	[图片]
@@ -82,14 +81,11 @@ wx_menu_new_group	发起群聊
 wx_contact_new	添加联系人
 wx_contact_edit	联系人资料
 wx_group_info	群聊信息
-wx_group_delete_confirm	将删除群聊「%1$s」的全部聊天记录。
 wx_field_nickname	昵称
 wx_field_remark	备注
 wx_field_gender	性别
 wx_field_relation	关系
 wx_field_persona	人设简介
-wx_field_character_id	关联角色 ID
-wx_field_character_hint	填写应用内角色卡 ID 可使用其头像
 wx_gender_unknown	未知
 wx_gender_male	男
 wx_gender_female	女
@@ -126,7 +122,6 @@ wx_api_test_ok	连接正常，接口可用
 wx_api_test_failed	连接失败：%1$s
 wx_api_models_found	拉取到 %1$d 个模型，点击选用
 wx_api_need_baseurl	请先填写接口地址
-wx_api_no_options	没有可选配置，请先在主设置中添加
 wx_gen_max_tokens	回复 token 上限
 wx_gen_max_tokens_hint	推理模型（GLM、R1 等）的思考过程也计入这个上限，太小会导致没有正文。建议 4096 以上
 wx_gen_temperature	温度
@@ -285,7 +280,6 @@ wx_avatar_media_off	生图未启用或未选预设：先到设置页的「媒体
 wx_avatar_done_title	头像已生成
 wx_avatar_done	成功 %1$d 个，失败 %2$d 个
 wx_avatar_failed_title	头像生成失败
-wx_avatar_prompt_label	角色特征提示词
 wx_avatar_prompt_hint	AI 生成的头像提示词，可手动修改；「重新生成」按这里的内容出图
 wx_avatar_generate	AI 生成头像
 wx_avatar_regen	重新生成

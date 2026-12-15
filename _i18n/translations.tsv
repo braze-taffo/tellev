@@ -35,7 +35,6 @@ chars_back_to_list	Back to character list	キャラクター一覧に戻る	캐�
 chars_avatar_preview_cd	Character avatar preview	キャラクターアバターのプレビュー	캐릭터 아바타 미리보기
 chars_card_section	Character Card	キャラカード	캐릭터 카드
 chars_name_only_hint	Only the name is required; everything else can be added later	名前だけ必須です。他の項目は後で入力できます	이름만 필수이며 나머지는 나중에 입력할 수 있습니다
-chars_character_id	ID: %1$s	ID: %1$s	ID: %1$s
 chars_pick_avatar_optional	Choose avatar (optional)	アバターを選択（任意）	아바타 선택(선택 사항)
 chars_change_avatar	Change avatar	アバターを変更	아바타 변경
 chars_field_name	Name	名前	이름
@@ -197,7 +196,6 @@ chat_summarize_scene_hint	An image prompt will be generated automatically from t
 chat_negative_prompt	Negative prompt (optional)	ネガティブプロンプト（任意）	부정 프롬프트(선택 사항)
 chat_generate	Generate	生成	생성
 chat_image_gen_cancel	Cancel	キャンセル	취소
-chat_select_character	Select character	キャラクターを選択	캐릭터 선택
 chat_no_characters	No characters	キャラクターがいません	캐릭터가 없습니다
 chat_import_hint	Import a character card on the Characters page first.	先に「キャラクター」ページでキャラカードをインポートしてください。	먼저 "캐릭터" 페이지에서 캐릭터 카드를 가져오세요.
 chat_character_card_interface	Character card view	キャラカード画面	캐릭터 카드 화면
@@ -225,7 +223,6 @@ nav_update_message	New version %1$s is available (current: v%2$s).	新バージ�
 nav_update_apk_size	Download is about %1$s MB	ダウンロードは約%1$s MBです	설치 파일은 약 %1$s MB입니다
 nav_update_now	Update now	今すぐアップデート	지금 업데이트
 nav_update_download_started	Downloading new version...	新バージョンをダウンロード中…	새 버전 다운로드 중…
-ui_placeholder_message	Architecture entry point ready; features live in their own modules.	アーキテクチャのエントリポイントです。機能は各モジュールに実装します。	아키텍처 진입점이 준비되었습니다. 기능은 각 모듈에 구현합니다.
 chatvm_recover_unsaved	Unsaved changes were recovered from the last saved session	保存できなかった変更を復元し、最後に保存したセッションに戻しました	저장되지 않은 변경 사항이 마지막 저장 세션으로 복구되었습니다
 chatvm_reread_character_failed	Failed to re-read character card: %1$s	キャラカードの再読み込みに失敗しました：%1$s	캐릭터 카드 다시 읽기 실패: %1$s
 chatvm_reread_preset_failed	Failed to re-read preset: %1$s	プリセットの再読み込みに失敗しました：%1$s	프리셋 다시 읽기 실패: %1$s
@@ -245,7 +242,6 @@ chatvm_memory_vectors_failed	Vector update failed: %1$s	ベクトルの更新に
 chatvm_memory_resume_failed	Failed to resume memory: %1$s	記憶の再開に失敗しました：%1$s	기억 재개 실패: %1$s
 chatvm_switch_session_failed	Failed to switch session: %1$s	セッションの切り替えに失敗しました：%1$s	세션 전환 실패: %1$s
 chatvm_cleanup_images_failed	Failed to clean up message images: %1$s	メッセージ画像のクリーンアップに失敗しました：%1$s	메시지 이미지 정리 실패: %1$s
-chatvm_delete_session_failed	Failed to delete session: %1$s	セッションの削除に失敗しました：%1$s	세션 삭제 실패: %1$s
 chatvm_delete_sessions_failed	Failed to delete %1$d sessions: %2$s	%1$d 件のセッションを削除できませんでした：%2$s	세션 %1$d개 삭제 실패: %2$s
 chatvm_rename_session_failed	Failed to rename session: %1$s	セッション名を変更できませんでした：%1$s	세션 이름 변경 실패: %1$s
 chatvm_deleted_cleanup_failed	Session deleted, but cleanup did not finish: %1$s	セッションは削除されましたが、クリーンアップが完了していません：%1$s	세션은 삭제되었지만 정리가 완료되지 않았습니다: %1$s
@@ -379,7 +375,6 @@ crs_cover_change	Change cover image	カバー画像を変更	커버 이미지 �
 crs_cover_failed	Failed to set cover: %1$s	カバーの設定に失敗しました：%1$s	커버 설정 실패: %1$s
 crs_cover_missing_hint	No cover set yet. JSON can be exported directly; PNG requires a cover first.	カバーが未設定です。JSONはそのままエクスポートできます。PNGには先にカバーが必要です。	아직 커버가 설정되지 않았습니다. JSON은 바로 내보낼 수 있으며, PNG는 먼저 커버가 필요합니다.
 crs_cover_pick	Choose cover image	カバー画像を選択	커버 이미지 선택
-crs_cover_title	Character Cover	キャラカバー	캐릭터 커버
 crs_delete	Delete	削除	삭제
 crs_delete_draft_body	This deletes the chat, source text and cover of "%1$s". Finished cards already saved to the character list or world books are kept.	「%1$s」の会話・原文・カバーを削除します。キャラクター一覧やワールドブックに保存済みの成果物は残ります。	"%1$s"의 대화, 원문, 커버를 삭제합니다. 캐릭터 목록이나 월드북에 저장된 결과물은 유지됩니다.
 crs_delete_draft_title	Delete creation draft?	作成ドラフトを削除しますか？	창작 초안을 삭제하시겠습니까?
@@ -434,7 +429,6 @@ crs_field_title_worldbook	World book name (optional)	ワールドブック名（
 crs_field_worldbook_name	World book name	ワールドブック名	월드북 이름
 crs_first_message_preview	Opening text: %1$s	冒頭本文：%1$s	도입 본문: %1$s
 crs_frontend_hint	The frontend source code is saved with the opening message. This is a sandboxed preview; verify the final result in real chats in SillyTavern and Tellev.	フロントエンドのソースコードは冒頭メッセージと一緒に保存されます。これは分離されたプレビューです。最終的にはSillyTavernとTellevの実際のチャットで検証してください。	프론트엔드 소스 코드는 도입 메시지와 함께 저장됩니다. 이것은 격리된 미리보기이며, 최종 결과는 SillyTavern과 Tellev의 실제 채팅에서 검증해야 합니다.
-crs_home_intro	Chat with a dedicated creation agent to make character cards, frontends or world books.	専用の作成agentと会話して、キャラカード・フロントエンド・ワールドブックを作成します。	전용 창작 agent와 대화하여 캐릭터 카드, 프론트엔드, 월드북을 만듭니다.
 crs_home_title	AI Co-creation	AI共同作成	AI 공동 창작
 crs_import_failed	Import failed	インポートに失敗しました	가져오기 실패
 crs_import_text_file	Import text file	テキストファイルをインポート	텍스트 파일 가져오기
@@ -581,12 +575,6 @@ creng_error_no_content	The model returned no content	モデルがコンテンツ
 setimg_anlas_guard_label	Anlas guard (stay within the free tier)	Anlasガード（無料枠内で生成）	Anlas 가드(무료 한도 내 생성)
 setimg_cancel	Cancel	キャンセル	취소
 setimg_comfy_header	Image model (ComfyUI)	生図モデル（ComfyUI）	이미지 모델(ComfyUI)
-setimg_comfy_model_help_empty	Test the connection to fetch the model list from ComfyUI	接続テスト後にComfyUIからモデル一覧を取得できます	연결 테스트 후 ComfyUI에서 모델 목록을 가져올 수 있습니다
-setimg_comfy_model_label	Model (Checkpoint)	モデル（Checkpoint）	모델(Checkpoint)
-setimg_comfy_model_placeholder	Enter the model name bound to the %model% placeholder in your workflow; optional	ワークフローの%model%プレースホルダに対応するモデル名。空欄可	워크플로의 %model% 자리 표시자에 해당하는 모델 이름, 비워 둘 수 있음
-setimg_comfy_params_button	Generation params & default negative prompt	生成パラメータとデフォルトネガティブ	생성 매개변수 및 기본 부정 프롬프트
-setimg_comfy_url_help	Address of the ComfyUI running on your computer. Once a workflow is configured and saved, a "Generate image" entry appears in the chat input bar.	PC上で動いているComfyUIのアドレス。ワークフローを設定して保存すると、チャット入力欄に「画像を生成」が現れます。	PC에서 실행 중인 ComfyUI 주소입니다. 워크플로를 구성하고 저장하면 채팅 입력창에 "이미지 생성" 항목이 나타납니다.
-setimg_comfy_url_label	ComfyUI server address	ComfyUIサーバーアドレス	ComfyUI 서버 주소
 setimg_decrisper_label	Decrisper (reduces high-CFG artifacts)	Decrisper（高CFGのアーティファクト低減）	Decrisper(고 CFG 아티팩트 감소)
 setimg_engine_comfy	ComfyUI (remote)	ComfyUI（リモート）	ComfyUI(원격)
 setimg_engine_desc	The engine used by the "Generate image" button in the chat input bar (applies immediately, no save needed). Configure each engine's connection and parameters in its section below.	チャット入力欄の「画像を生成」ボタンが使うエンジンです（即時反映、保存不要）。各エンジンの接続とパラメータは下の対応ブロックで設定します。	채팅 입력창의 "이미지 생성" 버튼이 사용하는 엔진입니다(즉시 적용, 저장 불필요). 각 엔진의 연결과 매개변수는 아래 해당 블록에서 설정합니다.
@@ -608,23 +596,15 @@ setimg_novelai_steps_help	Max 50; limited to 28 with Anlas guard on	上限50。A
 setimg_novelai_token_help	novelai.net → Account settings → Persistent Token; requires a valid subscription (e.g. Opus)	novelai.net → アカウント設定 → Persistent Token。有効なサブスクリプション（Opusなど）が必要です	novelai.net → 계정 설정 → Persistent Token. 유효한 구독(예: Opus) 필요
 setimg_novelai_token_label	NovelAI token (Persistent Token)	NovelAIトークン（Persistent Token）	NovelAI 토큰(Persistent Token)
 setimg_ok	OK	確定	확인
-setimg_params_dialog_body	Parameters replace the matching placeholders in the workflow. Leave sampler/scheduler empty to keep the workflow's own values. After changing, go back to Settings and tap "Save".	パラメータはワークフロー内の対応するプレースホルダを置き換えます。サンプラーとスケジューラを空欄にすると、ワークフロー自身の値を使います。変更後は設定ページに戻り「保存」をタップしてください。	매개변수는 워크플로의 해당 자리 표시자를 대체합니다. 샘플러/스케줄러를 비우면 워크플로 자체 값을 사용합니다. 변경 후 설정 페이지로 돌아가 "저장"을 누르세요.
-setimg_params_dialog_title	Image gen parameters	生図パラメータ	이미지 생성 매개변수
 setimg_prefix_help	Tavern default: best quality, absurdres, aesthetic; supports the {prompt} placeholder	酒館のデフォルト：best quality, absurdres, aesthetic。{prompt}プレースホルダ対応	Tavern 기본값: best quality, absurdres, aesthetic. {prompt} 자리 표시자 지원
 setimg_prefix_label	Prompt prefix	プロンプト接頭辞	프롬프트 접두사
-setimg_sampler_label	Sampler (optional)	サンプラー（空欄可）	샘플러(비워 둘 수 있음)
-setimg_sampler_placeholder	euler, dpmpp_2m, etc.	euler, dpmpp_2m など	euler, dpmpp_2m 등
 setimg_save	Save	保存	저장
-setimg_scheduler_label	Scheduler (optional)	スケジューラ（空欄可）	스케줄러(비워 둘 수 있음)
-setimg_scheduler_placeholder	normal, karras, etc.	normal, karras など	normal, karras 등
 setimg_seed_help	-1 for random each time	-1で毎回ランダム	-1이면 매번 무작위
 setimg_seed_label	Seed	シード	시드
 setimg_smea_dyn_label	DYN (varied SMEA)	DYN（多様なSMEA）	DYN(다양한 SMEA)
 setimg_smea_label	SMEA (high-res enhancement)	SMEA（高解像度強化）	SMEA(고해상도 강화)
 setimg_state_configured	Configured	設定済み	구성됨
 setimg_state_unconfigured	Not configured	未設定	미구성
-setimg_status_connected	Connected	接続済み	연결됨
-setimg_status_failed	Connection failed	接続失敗	연결 실패
 setimg_steps_label	Steps	ステップ数	스텝 수
 setimg_test_connection	Test connection	接続テスト	연결 테스트
 setimg_test_token	Test token	トークンテスト	토큰 테스트
@@ -635,12 +615,6 @@ setimg_upscale_help	1 = no upscaling	1で拡大なし	1 = 확대 없음
 setimg_upscale_label	Upscale factor	拡大倍率	확대 배율
 setimg_variety_label	Variety+ (diversity boost)	Variety+（多様性強化）	Variety+(다양성 강화)
 setimg_width_label	Width	幅	너비
-setimg_workflow_configured	Workflow JSON (configured — tap to edit)	ワークフローJSON（設定済み、タップで編集）	워크플로 JSON(구성됨, 탭하여 편집)
-setimg_workflow_dialog_body	Enable Developer Mode in the ComfyUI web UI, export the workflow with "Save (API Format)" and paste it here. Then set the positive/negative prompt nodes' text to the placeholders "%prompt%" and "%negative_prompt%". Optional placeholders: "%model%", "%seed%", "%steps%", "%scale%", "%width%", "%height%", "%sampler%", "%scheduler%", "%denoise%", "%clip_skip%" (parameters without a matching placeholder are ignored). After changing, go back to Settings and tap "Save".	ComfyUIのWeb UIで開発者モードを有効にし、「保存（API形式）」でワークフローをエクスポートしてここに貼り付けます。そのうえで、ポジティブ/ネガティブプロンプトノードのテキストをプレースホルダ「%prompt%」「%negative_prompt%」に変更してください。任意のプレースホルダ：「%model%」「%seed%」「%steps%」「%scale%」「%width%」「%height%」「%sampler%」「%scheduler%」「%denoise%」「%clip_skip%」（ワークフローに対応するプレースホルダがないパラメータは反映されません）。変更後は設定ページに戻り「保存」をタップしてください。	ComfyUI 웹 UI에서 개발자 모드를 켜고 "저장(API 형식)"으로 워크플로를 내보내 여기에 붙여넣으세요. 그런 다음 긍정/부정 프롬프트 노드의 텍스트를 자리 표시자 "%prompt%"와 "%negative_prompt%"로 바꾸세요. 선택적 자리 표시자: "%model%", "%seed%", "%steps%", "%scale%", "%width%", "%height%", "%sampler%", "%scheduler%", "%denoise%", "%clip_skip%"(워크플로에 해당 자리 표시자가 없는 매개변수는 적용되지 않음). 변경 후 설정 페이지로 돌아가 "저장"을 누르세요.
-setimg_workflow_dialog_title	ComfyUI workflow JSON	ComfyUIワークフローJSON	ComfyUI 워크플로 JSON
-setimg_workflow_field_label	API-format workflow	API形式ワークフロー	API 형식 워크플로
-setimg_workflow_json_error	Could not parse the JSON. Check it and retry	JSONを解析できませんでした。確認してから確定してください	JSON을 구문 분석할 수 없습니다. 확인 후 다시 시도하세요
-setimg_workflow_unconfigured	Workflow JSON (not configured)	ワークフローJSON（未設定）	워크플로 JSON(미구성)
 setpre_cancel	Cancel	キャンセル	취소
 setpre_cat_openai_compatible	OpenAI compatible	OpenAI互換	OpenAI 호환
 setpre_cd_close_editor	Close preset editor	プリセットエディタを閉じる	프리셋 편집기 닫기
@@ -867,10 +841,6 @@ persctl_secret_saved	Secret "%1$s" saved.	シークレット「%1$s」を保存�
 persctl_secret_save_failed	Failed to save secret: %1$s	シークレットの保存に失敗しました：%1$s	시크릿 저장 실패: %1$s
 persctl_secret_deleted	Secret "%1$s" deleted.	シークレット「%1$s」を削除しました。	시크릿 "%1$s"을(를) 삭제했습니다.
 persctl_secret_delete_failed	Failed to delete secret: %1$s	シークレットの削除に失敗しました：%1$s	시크릿 삭제 실패: %1$s
-imgctl_comfy_test_failed	ComfyUI connection test failed: %1$s	ComfyUIの接続テストに失敗しました：%1$s	ComfyUI 연결 테스트 실패: %1$s
-imgctl_workflow_parse_failed	Could not parse the workflow JSON; nothing was saved. Paste the JSON exported via ComfyUI's "Save (API Format)".	ワークフローJSONを解析できず、保存していません。ComfyUIの「保存（API形式）」でエクスポートしたJSONを貼り付けてください。	워크플로 JSON을 구문 분석할 수 없어 저장하지 않았습니다. ComfyUI의 "저장(API 형식)"으로 내보낸 JSON을 붙여넣으세요.
-imgctl_comfy_saved	Image model config saved.	生図モデルの設定を保存しました。	이미지 모델 구성을 저장했습니다.
-imgctl_comfy_save_failed	Failed to save image model config: %1$s	生図モデル設定の保存に失敗しました：%1$s	이미지 모델 구성 저장 실패: %1$s
 imgctl_novelai_test_failed	NovelAI test failed: %1$s	NovelAIのテストに失敗しました：%1$s	NovelAI 테스트 실패: %1$s
 imgctl_novelai_saved	NovelAI image gen config saved.	NovelAI生図の設定を保存しました。	NovelAI 이미지 생성 구성을 저장했습니다.
 imgctl_novelai_save_failed	Failed to save NovelAI image gen config: %1$s	NovelAI生図設定の保存に失敗しました：%1$s	NovelAI 이미지 생성 구성 저장 실패: %1$s
@@ -1144,7 +1114,6 @@ extvm_manifest_not_found	Extension manifest not found: %1$s	拡張マニフェ�
 extvm_client_version_too_low	Extension %1$s requires client version >= %2$s; this tellev build is older	拡張%1$sはクライアントバージョン%2$s以上を要求します。このtellevはそれより古いです	확장 %1$s은(는) 클라이언트 버전 %2$s 이상이 필요합니다. 현재 tellev 버전은 그보다 낮습니다
 extvm_toggle_failed	Failed to toggle extension: %1$s	拡張の切り替えに失敗しました：%1$s	확장 전환 실패: %1$s
 extvm_regex_script_not_found	Regex script not found: %1$s	正規表現スクリプトが見つかりません：%1$s	정규식 스크립트를 찾을 수 없음: %1$s
-extvm_regex_toggle_failed	Failed to update regex toggle: %1$s	正規表現スイッチの更新に失敗しました：%1$s	정규식 스위치 업데이트 실패: %1$s
 extvm_permission_request_failed	Failed to handle permission request: %1$s	権限リクエストの処理に失敗しました：%1$s	권한 요청 처리 실패: %1$s
 extvm_builtin_th_name	Tavern Helper compatibility	酒館助手互換	술관 도우미 호환
 extvm_builtin_th_desc	SillyTavern event bus, getContext, TavernHelper, fetch /api/* bridge and character card script runtime	SillyTavernのイベントバス、getContext、TavernHelper、fetch /api/*ブリッジ、キャラカードスクリプト実行	SillyTavern 이벤트 버스, getContext, TavernHelper, fetch /api/* 브리지 및 캐릭터 카드 스크립트 실행
@@ -1204,7 +1173,6 @@ crs_world_to_card	Create a card from this world book	このワールドブック
 crs_world_to_card_hint	Start a character or director card session with this world book as reference.	この世界設定を参照して人物カードやディレクターカードを作れます。	이 세계관을 참고하여 인물 카드나 디렉터 카드 제작을 시작합니다.
 crs_card_to_world	Create a world book from this card	このカードからワールドブックを作る	이 카드로 세계관 책 만들기
 crs_workflow_source_card	Source card: %1$s	元のカード：%1$s	원본 카드: %1$s
-crs_link_worldbook	Link a world book	ワールドブックを関連付ける	세계관 책 연결
 crs_link_worldbook_empty	No world books available. Create or import one first.	関連付けるワールドブックがありません。先に作成またはインポートしてください。	연결할 세계관 책이 없습니다. 먼저 만들거나 가져오세요.
 crs_link_source_draft	Creation draft	制作中の下書き	제작 초안
 crs_link_source_saved	Saved world book	保存済みワールドブック	저장된 세계관 책
@@ -1271,10 +1239,8 @@ ri_invalid_rule	Rule %1$d has an invalid %2$s field	ルール %1$d の %2$s フ�
 ri_conflict	Duplicate rule names; nothing imported: %1$s	同名ルールが複数あるためインポートしませんでした：%1$s	같은 이름의 규칙이 여러 개 있어 가져오지 않았습니다: %1$s
 ri_too_large	Regex files must be 12 MB or smaller	正規表現ファイルは 12 MB 以下にしてください	정규식 파일은 12 MB 이하여야 합니다
 ri_read_failed	Unable to read the regex file	正規表現ファイルを読み取れません	정규식 파일을 읽을 수 없습니다
-mediagen_title	Media Auto Generation	メディア自動生成	미디어 자동 생성
 mediagen_desc	Auto-generate images via ComfyUI when replies contain [image] tags	返信に[image]タグが含まれる場合、ComfyUIで自動生成	응답에 [image] 태그가 있으면 ComfyUI로 자동 생성
 mediagen_desc_video	Auto-generate videos via ComfyUI when replies contain [video] tags	返信に[video]タグが含まれる場合、ComfyUIで動画を自動生成	응답에 [video] 태그가 있으면 ComfyUI로 동영상을 자동 생성
-mediagen_desc_disabled	No automatic media generation; tags in chats are display-only	メディアは自動生成しません。チャット内のタグは表示専用です	미디어를 자동 생성하지 않습니다. 채팅의 태그는 표시 전용입니다
 mediagen_enabled	Enable media auto generation	メディア自動生成を有効化	미디어 자동 생성 활성화
 mediagen_tag_regex	Image tag regex	画像タグ正規表現	이미지 태그 정규식
 mediagen_cooldown_sec	Same-prompt cooldown (seconds)	同一プロンプトのクールダウン（秒）	동일 프롬프트 쿨다운(초)
@@ -1284,15 +1250,6 @@ mediagen_comfy_url	ComfyUI URL	ComfyUI アドレス	ComfyUI 주소
 mediagen_presets	Presets	設定プロファイル	프리셋
 mediagen_preset_name	Preset name	プロファイル名	프리셋 이름
 mediagen_workflow_json	Workflow JSON (API format, %prompt% placeholder)	ワークフロー JSON（API形式、%prompt%プレースホルダ）	워크플로 JSON(API 형식, %prompt% 자리표시자)
-mediagen_model	Model	モデル	모델
-mediagen_sampler	Sampler	サンプラー	샘플러
-mediagen_scheduler	Scheduler	スケジューラ	스케줄러
-mediagen_width	Width	幅	너비
-mediagen_height	Height	高さ	높이
-mediagen_steps	Steps	ステップ数	스텝 수
-mediagen_scale	CFG scale	CFGスケール	CFG 스케일
-mediagen_denoise	Denoise	ノイズ除去	디노이즈
-mediagen_seed	Seed (-1 = random)	シード（-1=ランダム）	시드(-1 = 무작위)
 mediagen_force_random_seed	Force random seed every generation	生成ごとにシードをランダム化	매 생성마다 무작위 시드
 mediagen_upscale_model	Upscale model (blank = none)	アップスケールモデル（空=使用しない）	업스케일 모델(빈 값 = 사용 안 함)
 mediagen_style_cycle	Cycle styles	スタイルをローテーション	스타일 순환
@@ -1315,8 +1272,6 @@ mediagen_placeholder_title	Workflow placeholders	ワークフロープレース�
 mediagen_workflow_invalid_json	Invalid workflow JSON	ワークフロー JSON が無効です	워크플로 JSON이 잘못되었습니다
 mediagen_loras	LoRA list	LoRAリスト	LoRA 목록
 mediagen_add_lora	Add LoRA	LoRAを追加	LoRA 추가
-mediagen_lora_strength	Strength	強度	강도
-mediagen_test_generate	Test generation	テスト生成	테스트 생성
 mediagen_test_prompt	Test prompt	テストプロンプト	테스트 프롬프트
 mediagen_test_generate_image	Generate test image	テスト画像を生成	테스트 이미지 생성
 mediagen_preview	Media preview	メディアプレビュー	미디어 미리보기
@@ -1326,12 +1281,9 @@ mediagen_retry	Retry	再試行	재시도
 mediagen_regenerate	Regenerate	再生成	다시 생성
 mediagen_copy_prompt	Copy prompt	プロンプトをコピー	프롬프트 복사
 mediagen_copy_final_prompt	Copy full prompt	完全なプロンプトをコピー	전체 프롬프트 복사
-mediagen_zoom	Zoom	拡大	확대
 mediagen_status_queued	Queued	待機中	대기 중
 mediagen_status_generating	Generating… %1$s	生成中… %1$s	생성 중… %1$s
 mediagen_status_error	Failed	失敗	실패
-mediagen_status_done	Generated	生成済み	생성됨
-mediagen_click_retry	Tap to retry	タップして再試行	탭하여 재시도
 mediagen_gallery	Library	メディアライブラリ	미디어 라이브러리
 mediagen_gallery_empty	No images or videos in this chat yet	このチャットに画像・動画はまだありません	이 채팅에 아직 이미지나 동영상이 없습니다
 mediagen_select_all	Select all	すべて選択	모두 선택
@@ -1401,7 +1353,6 @@ mediagen_lora_pick_hint	Pick a LoRA from the dropdown (type to filter).	ドロ�
 mediagen_lora_more	… %1$d in total, type to filter	…全 %1$d 件、入力で絞り込み	…총 %1$d개, 입력으로 필터링
 mediagen_duplicate_preset	Duplicate preset	プリセットを複製	프리셋 복제
 mediagen_duplicate_style	Duplicate style	スタイルを複製	스타일 복제
-mediagen_media_type_disabled	Disabled	無効	끔
 mediagen_media_type_image	Image	画像	이미지
 mediagen_media_type_video	Video	動画	동영상
 mediagen_video_regex	Video tag regex	動画タグ正規表現	동영상 태그 정규식
@@ -1444,7 +1395,6 @@ wx_menu_delete_chat	Delete this chat	このチャットを削除	이 채팅 삭�
 wx_delete_chat_confirm	All messages in "%1$s" will be deleted; the contact is kept.	「%1$s」のメッセージをすべて削除します。連絡先は残ります。	"%1$s"의 메시지가 모두 삭제됩니다. 연락처는 유지됩니다.
 wx_voice_unsupported	Voice input isn't available on this phone; type with the keyboard	この携帯は音声入力に対応していません。キーボードで入力してください	이 휴대폰은 음성 입력을 지원하지 않습니다. 키보드로 입력하세요
 wx_plus_unsupported	Only text and emoji can be sent for now	現在送れるのはテキストと絵文字だけです	지금은 텍스트와 이모지만 보낼 수 있습니다
-wx_emoji_panel	Emoji	絵文字	이모지
 wx_msg_quote	Quote	引用	인용
 wx_msg_edit	Edit	編集	편집
 wx_msg_delete	Delete	削除	삭제
@@ -1505,14 +1455,11 @@ wx_menu_new_group	New group chat	グループチャットを作成	단체 채팅
 wx_contact_new	Add contact	連絡先を追加	연락처 추가
 wx_contact_edit	Contact profile	連絡先情報	연락처 정보
 wx_group_info	Group info	グループ情報	그룹 정보
-wx_group_delete_confirm	All messages in the group "%1$s" will be deleted.	グループ「%1$s」のメッセージをすべて削除します。	그룹 "%1$s"의 메시지가 모두 삭제됩니다.
 wx_field_nickname	Nickname	ニックネーム	닉네임
 wx_field_remark	Remark	備考	별명
 wx_field_gender	Gender	性別	성별
 wx_field_relation	Relationship	関係	관계
 wx_field_persona	Persona	人設	인설
-wx_field_character_id	Character card ID	キャラカードID	캐릭터 카드 ID
-wx_field_character_hint	Set an in-app character ID to reuse its avatar	アプリ内キャラIDを指定するとアバターを利用	앱 내 캐릭터 ID를 지정하면 아바타 사용
 wx_gender_unknown	Unknown	不明	미지정
 wx_gender_male	Male	男	남성
 wx_gender_female	Female	女	여성
@@ -1549,7 +1496,6 @@ wx_api_test_ok	Connection OK, the endpoint works.	接続OK。エンドポイン�
 wx_api_test_failed	Connection failed: %1$s	接続失敗：%1$s	연결 실패: %1$s
 wx_api_models_found	Fetched %1$d models, tap to use	%1$d個のモデルを取得しました。タップして選択	모델 %1$d개를 가져왔습니다. 탭하여 선택
 wx_api_need_baseurl	Fill in the endpoint first	先にエンドポイントを入力してください	먼저 엔드포인트를 입력하세요
-wx_api_no_options	No configs available. Add one in the main settings first.	利用可能な設定がありません。先にメイン設定で追加してください。	사용 가능한 설정이 없습니다. 기본 설정에서 먼저 추가하세요.
 wx_gen_max_tokens	Reply token limit	返信トークン上限	답장 토큰 한도
 wx_gen_max_tokens_hint	Reasoning models (GLM, R1, …) count their thinking against this limit; too small leaves no room for the reply. 4096 or more is recommended	推論モデル（GLM、R1 など）の思考もこの上限に含まれます。小さすぎると本文が空になります。4096以上を推奨	추론 모델(GLM, R1 등)의 사고 과정도 이 한도에 포함됩니다. 너무 작으면 본문이 비니 4096 이상을 권장합니다
 wx_gen_temperature	Temperature	温度	온도
@@ -1673,7 +1619,6 @@ qr_add_folder	Add submenu	サブメニューを追加	하위 메뉴 추가
 qr_edit_name	Name	名前	이름
 qr_edit_fixed	Fixed content	固定内容	고정 내용
 qr_prompt_input_hint	Enter text	内容を入力	내용을 입력하세요
-qr_prompt_dialog_title	Quick reply input	クイック返信入力	빠른 답장 입력
 qr_prompt_placeholder_hint	Use %input% inside the fixed content to place the entered text; it is appended after the fixed content by default	固定内容内の %input% プレースホルダで入力位置を指定できます（既定では固定内容の後に追記）	고정 내용에 %input% 자리표시자를 넣어 입력 위치를 지정할 수 있으며, 기본값은 고정 내용 뒤에 붙입니다
 qr_edit	Edit	編集	편집
 qr_move_up	Move up	上へ移動	위로 이동
@@ -1773,7 +1718,6 @@ wx_avatar_media_off	Image generation is off or no preset is selected: configure 
 wx_avatar_done_title	Avatars generated	アバター生成完了	아바타 생성 완료
 wx_avatar_done	%1$d succeeded, %2$d failed	成功 %1$d 件、失敗 %2$d 件	성공 %1$d개, 실패 %2$d개
 wx_avatar_failed_title	Avatar generation failed	アバター生成失敗	아바타 생성 실패
-wx_avatar_prompt_label	Appearance prompt	外見プロンプ트	외모 프롬프트
 wx_avatar_prompt_hint	The AI-written avatar prompt, editable; "Regenerate" uses what is written here	AIが書いたアバタープロンプト。編集可。「再生成」はここの内容で出図します	AI가 작성한 아바타 프롬프트, 수정 가능. 「다시 생성」은 여기 내용으로 생성합니다
 wx_avatar_generate	Generate avatar	アバターを生成	아바타 생성
 wx_avatar_regen	Regenerate	再生成	다시 생성

@@ -1,7 +1,6 @@
 package app.tellev.core.wechat
 
 import app.tellev.core.extension.ExtensionSettingsStore
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json

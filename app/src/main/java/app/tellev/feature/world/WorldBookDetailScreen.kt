@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.core.model.WorldBookEntry
 import app.tellev.ui.AtmosphereIntro
-import app.tellev.ui.QuietTag
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.ui.text.style.TextOverflow
 

@@ -21,7 +21,6 @@
     <string name="chatvm_memory_resume_failed">記憶の再開に失敗しました：%1$s</string>
     <string name="chatvm_switch_session_failed">セッションの切り替えに失敗しました：%1$s</string>
     <string name="chatvm_cleanup_images_failed">メッセージ画像のクリーンアップに失敗しました：%1$s</string>
-    <string name="chatvm_delete_session_failed">セッションの削除に失敗しました：%1$s</string>
     <string name="chatvm_delete_sessions_failed">%1$d 件のセッションを削除できませんでした：%2$s</string>
     <string name="chatvm_rename_session_failed">セッション名を変更できませんでした：%1$s</string>
     <string name="chatvm_deleted_cleanup_failed">セッションは削除されましたが、クリーンアップが完了していません：%1$s</string>
@@ -83,7 +82,6 @@
     <string name="qr_edit_name">名前</string>
     <string name="qr_edit_fixed">固定内容</string>
     <string name="qr_prompt_input_hint">内容を入力</string>
-    <string name="qr_prompt_dialog_title">クイック返信入力</string>
     <string name="qr_prompt_placeholder_hint" formatted="false">固定内容内の %input% プレースホルダで入力位置を指定できます（既定では固定内容の後に追記）</string>
     <string name="qr_edit">編集</string>
     <string name="qr_move_up">上へ移動</string>
@@ -241,7 +239,6 @@
     <string name="crs_cover_failed">カバーの設定に失敗しました：%1$s</string>
     <string name="crs_cover_missing_hint">カバーが未設定です。JSONはそのままエクスポートできます。PNGには先にカバーが必要です。</string>
     <string name="crs_cover_pick">カバー画像を選択</string>
-    <string name="crs_cover_title">キャラカバー</string>
     <string name="crs_delete">削除</string>
     <string name="crs_delete_draft_body">「%1$s」の会話・原文・カバーを削除します。キャラクター一覧やワールドブックに保存済みの成果物は残ります。</string>
     <string name="crs_delete_draft_title">作成ドラフトを削除しますか？</string>
@@ -296,7 +293,6 @@
     <string name="crs_field_worldbook_name">ワールドブック名</string>
     <string name="crs_first_message_preview">冒頭本文：%1$s</string>
     <string name="crs_frontend_hint">フロントエンドのソースコードは冒頭メッセージと一緒に保存されます。これは分離されたプレビューです。最終的にはSillyTavernとTellevの実際のチャットで検証してください。</string>
-    <string name="crs_home_intro">専用の作成agentと会話して、キャラカード・フロントエンド・ワールドブックを作成します。</string>
     <string name="crs_home_title">AI共同作成</string>
     <string name="crs_import_failed">インポートに失敗しました</string>
     <string name="crs_import_text_file">テキストファイルをインポート</string>
@@ -366,7 +362,6 @@
     <string name="crs_world_to_card_hint">この世界設定を参照して人物カードやディレクターカードを作れます。</string>
     <string name="crs_card_to_world">このカードからワールドブックを作る</string>
     <string name="crs_workflow_source_card">元のカード：%1$s</string>
-    <string name="crs_link_worldbook">ワールドブックを関連付ける</string>
     <string name="crs_link_worldbook_empty">関連付けるワールドブックがありません。先に作成またはインポートしてください。</string>
     <string name="crs_link_source_draft">制作中の下書き</string>
     <string name="crs_link_source_saved">保存済みワールドブック</string>
@@ -475,12 +470,6 @@
     <string name="setimg_anlas_guard_label">Anlasガード（無料枠内で生成）</string>
     <string name="setimg_cancel">キャンセル</string>
     <string name="setimg_comfy_header">生図モデル（ComfyUI）</string>
-    <string name="setimg_comfy_model_help_empty">接続テスト後にComfyUIからモデル一覧を取得できます</string>
-    <string name="setimg_comfy_model_label">モデル（Checkpoint）</string>
-    <string name="setimg_comfy_model_placeholder" formatted="false">ワークフローの%model%プレースホルダに対応するモデル名。空欄可</string>
-    <string name="setimg_comfy_params_button">生成パラメータとデフォルトネガティブ</string>
-    <string name="setimg_comfy_url_help">PC上で動いているComfyUIのアドレス。ワークフローを設定して保存すると、チャット入力欄に「画像を生成」が現れます。</string>
-    <string name="setimg_comfy_url_label">ComfyUIサーバーアドレス</string>
     <string name="setimg_decrisper_label">Decrisper（高CFGのアーティファクト低減）</string>
     <string name="setimg_engine_comfy">ComfyUI（リモート）</string>
     <string name="setimg_engine_desc">チャット入力欄の「画像を生成」ボタンが使うエンジンです（即時反映、保存不要）。各エンジンの接続とパラメータは下の対応ブロックで設定します。</string>
@@ -502,23 +491,15 @@
     <string name="setimg_novelai_token_help">novelai.net → アカウント設定 → Persistent Token。有効なサブスクリプション（Opusなど）が必要です</string>
     <string name="setimg_novelai_token_label">NovelAIトークン（Persistent Token）</string>
     <string name="setimg_ok">確定</string>
-    <string name="setimg_params_dialog_body">パラメータはワークフロー内の対応するプレースホルダを置き換えます。サンプラーとスケジューラを空欄にすると、ワークフロー自身の値を使います。変更後は設定ページに戻り「保存」をタップしてください。</string>
-    <string name="setimg_params_dialog_title">生図パラメータ</string>
     <string name="setimg_prefix_help">酒館のデフォルト：best quality, absurdres, aesthetic。{prompt}プレースホルダ対応</string>
     <string name="setimg_prefix_label">プロンプト接頭辞</string>
-    <string name="setimg_sampler_label">サンプラー（空欄可）</string>
-    <string name="setimg_sampler_placeholder">euler, dpmpp_2m など</string>
     <string name="setimg_save">保存</string>
-    <string name="setimg_scheduler_label">スケジューラ（空欄可）</string>
-    <string name="setimg_scheduler_placeholder">normal, karras など</string>
     <string name="setimg_seed_help">-1で毎回ランダム</string>
     <string name="setimg_seed_label">シード</string>
     <string name="setimg_smea_dyn_label">DYN（多様なSMEA）</string>
     <string name="setimg_smea_label">SMEA（高解像度強化）</string>
     <string name="setimg_state_configured">設定済み</string>
     <string name="setimg_state_unconfigured">未設定</string>
-    <string name="setimg_status_connected">接続済み</string>
-    <string name="setimg_status_failed">接続失敗</string>
     <string name="setimg_steps_label">ステップ数</string>
     <string name="setimg_test_connection">接続テスト</string>
     <string name="setimg_test_token">トークンテスト</string>
@@ -529,12 +510,6 @@
     <string name="setimg_upscale_label">拡大倍率</string>
     <string name="setimg_variety_label">Variety+（多様性強化）</string>
     <string name="setimg_width_label">幅</string>
-    <string name="setimg_workflow_configured">ワークフローJSON（設定済み、タップで編集）</string>
-    <string name="setimg_workflow_dialog_body" formatted="false">ComfyUIのWeb UIで開発者モードを有効にし、「保存（API形式）」でワークフローをエクスポートしてここに貼り付けます。そのうえで、ポジティブ/ネガティブプロンプトノードのテキストをプレースホルダ「%prompt%」「%negative_prompt%」に変更してください。任意のプレースホルダ：「%model%」「%seed%」「%steps%」「%scale%」「%width%」「%height%」「%sampler%」「%scheduler%」「%denoise%」「%clip_skip%」（ワークフローに対応するプレースホルダがないパラメータは反映されません）。変更後は設定ページに戻り「保存」をタップしてください。</string>
-    <string name="setimg_workflow_dialog_title">ComfyUIワークフローJSON</string>
-    <string name="setimg_workflow_field_label">API形式ワークフロー</string>
-    <string name="setimg_workflow_json_error">JSONを解析できませんでした。確認してから確定してください</string>
-    <string name="setimg_workflow_unconfigured">ワークフローJSON（未設定）</string>
     <string name="setpre_cancel">キャンセル</string>
     <string name="setpre_cat_openai_compatible">OpenAI互換</string>
     <string name="setpre_cd_close_editor">プリセットエディタを閉じる</string>
@@ -773,10 +748,6 @@
     <string name="persctl_secret_save_failed">シークレットの保存に失敗しました：%1$s</string>
     <string name="persctl_secret_deleted">シークレット「%1$s」を削除しました。</string>
     <string name="persctl_secret_delete_failed">シークレットの削除に失敗しました：%1$s</string>
-    <string name="imgctl_comfy_test_failed">ComfyUIの接続テストに失敗しました：%1$s</string>
-    <string name="imgctl_workflow_parse_failed">ワークフローJSONを解析できず、保存していません。ComfyUIの「保存（API形式）」でエクスポートしたJSONを貼り付けてください。</string>
-    <string name="imgctl_comfy_saved">生図モデルの設定を保存しました。</string>
-    <string name="imgctl_comfy_save_failed">生図モデル設定の保存に失敗しました：%1$s</string>
     <string name="imgctl_novelai_test_failed">NovelAIのテストに失敗しました：%1$s</string>
     <string name="imgctl_novelai_saved">NovelAI生図の設定を保存しました。</string>
     <string name="imgctl_novelai_save_failed">NovelAI生図設定の保存に失敗しました：%1$s</string>
@@ -1050,7 +1021,6 @@
     <string name="extvm_client_version_too_low">拡張%1$sはクライアントバージョン%2$s以上を要求します。このtellevはそれより古いです</string>
     <string name="extvm_toggle_failed">拡張の切り替えに失敗しました：%1$s</string>
     <string name="extvm_regex_script_not_found">正規表現スクリプトが見つかりません：%1$s</string>
-    <string name="extvm_regex_toggle_failed">正規表現スイッチの更新に失敗しました：%1$s</string>
     <string name="extvm_permission_request_failed">権限リクエストの処理に失敗しました：%1$s</string>
     <string name="extvm_builtin_th_name">酒館助手互換</string>
     <string name="extvm_builtin_th_desc">SillyTavernのイベントバス、getContext、TavernHelper、fetch /api/*ブリッジ、キャラカードスクリプト実行</string>
@@ -1151,7 +1121,6 @@
     <string name="chars_avatar_preview_cd">キャラクターアバターのプレビュー</string>
     <string name="chars_card_section">キャラカード</string>
     <string name="chars_name_only_hint">名前だけ必須です。他の項目は後で入力できます</string>
-    <string name="chars_character_id">ID: %1$s</string>
     <string name="chars_pick_avatar_optional">アバターを選択（任意）</string>
     <string name="chars_change_avatar">アバターを変更</string>
     <string name="chars_field_name">名前</string>
@@ -1313,7 +1282,6 @@
     <string name="chat_negative_prompt">ネガティブプロンプト（任意）</string>
     <string name="chat_generate">生成</string>
     <string name="chat_image_gen_cancel">キャンセル</string>
-    <string name="chat_select_character">キャラクターを選択</string>
     <string name="chat_no_characters">キャラクターがいません</string>
     <string name="chat_import_hint">先に「キャラクター」ページでキャラカードをインポートしてください。</string>
     <string name="chat_character_card_interface">キャラカード画面</string>
@@ -1342,11 +1310,8 @@
     <string name="nav_update_apk_size">ダウンロードは約%1$s MBです</string>
     <string name="nav_update_now">今すぐアップデート</string>
     <string name="nav_update_download_started">新バージョンをダウンロード中…</string>
-    <string name="ui_placeholder_message">アーキテクチャのエントリポイントです。機能は各モジュールに実装します。</string>
-    <string name="mediagen_title">メディア自動生成</string>
     <string name="mediagen_desc">返信に[image]タグが含まれる場合、ComfyUIで自動生成</string>
     <string name="mediagen_desc_video">返信に[video]タグが含まれる場合、ComfyUIで動画を自動生成</string>
-    <string name="mediagen_desc_disabled">メディアは自動生成しません。チャット内のタグは表示専用です</string>
     <string name="mediagen_enabled">メディア自動生成を有効化</string>
     <string name="mediagen_tag_regex">画像タグ正規表現</string>
     <string name="mediagen_cooldown_sec">同一プロンプトのクールダウン（秒）</string>
@@ -1356,15 +1321,6 @@
     <string name="mediagen_presets">設定プロファイル</string>
     <string name="mediagen_preset_name">プロファイル名</string>
     <string name="mediagen_workflow_json" formatted="false">ワークフロー JSON（API形式、%prompt%プレースホルダ）</string>
-    <string name="mediagen_model">モデル</string>
-    <string name="mediagen_sampler">サンプラー</string>
-    <string name="mediagen_scheduler">スケジューラ</string>
-    <string name="mediagen_width">幅</string>
-    <string name="mediagen_height">高さ</string>
-    <string name="mediagen_steps">ステップ数</string>
-    <string name="mediagen_scale">CFGスケール</string>
-    <string name="mediagen_denoise">ノイズ除去</string>
-    <string name="mediagen_seed">シード（-1=ランダム）</string>
     <string name="mediagen_force_random_seed">生成ごとにシードをランダム化</string>
     <string name="mediagen_upscale_model">アップスケールモデル（空=使用しない）</string>
     <string name="mediagen_style_cycle">スタイルをローテーション</string>
@@ -1387,8 +1343,6 @@
     <string name="mediagen_workflow_invalid_json">ワークフロー JSON が無効です</string>
     <string name="mediagen_loras">LoRAリスト</string>
     <string name="mediagen_add_lora">LoRAを追加</string>
-    <string name="mediagen_lora_strength">強度</string>
-    <string name="mediagen_test_generate">テスト生成</string>
     <string name="mediagen_test_prompt">テストプロンプト</string>
     <string name="mediagen_test_generate_image">テスト画像を生成</string>
     <string name="mediagen_preview">メディアプレビュー</string>
@@ -1420,12 +1374,9 @@
     <string name="mediagen_regenerate">再生成</string>
     <string name="mediagen_copy_prompt">プロンプトをコピー</string>
     <string name="mediagen_copy_final_prompt">完全なプロンプトをコピー</string>
-    <string name="mediagen_zoom">拡大</string>
     <string name="mediagen_status_queued">待機中</string>
     <string name="mediagen_status_generating">生成中… %1$s</string>
     <string name="mediagen_status_error">失敗</string>
-    <string name="mediagen_status_done">生成済み</string>
-    <string name="mediagen_click_retry">タップして再試行</string>
     <string name="mediagen_gallery">メディアライブラリ</string>
     <string name="mediagen_gallery_empty">このチャットに画像・動画はまだありません</string>
     <string name="mediagen_select_all">すべて選択</string>
@@ -1447,7 +1398,6 @@
     <string name="mediagen_lora_more">…全 %1$d 件、入力で絞り込み</string>
     <string name="mediagen_duplicate_preset">プリセットを複製</string>
     <string name="mediagen_duplicate_style">スタイルを複製</string>
-    <string name="mediagen_media_type_disabled">無効</string>
     <string name="mediagen_media_type_image">画像</string>
     <string name="mediagen_media_type_video">動画</string>
     <string name="mediagen_video_regex">動画タグ正規表現</string>
@@ -1502,7 +1452,6 @@
     <string name="wx_delete_chat_confirm">「%1$s」のメッセージをすべて削除します。連絡先は残ります。</string>
     <string name="wx_voice_unsupported">この携帯は音声入力に対応していません。キーボードで入力してください</string>
     <string name="wx_plus_unsupported">現在送れるのはテキストと絵文字だけです</string>
-    <string name="wx_emoji_panel">絵文字</string>
     <string name="wx_empty_chats">まだチャットがありません。連絡先タブから追加してください。</string>
     <string name="wx_chat_unnamed">名称未設定</string>
     <string name="wx_preview_image">[画像]</string>
@@ -1574,14 +1523,11 @@
     <string name="wx_contact_new">連絡先を追加</string>
     <string name="wx_contact_edit">連絡先情報</string>
     <string name="wx_group_info">グループ情報</string>
-    <string name="wx_group_delete_confirm">グループ「%1$s」のメッセージをすべて削除します。</string>
     <string name="wx_field_nickname">ニックネーム</string>
     <string name="wx_field_remark">備考</string>
     <string name="wx_field_gender">性別</string>
     <string name="wx_field_relation">関係</string>
     <string name="wx_field_persona">人設</string>
-    <string name="wx_field_character_id">キャラカードID</string>
-    <string name="wx_field_character_hint">アプリ内キャラIDを指定するとアバターを利用</string>
     <string name="wx_gender_unknown">不明</string>
     <string name="wx_gender_male">男</string>
     <string name="wx_gender_female">女</string>
@@ -1618,7 +1564,6 @@
     <string name="wx_api_test_failed">接続失敗：%1$s</string>
     <string name="wx_api_models_found">%1$d個のモデルを取得しました。タップして選択</string>
     <string name="wx_api_need_baseurl">先にエンドポイントを入力してください</string>
-    <string name="wx_api_no_options">利用可能な設定がありません。先にメイン設定で追加してください。</string>
     <string name="wx_gen_max_tokens">返信トークン上限</string>
     <string name="wx_gen_max_tokens_hint">推論モデル（GLM、R1 など）の思考もこの上限に含まれます。小さすぎると本文が空になります。4096以上を推奨</string>
     <string name="wx_gen_temperature">温度</string>
@@ -1777,7 +1722,6 @@
     <string name="wx_avatar_done_title">アバター生成完了</string>
     <string name="wx_avatar_done">成功 %1$d 件、失敗 %2$d 件</string>
     <string name="wx_avatar_failed_title">アバター生成失敗</string>
-    <string name="wx_avatar_prompt_label">外見プロンプ트</string>
     <string name="wx_avatar_prompt_hint">AIが書いたアバタープロンプト。編集可。「再生成」はここの内容で出図します</string>
     <string name="wx_avatar_generate">アバターを生成</string>
     <string name="wx_avatar_regen">再生成</string>

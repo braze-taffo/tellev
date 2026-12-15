@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -73,7 +72,6 @@ import app.tellev.core.wechat.WechatMomentsOps
 import app.tellev.core.wechat.WxMomentComment
 import app.tellev.core.wechat.WxMomentImage
 import app.tellev.core.wechat.WxMomentPost
-import app.tellev.feature.chat.ChatSessionAssets
 import app.tellev.feature.chat.MediaLightbox
 import coil.compose.SubcomposeAsyncImage
 import java.io.File

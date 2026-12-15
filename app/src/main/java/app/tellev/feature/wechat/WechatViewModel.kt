@@ -3,7 +3,6 @@ package app.tellev.feature.wechat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import app.tellev.core.provider.ProviderConfigPersistence
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.model.ChatMessage
@@ -30,7 +29,6 @@ import app.tellev.core.wechat.WX_CHAT_GROUP
 import app.tellev.core.wechat.WX_CHAT_SINGLE
 import app.tellev.core.wechat.WX_ME
 import app.tellev.core.wechat.WechatReplyAssembler
-import app.tellev.core.wechat.WX_MSG_TEXT
 import app.tellev.core.wechat.WechatData
 import app.tellev.core.wechat.personaDiffersFromPhone
 import app.tellev.core.wechat.withPersonaCopied
@@ -1472,22 +1470,6 @@ class WechatViewModel(
         return WechatPromptKit.scanClosedStoryTags(latest.content)
     }
 
-    /**
-     * Provider options for the phone API picker: built-in chat-capable catalog ids plus the
-     * user's custom configs (`custom:<id>`, display name kept for the label).
-     */
-    fun listProviderOptions(onLoaded: (List<ProviderOption>) -> Unit) {
-        viewModelScope.launch {
-            val customs = runCatching {
-                ProviderConfigPersistence.listCustomConfigs(secretStore).map {
-                    ProviderOption(id = ProviderConfigPersistence.selectedIdFor(it.id), label = it.name)
-                }
-            }.getOrDefault(emptyList())
-            val builtins = BUILTIN_CHAT_PROVIDERS.map { ProviderOption(it, it) }
-            onLoaded(builtins + customs)
-        }
-    }
-
     /** 独立 API 的密钥（SecretStore，不进设置 json）。 */
     fun loadCustomApiKey(onLoaded: (String) -> Unit) {
         viewModelScope.launch {
@@ -1544,8 +1526,6 @@ class WechatViewModel(
         }
     }
 
-    data class ProviderOption(val id: String, val label: String)
-
     companion object {
         /** 朋友圈类横幅的队列 key（同 key 合并计数）。 */
         const val MOMENTS_NOTICE_KEY = "moments"
@@ -1555,12 +1535,6 @@ class WechatViewModel(
 
         /** Skipped moments lines the notice names at most. */
         private const val UNROUTED_NAMED = 5
-
-        /** Chat-capable built-in providers offered in the API picker. */
-        private val BUILTIN_CHAT_PROVIDERS = listOf(
-            "openai-compatible", "anthropic", "gemini", "openrouter", "deepseek",
-            "kobold", "koboldcpp", "textgen-webui", "ollama", "llama-cpp", "azure-openai",
-        )
 
         fun newMessageId() = "wxm-${System.currentTimeMillis()}-${UUID.randomUUID().toString().substring(0, 6)}"
         fun newChatId() = "wxc-${System.currentTimeMillis()}-${UUID.randomUUID().toString().substring(0, 6)}"

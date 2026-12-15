@@ -432,9 +432,6 @@ object WechatReplyParser {
         return ReplyBlock(body, date, chatType, attrs["chatname"])
     }
 
-    /** The message lines of a reply: its `<wechat>` block body, or the whole text. */
-    fun extractReplyBody(reply: String): String = extractReplyBlock(reply).body
-
     /**
      * Split a model reply into message lines. Blank lines, markdown fences and pure-decoration
      * lines are dropped. Every line is `[date time] [类型]发送人: 内容` (see [parseMessageLine]);

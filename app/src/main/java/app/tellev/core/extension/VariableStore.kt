@@ -15,9 +15,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.util.concurrent.ConcurrentHashMap
 
-/** SillyTavern-compatible variable scopes. See [VariableStore]. */
-enum class VariableScope { LOCAL, GLOBAL }
-
 /**
  * Live read/write access to the current chat's `chat_metadata.variables`
  * (the LOCAL scope).  Implemented by the UI layer ([app.tellev.feature.chat.ChatViewModel])

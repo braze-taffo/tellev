@@ -170,8 +170,6 @@ object CharacterTavernHelperScripts {
     fun hasModuleScripts(character: CharacterCard): Boolean =
         extract(character).any { isModuleScript(it.content) }
 
-    fun hasScripts(character: CharacterCard): Boolean = extract(character).isNotEmpty()
-
     private fun collect(
         element: JsonElement?,
         out: MutableList<Script>,

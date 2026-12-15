@@ -7,7 +7,6 @@ import app.tellev.core.extension.ExtensionPermissionManager
 import app.tellev.core.extension.VirtualApiRouter
 import app.tellev.core.extension.VariableStore
 import app.tellev.core.extension.EjsTemplateSettings
-import app.tellev.core.extension.TavernHelperSettings
 import app.tellev.core.extension.WebViewJsExtensionHost
 import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
@@ -160,10 +159,6 @@ class TellevGraph private constructor(
      */
     suspend fun applyEjsTemplateSettings(settings: EjsTemplateSettings) {
         extensionSettingsStore.compat.save(ejs = settings)
-    }
-
-    suspend fun applyTavernHelperSettings(settings: TavernHelperSettings) {
-        extensionSettingsStore.compat.save(helper = settings)
     }
 
     companion object {

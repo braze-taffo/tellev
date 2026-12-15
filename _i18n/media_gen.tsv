@@ -1,7 +1,5 @@
-mediagen_title	媒体自动生成
 mediagen_desc	AI 回复含 [image] 标签时自动调用 ComfyUI 生成图片
 mediagen_desc_video	AI 回复含 [video] 标签时自动调用 ComfyUI 生成视频
-mediagen_desc_disabled	不自动生成媒体；聊天中的标签仅用于展示
 mediagen_enabled	启用媒体自动生成
 mediagen_tag_regex	图片标签正则
 mediagen_cooldown_sec	相同提示词冷却（秒）
@@ -11,15 +9,6 @@ mediagen_comfy_url	ComfyUI 地址
 mediagen_presets	配置档
 mediagen_preset_name	配置档名称
 mediagen_workflow_json	工作流 JSON（API 格式，%prompt% 占位符）
-mediagen_model	模型
-mediagen_sampler	采样器
-mediagen_scheduler	调度器
-mediagen_width	宽度
-mediagen_height	高度
-mediagen_steps	迭代步数
-mediagen_scale	提示词引导系数
-mediagen_denoise	重绘幅度
-mediagen_seed	种子（-1 为随机）
 mediagen_force_random_seed	每次生成强制随机种子
 mediagen_upscale_model	放大模型（不使用则留空）
 mediagen_style_cycle	循环风格
@@ -42,8 +31,6 @@ mediagen_placeholder_title	工作流占位符
 mediagen_workflow_invalid_json	工作流 JSON 无效
 mediagen_loras	LoRA 列表
 mediagen_add_lora	新增 LoRA
-mediagen_lora_strength	强度
-mediagen_test_generate	测试生成
 mediagen_test_prompt	测试提示词
 mediagen_test_generate_image	生成测试图
 mediagen_preview	媒体预览
@@ -75,12 +62,9 @@ mediagen_retry	重试
 mediagen_regenerate	重新生成
 mediagen_copy_prompt	复制提示词
 mediagen_copy_final_prompt	复制完整提示词
-mediagen_zoom	放大
 mediagen_status_queued	排队中
 mediagen_status_generating	生成中… %1$s
 mediagen_status_error	失败
-mediagen_status_done	已生成
-mediagen_click_retry	点击重试
 mediagen_gallery	媒体库
 mediagen_gallery_empty	本会话还没有图片或视频
 mediagen_select_all	全选
@@ -102,7 +86,6 @@ mediagen_lora_pick_hint	请从下拉列表中选择一个 LoRA（输入关键字
 mediagen_lora_more	…共 %1$d 项，输入关键字过滤
 mediagen_duplicate_preset	复制配置档
 mediagen_duplicate_style	复制风格
-mediagen_media_type_disabled	关闭
 mediagen_media_type_image	图片
 mediagen_media_type_video	视频
 mediagen_video_regex	视频标签正则

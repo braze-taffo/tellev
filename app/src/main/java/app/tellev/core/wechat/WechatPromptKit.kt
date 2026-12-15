@@ -750,9 +750,6 @@ object WechatPromptKit {
         else -> "【输出写法】每条提示词用英文 danbooru 风格标签，逗号分隔，15~30 个，从最重要的外貌特征开始，不写完整句子；只输出提示词本身。"
     }
 
-    /** Macro names understood by [expandMacros]. */
-    fun macroValue(name: String, vars: Map<String, String>): String = vars[name] ?: ""
-
     /** Replace `{{name}}` occurrences with values from [vars]; unknown macros become empty. */
     fun expandMacros(template: String, vars: Map<String, String>): String =
         Regex("""\{\{([a-zA-Z_]+)\}\}""").replace(template) { m ->

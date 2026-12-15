@@ -21,7 +21,6 @@
     <string name="chatvm_memory_resume_failed">Failed to resume memory: %1$s</string>
     <string name="chatvm_switch_session_failed">Failed to switch session: %1$s</string>
     <string name="chatvm_cleanup_images_failed">Failed to clean up message images: %1$s</string>
-    <string name="chatvm_delete_session_failed">Failed to delete session: %1$s</string>
     <string name="chatvm_delete_sessions_failed">Failed to delete %1$d sessions: %2$s</string>
     <string name="chatvm_rename_session_failed">Failed to rename session: %1$s</string>
     <string name="chatvm_deleted_cleanup_failed">Session deleted, but cleanup did not finish: %1$s</string>
@@ -83,7 +82,6 @@
     <string name="qr_edit_name">Name</string>
     <string name="qr_edit_fixed">Fixed content</string>
     <string name="qr_prompt_input_hint">Enter text</string>
-    <string name="qr_prompt_dialog_title">Quick reply input</string>
     <string name="qr_prompt_placeholder_hint" formatted="false">Use %input% inside the fixed content to place the entered text; it is appended after the fixed content by default</string>
     <string name="qr_edit">Edit</string>
     <string name="qr_move_up">Move up</string>
@@ -241,7 +239,6 @@
     <string name="crs_cover_failed">Failed to set cover: %1$s</string>
     <string name="crs_cover_missing_hint">No cover set yet. JSON can be exported directly; PNG requires a cover first.</string>
     <string name="crs_cover_pick">Choose cover image</string>
-    <string name="crs_cover_title">Character Cover</string>
     <string name="crs_delete">Delete</string>
     <string name="crs_delete_draft_body">This deletes the chat, source text and cover of \"%1$s\". Finished cards already saved to the character list or world books are kept.</string>
     <string name="crs_delete_draft_title">Delete creation draft?</string>
@@ -296,7 +293,6 @@
     <string name="crs_field_worldbook_name">World book name</string>
     <string name="crs_first_message_preview">Opening text: %1$s</string>
     <string name="crs_frontend_hint">The frontend source code is saved with the opening message. This is a sandboxed preview; verify the final result in real chats in SillyTavern and Tellev.</string>
-    <string name="crs_home_intro">Chat with a dedicated creation agent to make character cards, frontends or world books.</string>
     <string name="crs_home_title">AI Co-creation</string>
     <string name="crs_import_failed">Import failed</string>
     <string name="crs_import_text_file">Import text file</string>
@@ -366,7 +362,6 @@
     <string name="crs_world_to_card_hint">Start a character or director card session with this world book as reference.</string>
     <string name="crs_card_to_world">Create a world book from this card</string>
     <string name="crs_workflow_source_card">Source card: %1$s</string>
-    <string name="crs_link_worldbook">Link a world book</string>
     <string name="crs_link_worldbook_empty">No world books available. Create or import one first.</string>
     <string name="crs_link_source_draft">Creation draft</string>
     <string name="crs_link_source_saved">Saved world book</string>
@@ -475,12 +470,6 @@
     <string name="setimg_anlas_guard_label">Anlas guard (stay within the free tier)</string>
     <string name="setimg_cancel">Cancel</string>
     <string name="setimg_comfy_header">Image model (ComfyUI)</string>
-    <string name="setimg_comfy_model_help_empty">Test the connection to fetch the model list from ComfyUI</string>
-    <string name="setimg_comfy_model_label">Model (Checkpoint)</string>
-    <string name="setimg_comfy_model_placeholder" formatted="false">Enter the model name bound to the %model% placeholder in your workflow; optional</string>
-    <string name="setimg_comfy_params_button">Generation params &amp; default negative prompt</string>
-    <string name="setimg_comfy_url_help">Address of the ComfyUI running on your computer. Once a workflow is configured and saved, a \"Generate image\" entry appears in the chat input bar.</string>
-    <string name="setimg_comfy_url_label">ComfyUI server address</string>
     <string name="setimg_decrisper_label">Decrisper (reduces high-CFG artifacts)</string>
     <string name="setimg_engine_comfy">ComfyUI (remote)</string>
     <string name="setimg_engine_desc">The engine used by the \"Generate image\" button in the chat input bar (applies immediately, no save needed). Configure each engine\'s connection and parameters in its section below.</string>
@@ -502,23 +491,15 @@
     <string name="setimg_novelai_token_help">novelai.net → Account settings → Persistent Token; requires a valid subscription (e.g. Opus)</string>
     <string name="setimg_novelai_token_label">NovelAI token (Persistent Token)</string>
     <string name="setimg_ok">OK</string>
-    <string name="setimg_params_dialog_body">Parameters replace the matching placeholders in the workflow. Leave sampler/scheduler empty to keep the workflow\'s own values. After changing, go back to Settings and tap \"Save\".</string>
-    <string name="setimg_params_dialog_title">Image gen parameters</string>
     <string name="setimg_prefix_help">Tavern default: best quality, absurdres, aesthetic; supports the {prompt} placeholder</string>
     <string name="setimg_prefix_label">Prompt prefix</string>
-    <string name="setimg_sampler_label">Sampler (optional)</string>
-    <string name="setimg_sampler_placeholder">euler, dpmpp_2m, etc.</string>
     <string name="setimg_save">Save</string>
-    <string name="setimg_scheduler_label">Scheduler (optional)</string>
-    <string name="setimg_scheduler_placeholder">normal, karras, etc.</string>
     <string name="setimg_seed_help">-1 for random each time</string>
     <string name="setimg_seed_label">Seed</string>
     <string name="setimg_smea_dyn_label">DYN (varied SMEA)</string>
     <string name="setimg_smea_label">SMEA (high-res enhancement)</string>
     <string name="setimg_state_configured">Configured</string>
     <string name="setimg_state_unconfigured">Not configured</string>
-    <string name="setimg_status_connected">Connected</string>
-    <string name="setimg_status_failed">Connection failed</string>
     <string name="setimg_steps_label">Steps</string>
     <string name="setimg_test_connection">Test connection</string>
     <string name="setimg_test_token">Test token</string>
@@ -529,12 +510,6 @@
     <string name="setimg_upscale_label">Upscale factor</string>
     <string name="setimg_variety_label">Variety+ (diversity boost)</string>
     <string name="setimg_width_label">Width</string>
-    <string name="setimg_workflow_configured">Workflow JSON (configured — tap to edit)</string>
-    <string name="setimg_workflow_dialog_body" formatted="false">Enable Developer Mode in the ComfyUI web UI, export the workflow with \"Save (API Format)\" and paste it here. Then set the positive/negative prompt nodes\' text to the placeholders \"%prompt%\" and \"%negative_prompt%\". Optional placeholders: \"%model%\", \"%seed%\", \"%steps%\", \"%scale%\", \"%width%\", \"%height%\", \"%sampler%\", \"%scheduler%\", \"%denoise%\", \"%clip_skip%\" (parameters without a matching placeholder are ignored). After changing, go back to Settings and tap \"Save\".</string>
-    <string name="setimg_workflow_dialog_title">ComfyUI workflow JSON</string>
-    <string name="setimg_workflow_field_label">API-format workflow</string>
-    <string name="setimg_workflow_json_error">Could not parse the JSON. Check it and retry</string>
-    <string name="setimg_workflow_unconfigured">Workflow JSON (not configured)</string>
     <string name="setpre_cancel">Cancel</string>
     <string name="setpre_cat_openai_compatible">OpenAI compatible</string>
     <string name="setpre_cd_close_editor">Close preset editor</string>
@@ -773,10 +748,6 @@
     <string name="persctl_secret_save_failed">Failed to save secret: %1$s</string>
     <string name="persctl_secret_deleted">Secret \"%1$s\" deleted.</string>
     <string name="persctl_secret_delete_failed">Failed to delete secret: %1$s</string>
-    <string name="imgctl_comfy_test_failed">ComfyUI connection test failed: %1$s</string>
-    <string name="imgctl_workflow_parse_failed">Could not parse the workflow JSON; nothing was saved. Paste the JSON exported via ComfyUI\'s \"Save (API Format)\".</string>
-    <string name="imgctl_comfy_saved">Image model config saved.</string>
-    <string name="imgctl_comfy_save_failed">Failed to save image model config: %1$s</string>
     <string name="imgctl_novelai_test_failed">NovelAI test failed: %1$s</string>
     <string name="imgctl_novelai_saved">NovelAI image gen config saved.</string>
     <string name="imgctl_novelai_save_failed">Failed to save NovelAI image gen config: %1$s</string>
@@ -1050,7 +1021,6 @@
     <string name="extvm_client_version_too_low">Extension %1$s requires client version &gt;= %2$s; this tellev build is older</string>
     <string name="extvm_toggle_failed">Failed to toggle extension: %1$s</string>
     <string name="extvm_regex_script_not_found">Regex script not found: %1$s</string>
-    <string name="extvm_regex_toggle_failed">Failed to update regex toggle: %1$s</string>
     <string name="extvm_permission_request_failed">Failed to handle permission request: %1$s</string>
     <string name="extvm_builtin_th_name">Tavern Helper compatibility</string>
     <string name="extvm_builtin_th_desc">SillyTavern event bus, getContext, TavernHelper, fetch /api/* bridge and character card script runtime</string>
@@ -1151,7 +1121,6 @@
     <string name="chars_avatar_preview_cd">Character avatar preview</string>
     <string name="chars_card_section">Character Card</string>
     <string name="chars_name_only_hint">Only the name is required; everything else can be added later</string>
-    <string name="chars_character_id">ID: %1$s</string>
     <string name="chars_pick_avatar_optional">Choose avatar (optional)</string>
     <string name="chars_change_avatar">Change avatar</string>
     <string name="chars_field_name">Name</string>
@@ -1313,7 +1282,6 @@
     <string name="chat_negative_prompt">Negative prompt (optional)</string>
     <string name="chat_generate">Generate</string>
     <string name="chat_image_gen_cancel">Cancel</string>
-    <string name="chat_select_character">Select character</string>
     <string name="chat_no_characters">No characters</string>
     <string name="chat_import_hint">Import a character card on the Characters page first.</string>
     <string name="chat_character_card_interface">Character card view</string>
@@ -1342,11 +1310,8 @@
     <string name="nav_update_apk_size">Download is about %1$s MB</string>
     <string name="nav_update_now">Update now</string>
     <string name="nav_update_download_started">Downloading new version...</string>
-    <string name="ui_placeholder_message">Architecture entry point ready; features live in their own modules.</string>
-    <string name="mediagen_title">Media Auto Generation</string>
     <string name="mediagen_desc">Auto-generate images via ComfyUI when replies contain [image] tags</string>
     <string name="mediagen_desc_video">Auto-generate videos via ComfyUI when replies contain [video] tags</string>
-    <string name="mediagen_desc_disabled">No automatic media generation; tags in chats are display-only</string>
     <string name="mediagen_enabled">Enable media auto generation</string>
     <string name="mediagen_tag_regex">Image tag regex</string>
     <string name="mediagen_cooldown_sec">Same-prompt cooldown (seconds)</string>
@@ -1356,15 +1321,6 @@
     <string name="mediagen_presets">Presets</string>
     <string name="mediagen_preset_name">Preset name</string>
     <string name="mediagen_workflow_json" formatted="false">Workflow JSON (API format, %prompt% placeholder)</string>
-    <string name="mediagen_model">Model</string>
-    <string name="mediagen_sampler">Sampler</string>
-    <string name="mediagen_scheduler">Scheduler</string>
-    <string name="mediagen_width">Width</string>
-    <string name="mediagen_height">Height</string>
-    <string name="mediagen_steps">Steps</string>
-    <string name="mediagen_scale">CFG scale</string>
-    <string name="mediagen_denoise">Denoise</string>
-    <string name="mediagen_seed">Seed (-1 = random)</string>
     <string name="mediagen_force_random_seed">Force random seed every generation</string>
     <string name="mediagen_upscale_model">Upscale model (blank = none)</string>
     <string name="mediagen_style_cycle">Cycle styles</string>
@@ -1387,8 +1343,6 @@
     <string name="mediagen_workflow_invalid_json">Invalid workflow JSON</string>
     <string name="mediagen_loras">LoRA list</string>
     <string name="mediagen_add_lora">Add LoRA</string>
-    <string name="mediagen_lora_strength">Strength</string>
-    <string name="mediagen_test_generate">Test generation</string>
     <string name="mediagen_test_prompt">Test prompt</string>
     <string name="mediagen_test_generate_image">Generate test image</string>
     <string name="mediagen_preview">Media preview</string>
@@ -1420,12 +1374,9 @@
     <string name="mediagen_regenerate">Regenerate</string>
     <string name="mediagen_copy_prompt">Copy prompt</string>
     <string name="mediagen_copy_final_prompt">Copy full prompt</string>
-    <string name="mediagen_zoom">Zoom</string>
     <string name="mediagen_status_queued">Queued</string>
     <string name="mediagen_status_generating">Generating… %1$s</string>
     <string name="mediagen_status_error">Failed</string>
-    <string name="mediagen_status_done">Generated</string>
-    <string name="mediagen_click_retry">Tap to retry</string>
     <string name="mediagen_gallery">Library</string>
     <string name="mediagen_gallery_empty">No images or videos in this chat yet</string>
     <string name="mediagen_select_all">Select all</string>
@@ -1447,7 +1398,6 @@
     <string name="mediagen_lora_more">… %1$d in total, type to filter</string>
     <string name="mediagen_duplicate_preset">Duplicate preset</string>
     <string name="mediagen_duplicate_style">Duplicate style</string>
-    <string name="mediagen_media_type_disabled">Disabled</string>
     <string name="mediagen_media_type_image">Image</string>
     <string name="mediagen_media_type_video">Video</string>
     <string name="mediagen_video_regex">Video tag regex</string>
@@ -1502,7 +1452,6 @@
     <string name="wx_delete_chat_confirm">All messages in \"%1$s\" will be deleted; the contact is kept.</string>
     <string name="wx_voice_unsupported">Voice input isn\'t available on this phone; type with the keyboard</string>
     <string name="wx_plus_unsupported">Only text and emoji can be sent for now</string>
-    <string name="wx_emoji_panel">Emoji</string>
     <string name="wx_empty_chats">No conversations yet. Add contacts from the Contacts tab.</string>
     <string name="wx_chat_unnamed">Unnamed</string>
     <string name="wx_preview_image">[Image]</string>
@@ -1574,14 +1523,11 @@
     <string name="wx_contact_new">Add contact</string>
     <string name="wx_contact_edit">Contact profile</string>
     <string name="wx_group_info">Group info</string>
-    <string name="wx_group_delete_confirm">All messages in the group \"%1$s\" will be deleted.</string>
     <string name="wx_field_nickname">Nickname</string>
     <string name="wx_field_remark">Remark</string>
     <string name="wx_field_gender">Gender</string>
     <string name="wx_field_relation">Relationship</string>
     <string name="wx_field_persona">Persona</string>
-    <string name="wx_field_character_id">Character card ID</string>
-    <string name="wx_field_character_hint">Set an in-app character ID to reuse its avatar</string>
     <string name="wx_gender_unknown">Unknown</string>
     <string name="wx_gender_male">Male</string>
     <string name="wx_gender_female">Female</string>
@@ -1618,7 +1564,6 @@
     <string name="wx_api_test_failed">Connection failed: %1$s</string>
     <string name="wx_api_models_found">Fetched %1$d models, tap to use</string>
     <string name="wx_api_need_baseurl">Fill in the endpoint first</string>
-    <string name="wx_api_no_options">No configs available. Add one in the main settings first.</string>
     <string name="wx_gen_max_tokens">Reply token limit</string>
     <string name="wx_gen_max_tokens_hint">Reasoning models (GLM, R1, …) count their thinking against this limit; too small leaves no room for the reply. 4096 or more is recommended</string>
     <string name="wx_gen_temperature">Temperature</string>
@@ -1777,7 +1722,6 @@
     <string name="wx_avatar_done_title">Avatars generated</string>
     <string name="wx_avatar_done">%1$d succeeded, %2$d failed</string>
     <string name="wx_avatar_failed_title">Avatar generation failed</string>
-    <string name="wx_avatar_prompt_label">Appearance prompt</string>
     <string name="wx_avatar_prompt_hint">The AI-written avatar prompt, editable; \"Regenerate\" uses what is written here</string>
     <string name="wx_avatar_generate">Generate avatar</string>
     <string name="wx_avatar_regen">Regenerate</string>

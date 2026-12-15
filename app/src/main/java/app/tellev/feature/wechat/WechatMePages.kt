@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,9 +71,6 @@ import app.tellev.core.wechat.WX_AVATAR_FORMAT_ZH
 import app.tellev.core.wechat.WX_WX_THEME_CLASSIC
 import app.tellev.core.wechat.WX_WX_THEME_FOLLOW_APP
 import app.tellev.core.wechat.WX_WX_THEME_NIGHT
-import app.tellev.core.wechat.WX_GENDER_FEMALE
-import app.tellev.core.wechat.WX_GENDER_MALE
-import app.tellev.core.wechat.WX_GENDER_UNKNOWN
 import app.tellev.core.wechat.WechatData
 import app.tellev.core.prompt.TokenBudget
 import app.tellev.core.wechat.WechatPromptKit

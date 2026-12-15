@@ -133,12 +133,6 @@ enum class PresetCategory {
 }
 
 @Serializable
-data class PresetKey(
-    val category: PresetCategory,
-    val fileStem: String,
-)
-
-@Serializable
 data class PresetPrompt(
     val identifier: String,
     val name: String = identifier,

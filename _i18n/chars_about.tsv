@@ -32,7 +32,6 @@ chars_back_to_list	返回角色列表
 chars_avatar_preview_cd	角色头像预览
 chars_card_section	角色卡
 chars_name_only_hint	仅名称必填，其余内容可稍后补充
-chars_character_id	ID: %1$s
 chars_pick_avatar_optional	选择头像（可选）
 chars_change_avatar	更换头像
 chars_field_name	名称

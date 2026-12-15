@@ -27,8 +27,10 @@
 
 ## 本地验证
 
+以下为特定样本的本地回放。将环境变量 `TELLEV_CARD_PNG` 设为本机对应 PNG 的路径，样本不随仓库分发。
+
 ```powershell
-node tools/mvu/card-inventory.mjs C:\Users\nac\Downloads\b0485e9f6444435193df0d397285830c.png --extract-to app/build/mvu-fixtures/xuanhun.json
+node tools/mvu/card-inventory.mjs "$env:TELLEV_CARD_PNG" --extract-to app/build/mvu-fixtures/xuanhun.json
 node tools/mvu/verify-character-iframe.mjs
 node tools/mvu/verify-card-load.mjs app/build/mvu-fixtures/xuanhun.json 战斗挂载
 node tools/mvu/verify-card-load.mjs app/build/mvu-fixtures/xuanhun.json --expect-mvu --expect-ui=jy-hud-frame
