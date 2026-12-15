@@ -1,0 +1,86 @@
+name: Tellev CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tellev-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Android Build & Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/mvu/package-lock.json
+
+      - name: Verify update guides
+        run: ./gradlew :app:verifyUpdateGuides
+
+      - name: Run JVM tests and export the compatibility host
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Summarize JVM tests
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          print('## JVM tests')
+          directory = Path('app/build/test-results/testDebugUnitTest')
+          suites = [ET.parse(f).getroot() for f in directory.glob('TEST-*.xml')]
+          if not suites:
+              print('No test reports generated. Check the preceding steps.')
+              raise SystemExit(1)
+          cases = [c for suite in suites for c in suite.iter('testcase')]
+          skipped = sum(c.find('skipped') is not None for c in cases)
+          failed = sum(c.find('failure') is not None or c.find('error') is not None for c in cases)
+          passed = len(cases) - skipped - failed
+          print('| Total | Passed | Failed | Skipped |')
+          print('| ---: | ---: | ---: | ---: |')
+          print(f'| {len(cases)} | {passed} | {failed} | {skipped} |')
+          print('\nPrivate PNG fixtures are not supplied in public CI.')
+          if not passed or failed:
+              raise SystemExit(1)
+          PY
+
+      - name: Install JavaScript dependencies
+        run: npm --prefix tools/mvu ci
+
+      - name: Run JavaScript compatibility tests
+        working-directory: tools/mvu
+        shell: bash
+        run: |
+          test -s ../../app/build/compat-host.html
+          echo '## JavaScript tests' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Excludes the DaoYuan Zod replay which requires a private card.' >> "$GITHUB_STEP_SUMMARY"
+          node --test --test-force-exit --test-reporter=tap \
+            --test-skip-pattern='^actual MVU bundle initializes and applies DaoYuan Zod updates$' \
+            test/*.test.mjs | tee "$RUNNER_TEMP/mvu.tap"
+          grep -E '^# (tests|pass|fail|skipped) ' "$RUNNER_TEMP/mvu.tap" | sed 's/^# /- /' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
