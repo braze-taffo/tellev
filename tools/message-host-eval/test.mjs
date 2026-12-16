@@ -176,6 +176,17 @@ test('getContext().executeSlashCommands routes to the slash bridge', async () =>
   assert.deepEqual(state.calls.at(-1), { operation: 'triggerSlash', payload: { script: '/setinput 走 slash 通道' } });
 });
 
+test('message slash helpers return the pipeline output and preserve callback failures', async () => {
+  const { window } = await mountMessage('<p>plain message</p>');
+  const respond = data => { window.TellevMessage.request = id =>
+    queueMicrotask(() => window.__tellevMessageResolve(id, true, JSON.stringify(data))); };
+  respond({ handled: true, pipe: 'custom output' });
+  assert.equal(await window.TavernHelper.triggerSlash('/custom'), 'custom output');
+  assert.equal((await window.SillyTavern.getContext().executeSlashCommandsWithOptions('/custom')).pipe, 'custom output');
+  respond({ handled: false, isError: true, errorMessage: 'callback failed' });
+  await assert.rejects(window.triggerSlashWithResult('/custom'), /callback failed/);
+});
+
 test('message scripts can subscribe using the global Tavern event constants', async () => {
   const { window } = await mountMessage(`<script>
     eventOn(tavern_events.MESSAGE_RECEIVED, floor => { window.receivedFloor = floor; });

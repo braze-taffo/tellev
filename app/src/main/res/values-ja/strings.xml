@@ -57,6 +57,8 @@
     <string name="chatrt_session_release_failed">セッション書き込みの終了処理に失敗しました：%1$s</string>
     <string name="chatrt_session_unregister_failed">セッション書き込みのクリーンアップに失敗しました：%1$s</string>
     <string name="chatrt_exit_pending_writes">終了時に未完了の書き込みがあります：%1$s</string>
+    <string name="chtav_card_module_failed">キャラカード「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s</string>
+    <string name="chtav_preset_module_failed">プリセット「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s</string>
     <string name="chtav_script_load_failed">キャラカードスクリプトの読み込みに失敗しました：%1$s</string>
     <string name="chassets_image_decode_failed">画像をデコードできませんでした</string>
     <string name="chassets_set_background_failed">チャット背景の設定に失敗しました：%1$s</string>

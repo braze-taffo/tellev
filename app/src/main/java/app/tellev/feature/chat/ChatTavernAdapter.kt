@@ -10,6 +10,7 @@ import app.tellev.core.extension.ExtensionPermissionManager
 import app.tellev.core.extension.LocalVariableBackend
 import app.tellev.core.extension.MessageVariableBackend
 import app.tellev.core.extension.RuntimeToken
+import app.tellev.core.extension.ScriptModulesFailed
 import app.tellev.core.extension.StEventCatalog
 import app.tellev.core.extension.applyTavernChatMessages
 import app.tellev.core.i18n.S
@@ -248,13 +249,14 @@ internal object ChatTavernAdapter {
                 it != ExtensionPermission.ProviderRequest && it != ExtensionPermission.Secrets
             }
             permissionManager.grantAll(extensionId, safePerms)
-            extensionHost.load(manifest, scriptSource)
+            val handle = extensionHost.load(manifest, scriptSource)
             onLoadedIdChanged(extensionId)
             emitStEvent(extensionHost, StEventCatalog.APP_INITIALIZED)
             emitStEvent(extensionHost, StEventCatalog.APP_READY)
+            if (handle.scriptFailures.isNotEmpty()) onError(handle.scriptFailures.joinToString("\n", limit = 3))
         }.onFailure { e ->
             if (e is kotlinx.coroutines.CancellationException) throw e
-            onError(UiStrings.get(S.chtav_script_load_failed, e.message))
+            onError(if (e is ScriptModulesFailed) e.message.orEmpty() else UiStrings.get(S.chtav_script_load_failed, e.message))
         }
     }
 

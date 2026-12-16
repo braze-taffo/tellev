@@ -21,10 +21,11 @@ const scripts = [...(card.extensions?.tavern_helper?.scripts ?? []),
   .map(({ id, name, content }) => ({ id, name, content }));
 if (!scripts.length) throw Error('No matching enabled scripts');
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
-const [template, globals, chat, host, mvu, zod] = await Promise.all([
+const [template, globals, chat, slash, host, mvu, zod] = await Promise.all([
   read('../../app/build/compat-host.html'),
   read('../../app/src/main/assets/compat/globals.js'),
   read('../../app/src/main/assets/compat/chat.js'),
+  read('../../app/src/main/assets/compat/slash.js'),
   read('../../app/src/main/assets/compat/host.js'),
   read('../../app/src/main/assets/compat/mvu.js'),
   read('../../app/src/main/assets/compat/mvu-zod.js'),
@@ -41,7 +42,7 @@ const html = (template.includes("frame-src 'self' blob:;") ? template :
   .replaceAll('__EJS_SETTINGS_JSON__', '{}')
   .replaceAll('__TAVERN_HELPER_SETTINGS_JSON__', '{}')
   .replace('__SHOWDOWN_SOURCE__', '')
-  .replace('__HOST_ADAPTER__', () => `${chat}\n${host}`)
+  .replace('__HOST_ADAPTER__', () => `${chat}\n${slash}\n${host}`)
   .replace('__EXTENSION_SCRIPT__', () => module);
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -56,6 +57,7 @@ try {
     window.__nativeErrors = [];
     window.tellevNative = new Proxy({
       getSettings: () => '{}',
+      stGetContextFields: () => window.tellevNative.stGetContext(),
       stGetContext: () => JSON.stringify({ chat, chatId: 'browser-replay', name2: character.name,
         name1: 'User', characterId: 'browser-replay', extensionSettings: {} }),
       stGetVariablesForScope: () => '{}', stGetAllVariables: () => '{}',

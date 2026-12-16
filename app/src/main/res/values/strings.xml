@@ -57,6 +57,8 @@
     <string name="chatrt_session_release_failed">会话写入收尾失败：%1$s</string>
     <string name="chatrt_session_unregister_failed">会话写入清理失败：%1$s</string>
     <string name="chatrt_exit_pending_writes">退出时仍有未完成写入：%1$s</string>
+    <string name="chtav_card_module_failed">角色卡“%1$s”的脚本“%2$s”加载失败：%3$s</string>
+    <string name="chtav_preset_module_failed">预设“%1$s”的脚本“%2$s”加载失败：%3$s</string>
     <string name="chtav_script_load_failed">加载角色卡脚本失败：%1$s</string>
     <string name="chassets_image_decode_failed">无法解析图片</string>
     <string name="chassets_set_background_failed">设置聊天背景失败：%1$s</string>

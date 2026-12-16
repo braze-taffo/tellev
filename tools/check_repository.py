@@ -49,7 +49,7 @@ def check_repository():
 
     compat = ROOT / "app/src/main/assets/compat"
     hashes = json.loads((compat / "manifest.json").read_text(encoding="utf-8"))["files"]
-    require({"globals.js", "mvu.js", "mvu-zod.js", "chat.js", "host.js", "template.js", "message.js"}
+    require({"globals.js", "mvu.js", "mvu-zod.js", "chat.js", "slash.js", "host.js", "template.js", "message.js", "message-host.js"}
             <= hashes.keys(), "Incomplete compatibility manifest")
     for name, digest in hashes.items():
         require(Path(name).name == name and name.endswith(".js"), f"Invalid asset name: {name!r}")

@@ -60,6 +60,8 @@ object S {
     const val chatrt_session_release_failed = "chatrt_session_release_failed"
     const val chatrt_session_unregister_failed = "chatrt_session_unregister_failed"
     const val chatrt_exit_pending_writes = "chatrt_exit_pending_writes"
+    const val chtav_card_module_failed = "chtav_card_module_failed"
+    const val chtav_preset_module_failed = "chtav_preset_module_failed"
     const val chtav_script_load_failed = "chtav_script_load_failed"
     const val chassets_image_decode_failed = "chassets_image_decode_failed"
     const val chassets_set_background_failed = "chassets_set_background_failed"
@@ -1796,6 +1798,8 @@ object S {
         "chatrt_session_release_failed" to R.string.chatrt_session_release_failed,
         "chatrt_session_unregister_failed" to R.string.chatrt_session_unregister_failed,
         "chatrt_exit_pending_writes" to R.string.chatrt_exit_pending_writes,
+        "chtav_card_module_failed" to R.string.chtav_card_module_failed,
+        "chtav_preset_module_failed" to R.string.chtav_preset_module_failed,
         "chtav_script_load_failed" to R.string.chtav_script_load_failed,
         "chassets_image_decode_failed" to R.string.chassets_image_decode_failed,
         "chassets_set_background_failed" to R.string.chassets_set_background_failed,
@@ -3533,6 +3537,8 @@ object S {
         "chatrt_session_release_failed" to "会话写入收尾失败：%1\$s",
         "chatrt_session_unregister_failed" to "会话写入清理失败：%1\$s",
         "chatrt_exit_pending_writes" to "退出时仍有未完成写入：%1\$s",
+        "chtav_card_module_failed" to "角色卡“%1\$s”的脚本“%2\$s”加载失败：%3\$s",
+        "chtav_preset_module_failed" to "预设“%1\$s”的脚本“%2\$s”加载失败：%3\$s",
         "chtav_script_load_failed" to "加载角色卡脚本失败：%1\$s",
         "chassets_image_decode_failed" to "无法解析图片",
         "chassets_set_background_failed" to "设置聊天背景失败：%1\$s",

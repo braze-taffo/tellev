@@ -648,13 +648,15 @@
     const pending = new Promise((resolve, reject) => {
       originalReady.call(this, () => Promise.resolve().then(() => handler($)).then(resolve, reject));
     });
+    // Attach a rejection handler immediately. An early rejection must not reach
+    // the parent window's fatal unhandledrejection guard before the module settles.
+    pending.catch(error => console.error('[tellev] ready handler failed:', error));
     ready.push(pending);
     return this;
   };
-  window.__tellevReady = async () => {
-    // 一个抛错的 ready 处理器不得永久毒化事件总线：逐个等待并吞掉失败，后续派发照常进行。
+  window.__tellevReady = async (strictFrom = Infinity) => {
     for (let index = 0; index < ready.length; index++) {
-      try { await ready[index]; } catch (error) { console.error('[tellev] ready handler failed:', error); }
+      try { await ready[index]; } catch (error) { if (index >= strictFrom) throw error; }
     }
   };
   window.__tellevScriptApi = script => {
@@ -669,6 +671,42 @@
       getAllVariables:()=>Object.assign({}, getVariables({type:'global'}),getVariables({type:'character'}),
         getVariables({type:'script',script_id:script.id}),getVariables({type:'chat'})),
     };
+  };
+  // Bind the child API to a load attempt (IDs can repeat across card and preset).
+  // Removing an iframe alone does not release callbacks held by its parent.
+  window.__tellevFrameBindings = token => {
+    const { cleanup } = pendingScriptLoads.get(token);
+    const slash = window.__tellevCreateSlashApi(cleanup);
+    const events = Object.create(eventSource);
+    const subscriptions = {};
+    for (const [name, method] of [['eventOn','on'], ['eventOnce','once'],
+      ['eventMakeFirst','makeFirst'], ['eventMakeLast','makeLast']]) {
+      events[method] = (event, listener) => {
+        const callback = eventSource[method](event, listener);
+        cleanup(() => eventSource.removeListener(event, callback));
+        return callback;
+      };
+      subscriptions[name] = (event, listener) => {
+        const callback = events[method](event, listener);
+        return { stop: () => eventSource.removeListener(event, callback) };
+      };
+    }
+    const scoped = { ...slash, eventSource: events };
+    const getContext = () => Object.assign(window.getContext(), scoped);
+    const tavern = new Proxy(SillyTavern, { get(target, key) {
+      if (key === 'getContext') return getContext;
+      return Object.prototype.hasOwnProperty.call(scoped, key) ? scoped[key] : target[key];
+    } });
+    const nativeApi = Object.create(Tellev);
+    nativeApi.on = (name, handler) => {
+      Tellev.on(name, handler);
+      cleanup(() => Tellev.off(name, handler));
+    };
+    nativeApi.registerCommand = (name, help, schema, handler) => {
+      Tellev.registerCommand(name, help, schema, handler);
+      cleanup(() => Tellev.unregisterCommand(name, handler));
+    };
+    return { globals: { ...scoped, getContext, SillyTavern: tavern, Tellev: nativeApi }, subscriptions };
   };
   // TavernHelper scripts run in distinct same-origin iframes. A module imported
   // in this parent window has no frameElement, and its parent.document points
@@ -688,18 +726,16 @@
     window.YAML = host.YAML;
     window.showdown = host.showdown;
     window.z = host.z;
-    window.Tellev = host.Tellev;
-    window.SillyTavern = host.SillyTavern;
-    window.eventSource = host.eventSource;
+    const bindings = host.__tellevFrameBindings(token);
+    Object.assign(window, bindings.globals);
     window.event_types = host.event_types;
     window.tavern_events = host.tavern_events;
-    window.getContext = host.getContext;
     window.fetch = host.fetch;
     window.registerVariableSchema = host.registerVariableSchema;
     window.__tellevScriptApi = host.__tellevScriptApi;
     if (!window.tellevNative) window.tellevNative = host.tellevNative;
     if (!window.toastr) window.toastr = host.toastr;
-    const helper = window.TavernHelper = Object.assign(Object.create(host.TavernHelper), api);
+    const helper = window.TavernHelper = Object.assign(Object.create(host.TavernHelper), api, bindings.subscriptions);
     helper._bind = Object.assign({}, host.TavernHelper._bind, {
       _getIframeName: () => frame.id,
       _getScriptId: () => info.id,
@@ -715,7 +751,7 @@
         if (window[global] === undefined) window[global] = value.bind(window);
       }
     }
-    Object.assign(window, api);
+    Object.assign(window, api, bindings.subscriptions);
     Object.defineProperty(window, 'Mvu', {
       configurable: true, get: () => host.Mvu, set: value => { host.Mvu = value; },
     });
@@ -749,45 +785,84 @@
   };
   // Cards commonly put MVU and schema setup first; later scripts read Mvu
   // synchronously while evaluating. Respect the card's enabled-script order.
-  window.__tellevLoadScripts = async scripts => {
-    for (const script of scripts) {
-    const token = `script_${++scriptLoadSerial}`;
-    const api = window.__tellevScriptApi(script);
-    const prelude = `const {${Object.keys(api).join(',')}}=window.__tellevScriptApi({id:${JSON.stringify(script.id)},name:${JSON.stringify(script.name)}});\n`;
-    const url = URL.createObjectURL(new Blob([prelude, script.content], { type: 'application/javascript' }));
-    // Upstream helper modules choose the active script from these registrations.
-    const entry = document.createElement('div');
-    entry.dataset.scriptId = script.id;
-    registry.append(entry);
-    const frame = document.createElement('iframe');
-    frame.id = `TH-script--${script.name}--${script.id}`;
-    frame.name = frame.id;
-    frame.style.display = 'none';
-    frame.dataset.scriptId = script.id;
-    frame.dataset.scriptName = script.name;
-    frame.dataset.loadToken = token;
-    frame.dataset.moduleUrl = url;
-    // Avoid a literal closing script tag in this file: it is inlined into the
-    // extension HTML template and would terminate its enclosing script.
-    const endScript = '</scr' + 'ipt>';
-    frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
-      '<script src="https://extensions.tellev.local/compat/globals.js">' + endScript +
-      '</head><body><script>try{(' + scriptFrameBootstrap.toString() + ')()}' +
-      'catch(error){parent.__tellevScriptFailed(' + JSON.stringify(token) + ',error?.stack||error)}' + endScript +
-      '</body></html>';
-    const result = new Promise((resolve, reject) => {
-      pendingScriptLoads.set(token, { resolve, reject, name: script.name });
-    });
-    registry.append(frame);
+  window.__tellevLoadScripts = async (scripts, budgetMs = 85000) => {
+    // Stay inside the native 90s character bootstrap deadline. Leave time for
+    // subsequent independent modules even if a dependency never resolves.
+    const deadline = performance.now() + budgetMs;
+    let firstFailure;
+    for (const [index, script] of scripts.entries()) {
+      const token = `script_${++scriptLoadSerial}`;
+      const api = window.__tellevScriptApi(script);
+      const prelude = `const {${Object.keys(api).join(',')}}=window.__tellevScriptApi({id:${JSON.stringify(script.id)},name:${JSON.stringify(script.name)}});\n`;
+      const url = URL.createObjectURL(new Blob([prelude, script.content], { type: 'application/javascript' }));
+      // Upstream helper modules choose the active script from these registrations.
+      const entry = document.createElement('div');
+      entry.dataset.scriptId = script.id;
+      registry.append(entry);
+      const frame = document.createElement('iframe');
+      frame.id = `TH-script--${script.name}--${script.id}`;
+      frame.name = frame.id;
+      frame.style.display = 'none';
+      frame.dataset.scriptId = script.id;
+      frame.dataset.scriptName = script.name;
+      frame.dataset.loadToken = token;
+      frame.dataset.moduleUrl = url;
+      // Avoid a literal closing script tag in this file: it is inlined into the
+      // extension HTML template and would terminate its enclosing script.
+      const endScript = '</scr' + 'ipt>';
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8">' +
+        '<script src="https://extensions.tellev.local/compat/globals.js">' + endScript +
+        '</head><body><script>try{(' + scriptFrameBootstrap.toString() + ')()}' +
+        'catch(error){parent.__tellevScriptFailed(' + JSON.stringify(token) + ',error?.stack||error)}' + endScript +
+        '</body></html>';
+      const cleanups = [];
+      let disposed = false;
+      const cleanup = remove => disposed ? remove() : cleanups.push(remove);
+      const readyStart = ready.length;
+      const result = new Promise((resolve, reject) => {
+        pendingScriptLoads.set(token, { resolve, reject, name: script.name, cleanup });
+      });
+      registry.append(frame);
+      let timer;
       try {
-        await result;
-        await window.__tellevReady();
+        const settled = result.then(() => window.__tellevReady(readyStart));
+        if (script.origin) {
+          const remaining = Math.max(0, deadline - performance.now());
+          const reserve = Math.min(remaining / 2, (scripts.length - index - 1) * 3000);
+          const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Error("Script initialization timed out: " + script.name)), remaining - reserve);
+          });
+          await Promise.race([settled, timeout]);
+        } else {
+          await settled;
+        }
       } catch (error) {
-        // Report inside the module before the browser turns a rejected top-level
-        // await into an opaque "Script error." event at the parent document.
-        tellevNative.extensionFailed(String(error?.stack || error));
-        throw error;
-      } finally { URL.revokeObjectURL(url); }
+        disposed = true;
+        for (const remove of cleanups.reverse()) {
+          try { remove(); } catch (e) { tellevNative.log('error', String(e)); }
+        }
+        ready.splice(readyStart);
+        frame.remove();
+        entry.remove();
+        const detail = String(error?.stack || error);
+        if (!script.origin || typeof tellevNative.scriptLoadFailed !== 'function') {
+          // Legacy unscoped loaders do not have a partial-load reporting channel.
+          tellevNative.extensionFailed(detail);
+          throw error;
+        }
+        tellevNative.scriptLoadFailed(script.origin, script.sourceName || '', script.name, detail);
+        firstFailure ||= error;
+      } finally {
+        clearTimeout(timer);
+        pendingScriptLoads.delete(token);
+        URL.revokeObjectURL(url);
+      }
+    }
+    // If no module survived, leave the runtime retryable instead of marking an
+    // empty host ready. A partial load keeps its successful sibling modules.
+    if (firstFailure && !registry.querySelector('iframe[data-script-id]')) {
+      tellevNative.extensionFailed(String(firstFailure));
+      throw firstFailure;
     }
   };
   window.__tellevDispatch = async (name, payload) => {

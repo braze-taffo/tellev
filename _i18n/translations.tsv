@@ -278,6 +278,8 @@ chatrt_extension_flush_failed	Failed to finalize extension writes: %1$s	拡張�
 chatrt_session_release_failed	Failed to finalize session writes: %1$s	セッション書き込みの終了処理に失敗しました：%1$s	세션 쓰기 마무리 실패: %1$s
 chatrt_session_unregister_failed	Failed to clean up session writes: %1$s	セッション書き込みのクリーンアップに失敗しました：%1$s	세션 쓰기 정리 실패: %1$s
 chatrt_exit_pending_writes	There are unfinished writes on exit: %1$s	終了時に未完了の書き込みがあります：%1$s	종료 시 완료되지 않은 쓰기가 있습니다: %1$s
+chtav_card_module_failed	Character “%1$s” failed to load script “%2$s”: %3$s	キャラカード「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s	캐릭터 카드 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s
+chtav_preset_module_failed	Preset “%1$s” failed to load script “%2$s”: %3$s	プリセット「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s	프리셋 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s
 chtav_script_load_failed	Failed to load character card script: %1$s	キャラカードスクリプトの読み込みに失敗しました：%1$s	캐릭터 카드 스크립트 로드 실패: %1$s
 chassets_image_decode_failed	Could not decode the image	画像をデコードできませんでした	이미지를 디코딩할 수 없습니다
 chassets_set_background_failed	Failed to set chat background: %1$s	チャット背景の設定に失敗しました：%1$s	채팅 배경 설정 실패: %1$s

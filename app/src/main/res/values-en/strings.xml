@@ -57,6 +57,8 @@
     <string name="chatrt_session_release_failed">Failed to finalize session writes: %1$s</string>
     <string name="chatrt_session_unregister_failed">Failed to clean up session writes: %1$s</string>
     <string name="chatrt_exit_pending_writes">There are unfinished writes on exit: %1$s</string>
+    <string name="chtav_card_module_failed">Character “%1$s” failed to load script “%2$s”: %3$s</string>
+    <string name="chtav_preset_module_failed">Preset “%1$s” failed to load script “%2$s”: %3$s</string>
     <string name="chtav_script_load_failed">Failed to load character card script: %1$s</string>
     <string name="chassets_image_decode_failed">Could not decode the image</string>
     <string name="chassets_set_background_failed">Failed to set chat background: %1$s</string>

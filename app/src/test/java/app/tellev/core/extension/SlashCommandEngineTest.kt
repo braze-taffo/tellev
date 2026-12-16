@@ -12,6 +12,30 @@ class SlashCommandEngineTest {
     private lateinit var local: MutableMap<String, String>
     private lateinit var engine: SlashCommandEngine
 
+    @Test
+    fun `async commands run at each stage including nested closures and stop on failure`() = kotlinx.coroutines.runBlocking {
+        val calls = mutableListOf<String>()
+        val mixed = SlashCommandEngine(variableStore = variableStore,
+            macroExpander = { it.replace("{{char}}", "Test") },
+            dispatchExtension = { cmd, pipe ->
+                kotlinx.coroutines.yield()
+                calls.add(cmd.name)
+                when (cmd.name) {
+                    "custom" -> SlashCommandEngine.Result.ok(cmd.namedArgs["prefix"] + ":" + cmd.textArgs().single())
+                    "previous" -> SlashCommandEngine.Result.ok(pipe)
+                    "fail" -> SlashCommandEngine.Result.error("failed")
+                    else -> null
+                }
+            })
+        val result = mixed.executeAsync("""/times 2 {: /echo ab | /custom prefix="{{char}} title" | /upper :} | /previous | /setvar key=saved""")
+        assertTrue(result.handled)
+        assertEquals("TEST TITLE:AB", local["saved"])
+        assertEquals(listOf("custom", "custom", "previous"), calls)
+        assertTrue(mixed.executeAsync("/fail | /setvar key=saved bad").isError)
+        assertTrue(mixed.executeAsync("/missing | /setvar key=saved bad").isError)
+        assertEquals("TEST TITLE:AB", local["saved"])
+    }
+
     @Before
     fun setUp() {
         local = java.util.concurrent.ConcurrentHashMap()

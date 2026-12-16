@@ -57,6 +57,8 @@
     <string name="chatrt_session_release_failed">세션 쓰기 마무리 실패: %1$s</string>
     <string name="chatrt_session_unregister_failed">세션 쓰기 정리 실패: %1$s</string>
     <string name="chatrt_exit_pending_writes">종료 시 완료되지 않은 쓰기가 있습니다: %1$s</string>
+    <string name="chtav_card_module_failed">캐릭터 카드 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s</string>
+    <string name="chtav_preset_module_failed">프리셋 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s</string>
     <string name="chtav_script_load_failed">캐릭터 카드 스크립트 로드 실패: %1$s</string>
     <string name="chassets_image_decode_failed">이미지를 디코딩할 수 없습니다</string>
     <string name="chassets_set_background_failed">채팅 배경 설정 실패: %1$s</string>

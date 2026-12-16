@@ -10,6 +10,7 @@ internal class ExtensionRequestManager {
     val pendingEvaluations = ConcurrentHashMap<String, CompletableDeferred<String>>()
     val pendingEvaluationOwners = ConcurrentHashMap<String, String>()
 
+    val runningScripts = ConcurrentHashMap<kotlinx.coroutines.Job, String>()
     val pendingCommands = ConcurrentHashMap<String, CompletableDeferred<SlashCommandResult>>()
     val pendingCommandOwners = ConcurrentHashMap<String, String>()
 
@@ -24,6 +25,7 @@ internal class ExtensionRequestManager {
     val pendingLoadFailures = ConcurrentHashMap<String, String>()
 
     fun cancelPendingForExtension(extensionId: String) {
+        runningScripts.forEach { (job, owner) -> if (owner == extensionId) job.cancel() }
         cancelPending(pendingEvaluationOwners, pendingEvaluations, extensionId)
         cancelPending(pendingCommandOwners, pendingCommands, extensionId)
         cancelPending(pendingVirtualApiOwners, pendingVirtualApi, extensionId)

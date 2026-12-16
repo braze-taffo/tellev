@@ -243,6 +243,7 @@ data class ExtensionHandle(
     val version: String = "",
     val capabilities: Set<ExtensionCapability> = emptySet(),
     val capabilityToken: String = "",
+    val scriptFailures: List<String> = emptyList(),
 )
 
 /**
@@ -276,6 +277,8 @@ data class ExtensionEvent(
     val extensionId: String? = null,
     val payload: JsonObject = buildJsonObject { },
 )
+
+internal class ScriptModulesFailed(message: String) : IllegalStateException(message)
 
 // ── Slash commands ─────────────────────────────────────────────────────
 

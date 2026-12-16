@@ -44,7 +44,7 @@ async function tellev() {
     w.eval(html.slice(html.indexOf('__SHOWDOWN_SOURCE__'),html.indexOf('</script><script>__HOST_ADAPTER__'))
       .replace('__SHOWDOWN_SOURCE__','').replaceAll('__EXTENSION_ID__','probe').replaceAll('__TOKEN__','probe')
       .replaceAll('__EJS_SETTINGS_JSON__','{}').replaceAll('__TAVERN_HELPER_SETTINGS_JSON__','{}'));
-    for(const file of ['chat.js','host.js'])w.eval(await read(`app/src/main/assets/compat/${file}`));
+    for(const file of ['chat.js','slash.js','host.js'])w.eval(await read(`app/src/main/assets/compat/${file}`));
     w.eval(probe);
     return JSON.parse(JSON.stringify(await w.runProtocolProbe({helper:w.TavernHelper,context:{chat,eventSource:w.eventSource},template:w.EjsTemplate})));
   } finally {w.close();}
