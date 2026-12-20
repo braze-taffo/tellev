@@ -1,35 +1,34 @@
-<!-- release-version: 1.7.2.1 -->
+<!-- release-version: 1.7.2.2 -->
 
-## 1.7.2.1 · Reopen a card with scripts
+## 1.7.2.2 · Clearer cards while scrolling
 
-Fixed an addCommandObject error that could occur when a card or preset registered a custom command.
+Fixed clipped button labels and misaligned backgrounds on some character cards.
 
 <!-- where -->
 - Chat → Choose a character → Sessions
 
 <!-- steps -->
-1. Open the same character and select your previous session. You can keep the imported card.
-2. Retry the action that triggered the error, such as tapping the card’s start button.
+1. Open an existing session and scroll inside the card to see the buttons below.
+2. Background blur turns off when the whole page needs to scroll. It returns when you collapse the content and the page fits again.
 
-## Use commands provided by scripts
+## Icons on card buttons
 
-Scripts can call commands by alias and pass results from one command to the next.
-
-<!-- where -->
-- Chat → More options → Choose a preset
-
-<!-- steps -->
-1. If the card needs a specific preset, select it from More options at the top right.
-2. Tap the feature button described by the card. The script runs its commands automatically.
-
-## Identify a script that failed to load
-
-Other scripts keep loading if one fails. The error message names the card or preset and the affected script.
+Chat now includes Font Awesome. Buttons that use these icons can display them without downloading a font.
 
 <!-- where -->
-- Chat → Loading error message
-- Chat → More options
+- Chat → Sessions → Buttons inside a card
 
 <!-- steps -->
-1. Note the source, script name and error message.
-2. If the message names a preset, switch presets and retry. For a card error, include the card version and steps to reproduce it in your report.
+1. Reopen a card that used to show blank buttons and look for the icons.
+2. Tap an icon to use its action. No font installation is needed.
+
+## Opening a scripted card for the first time
+
+Fixed a blank screen that could appear when a card opened before its scripts were ready.
+
+<!-- where -->
+- Chat → Choose a character → Sessions
+
+<!-- steps -->
+1. After updating, choose your existing character and session. You don’t need to import the card again.
+2. Wait for the opening screen, then tap the card’s start button. Cards that load remote pages still need an internet connection.

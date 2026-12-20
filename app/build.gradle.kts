@@ -33,8 +33,8 @@ android {
         applicationId = "app.tellev"
         minSdk = 31
         targetSdk = 36
-        versionCode = 54
-        versionName = "1.7.2.1"
+        versionCode = 55
+        versionName = "1.7.2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
