@@ -423,7 +423,7 @@ class ChatViewModel(
             promptEngine = promptEngine,
             dataStore = dataStore,
             characterScriptJob = tavern.characterScriptJob,
-            loadedCharacterScriptExtensionId = tavern.loadedCharacterScriptExtensionId,
+            loadedCharacterScriptExtensionId = { tavern.loadedCharacterScriptExtensionId },
             messageActions = messageActions,
             onDeleteMessage = ::deleteMessage,
             onSendMessage = ::sendMessage,

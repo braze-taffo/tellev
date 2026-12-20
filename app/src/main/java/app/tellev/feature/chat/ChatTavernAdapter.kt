@@ -580,7 +580,7 @@ internal object ChatTavernAdapter {
         promptEngine: PromptEngine,
         dataStore: StDataStore,
         characterScriptJob: Job?,
-        loadedCharacterScriptExtensionId: String?,
+        loadedCharacterScriptExtensionId: () -> String?,
         messageActions: ChatMessageActions,
         onDeleteMessage: (Int) -> Unit,
         onSendMessage: (String) -> Boolean,
@@ -598,7 +598,9 @@ internal object ChatTavernAdapter {
                         characterScriptJob?.join()
                         sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
                         val runtime = extensionHost as? app.tellev.core.extension.WebViewJsExtensionHost ?: error("MVU runtime unavailable")
-                        val owner = loadedCharacterScriptExtensionId ?: error("Character scripts are not ready")
+                        // Loading publishes the owner during join. A pre-join snapshot
+                        // can still be null on the first request from a fresh page.
+                        val owner = loadedCharacterScriptExtensionId() ?: error("Character scripts are not ready")
                         val expression = if (operation == "mvuReady") "window.__tellevReady().then(()=>{if(!window.Mvu)throw Error('MVU is not initialized');return window.Mvu.events})"
                         else {
                             val method = payload["method"]?.jsonPrimitive?.content ?: error("Missing MVU method")
@@ -613,7 +615,7 @@ internal object ChatTavernAdapter {
                         val messages = applyTavernChatMessages(session.messages, updates)
                         // MVU's init writes the greeting's swipes_data while the chat is one floor old.
                         val next = if (rebuildsGreetingSwipes(updates, session.messages.size)) {
-                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId)
+                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId())
                         } else session.copy(messages = messages)
                         sessionRuntime.persistSessionMutation(session, next) { updated ->
                             uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }

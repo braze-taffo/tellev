@@ -674,6 +674,7 @@ internal fun wrapTavernHtml(
     val fontSizeCss = baseFontSizePx?.let { "body { font-size: ${it.coerceIn(14, 20)}px; }" }.orEmpty()
     val hostHead = """
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+        <link rel="stylesheet" href="https://extensions.tellev.local/fontawesome/icons.css">
         <script src="https://extensions.tellev.local/compat/globals.js"></script>
         <script src="https://extensions.tellev.local/compat/message-host.js"></script>
         <script src="https://extensions.tellev.local/compat/chat.js"></script>
@@ -695,6 +696,12 @@ internal fun wrapTavernHtml(
                 box-sizing: border-box;
             }
             img, video, canvas, iframe, table { max-width: 100%; }
+            /* Android WebView can paint stale or missing tiles behind filtered
+               controls when the document scrolls. Keep ordinary filters intact. */
+            html[data-tellev-scrollable] body * {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+            }
             body {
                 overflow-y: auto !important;
                 overflow-x: hidden !important;
@@ -775,9 +782,18 @@ internal fun tavernResizeScript(): String = """
             });
             return Math.max(1, Math.ceil(height));
         }
+        function updateScrollEffects() {
+            // Update before paint, independently of the debounced native resize.
+            var root = document.scrollingElement;
+            if (!markdownRoot && root) {
+                document.documentElement.toggleAttribute('data-tellev-scrollable',
+                    root.scrollHeight > window.innerHeight + 1);
+            }
+        }
         function postHeightNow() {
             scheduled = false;
             var h = pageHeight();
+            updateScrollEffects();
             if (lastPostedHeight !== 0 && Math.abs(h - lastPostedHeight) * (window.devicePixelRatio || 1) < 2) return;
             lastPostedHeight = h;
             if (window.TellevBridge && window.TellevBridge.resize) {
@@ -801,13 +817,19 @@ internal fun tavernResizeScript(): String = """
         if (!window.__tellevResizeInstalled) {
             window.__tellevResizeInstalled = true;
             window.addEventListener('load', postHeight);
-            window.addEventListener('resize', postHeight);
+            window.addEventListener('resize', function() {
+                updateScrollEffects();
+                postHeight();
+            });
             document.addEventListener('toggle', function() {
                 requestAnimationFrame(postHeight);
                 setTimeout(postHeight, 80);
             }, true);
             if (window.ResizeObserver) {
-                var observer = new ResizeObserver(postHeight);
+                var observer = new ResizeObserver(function() {
+                    updateScrollEffects();
+                    postHeight();
+                });
                 observer.observe(document.documentElement);
                 if (document.body) observer.observe(document.body);
                 if (markdownRoot) observer.observe(markdownRoot);

@@ -83,6 +83,35 @@ class TavernScrollRegressionTest {
         } finally { release.countDown(); withContext(Dispatchers.Main) { activity.finish() } }
     }
 
+    @Test fun scrollingDocumentDropsBackdropBlurAndRestoresItAfterCollapse() = runBlocking {
+        val activity = activity()
+        val html = """
+            <style>
+              #page { height: 900px; backdrop-filter: blur(4px); }
+              button { backdrop-filter: blur(2px); filter: brightness(0.9); }
+              footer { position: fixed; bottom: 0; }
+            </style>
+            <div id="page"><button><i class="fa-solid fa-star"></i>Save</button></div>
+            <footer>Footer</footer>
+        """.trimIndent()
+        try {
+            withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
+                TavernHtmlPanel(html, 400.dp, tavernRuntime = runtime("scroll-blur"), onBoundaryDrag = {})
+            } } }
+            val view = frame(activity)
+            val button = "getComputedStyle(document.querySelector('button'))"
+            waitUntil { evaluate(view, "document.documentElement.hasAttribute('data-tellev-scrollable')") == "true" }
+            assertEquals("\"none\"", evaluate(view, "$button.backdropFilter"))
+            assertEquals("\"brightness(0.9)\"", evaluate(view, "$button.filter"))
+            waitUntil { evaluate(view, """
+                Array.from(document.fonts).some(f => f.family.includes('Font Awesome') && f.status === 'loaded')
+                    && document.querySelector('i').offsetWidth > 0
+            """.trimIndent()) == "true" }
+            evaluate(view, "document.getElementById('page').style.height = '160px'")
+            waitUntil { evaluate(view, "$button.backdropFilter") == "\"blur(2px)\"" }
+        } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
     @Test fun rebindingClosesAllOldReadsAndRejectsOldCallbacks() = runBlocking {
         val activity = activity()
         val id = mutableStateOf("a")
