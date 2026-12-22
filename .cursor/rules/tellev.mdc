@@ -1,6 +1,0 @@
----
-description: Tellev repository instructions
-alwaysApply: true
----
-
-Before editing or reviewing, read and follow the repository root `AGENTS.md` and the relevant guides it links under `.agent/`. Use those files as the single source of project rules.
