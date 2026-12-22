@@ -1,0 +1,347 @@
+{
+  "generatedFrom": "app/src/main/java/app/tellev/core/plugin/PluginModels.kt",
+  "services": [
+    {
+      "key": "HOST_SETTINGS",
+      "value": "host.settings"
+    },
+    {
+      "key": "HOST_CREATION",
+      "value": "host.creation"
+    },
+    {
+      "key": "HOST_LIBRARY",
+      "value": "host.library"
+    },
+    {
+      "key": "HOST_CONVERSATION",
+      "value": "host.conversation"
+    },
+    {
+      "key": "HOST_WECHAT",
+      "value": "host.wechat"
+    },
+    {
+      "key": "HOST_PANEL",
+      "value": "host.panel"
+    },
+    {
+      "key": "HOST_RESOURCES",
+      "value": "host.resources"
+    },
+    {
+      "key": "HOST_NETWORK",
+      "value": "host.network"
+    },
+    {
+      "key": "HOST_FILES",
+      "value": "host.files"
+    },
+    {
+      "key": "HOST_CLIPBOARD",
+      "value": "host.clipboard"
+    },
+    {
+      "key": "HOST_AUDIO",
+      "value": "host.audio"
+    },
+    {
+      "key": "HOST_COMPAT",
+      "value": "host.compat"
+    },
+    {
+      "key": "WECHAT_UI",
+      "value": "social.wechat.ui"
+    },
+    {
+      "key": "SETTINGS_UI",
+      "value": "settings.ui"
+    },
+    {
+      "key": "SETTINGS_READ",
+      "value": "settings.read"
+    },
+    {
+      "key": "SETTINGS_WRITE",
+      "value": "settings.write"
+    },
+    {
+      "key": "CREATION_UI",
+      "value": "creation.ui"
+    },
+    {
+      "key": "CREATION_GENERATE",
+      "value": "creation.generate"
+    },
+    {
+      "key": "COMPAT_ST",
+      "value": "compat.st"
+    },
+    {
+      "key": "COMPAT_TAVERN_HELPER",
+      "value": "compat.tavern-helper"
+    },
+    {
+      "key": "COMPAT_MVU",
+      "value": "compat.mvu"
+    },
+    {
+      "key": "COMPAT_EJS",
+      "value": "compat.ejs"
+    },
+    {
+      "key": "APP_HOME",
+      "value": "app.home"
+    },
+    {
+      "key": "CHAT_UI",
+      "value": "chat.ui"
+    },
+    {
+      "key": "CHAT_ENGINE",
+      "value": "chat.engine"
+    },
+    {
+      "key": "CHAT_HISTORY",
+      "value": "chat.history"
+    },
+    {
+      "key": "CHAT_SESSION_CURRENT",
+      "value": "chat.session.current"
+    },
+    {
+      "key": "CHAT_SEND",
+      "value": "chat.send"
+    },
+    {
+      "key": "CHARACTER_CURRENT",
+      "value": "character.current"
+    },
+    {
+      "key": "CHARACTER_LIST",
+      "value": "character.list"
+    },
+    {
+      "key": "PROMPT_BUILD",
+      "value": "prompt.build"
+    },
+    {
+      "key": "LLM_GENERATE",
+      "value": "llm.generate"
+    },
+    {
+      "key": "LLM_MODELS",
+      "value": "llm.models"
+    },
+    {
+      "key": "IMAGE_GENERATE",
+      "value": "image.generate"
+    },
+    {
+      "key": "MEDIA_GENERATE",
+      "value": "media.generate"
+    },
+    {
+      "key": "MEMORY_RETRIEVE",
+      "value": "memory.retrieve"
+    },
+    {
+      "key": "MEMORY_RECORD",
+      "value": "memory.record"
+    },
+    {
+      "key": "MEMORY_STATUS",
+      "value": "memory.status"
+    },
+    {
+      "key": "MEMORY_MANAGE",
+      "value": "memory.manage"
+    },
+    {
+      "key": "QUICK_REPLY_LIST",
+      "value": "quickreply.list"
+    },
+    {
+      "key": "QUICK_REPLY_SAVE",
+      "value": "quickreply.save"
+    },
+    {
+      "key": "QUICK_REPLY_EXECUTE",
+      "value": "quickreply.execute"
+    },
+    {
+      "key": "SOCIAL_WECHAT_STATUS",
+      "value": "social.wechat.status"
+    },
+    {
+      "key": "SOCIAL_WECHAT_SYNC",
+      "value": "social.wechat.sync"
+    },
+    {
+      "key": "WORLDBOOK_LIST",
+      "value": "worldbook.list"
+    },
+    {
+      "key": "PRESET_LIST",
+      "value": "preset.list"
+    },
+    {
+      "key": "THEME_CURRENT",
+      "value": "theme.current"
+    },
+    {
+      "key": "VARIABLES_GET",
+      "value": "variables.get"
+    },
+    {
+      "key": "VARIABLES_SET",
+      "value": "variables.set"
+    }
+  ],
+  "events": [
+    {
+      "key": "CHAT_MESSAGE_SAVED",
+      "value": "chat.message.saved"
+    },
+    {
+      "key": "CHAT_MESSAGE_EDITED",
+      "value": "chat.message.edited"
+    },
+    {
+      "key": "CHAT_MESSAGE_DELETED",
+      "value": "chat.message.deleted"
+    },
+    {
+      "key": "CHAT_SESSION_CHANGED",
+      "value": "chat.session.changed"
+    },
+    {
+      "key": "CHAT_SESSION_DELETED",
+      "value": "chat.session.deleted"
+    },
+    {
+      "key": "CHARACTER_CHANGED",
+      "value": "character.changed"
+    },
+    {
+      "key": "GENERATION_STARTED",
+      "value": "generation.started"
+    },
+    {
+      "key": "GENERATION_DELTA",
+      "value": "generation.delta"
+    },
+    {
+      "key": "GENERATION_ENDED",
+      "value": "generation.ended"
+    },
+    {
+      "key": "PLUGIN_ENABLED",
+      "value": "plugin.enabled"
+    },
+    {
+      "key": "PLUGIN_DISABLED",
+      "value": "plugin.disabled"
+    },
+    {
+      "key": "PLUGIN_INSTALLED",
+      "value": "plugin.installed"
+    },
+    {
+      "key": "PLUGIN_UNINSTALLED",
+      "value": "plugin.uninstalled"
+    },
+    {
+      "key": "CONFIG_CHANGED",
+      "value": "config.changed"
+    },
+    {
+      "key": "UI_NOTIFICATION",
+      "value": "ui.notification"
+    }
+  ],
+  "slots": [
+    {
+      "key": "APP_NAVIGATION",
+      "value": "app.navigation"
+    },
+    {
+      "key": "APP_SETTINGS",
+      "value": "app.settings"
+    },
+    {
+      "key": "APP_OVERLAY",
+      "value": "app.overlay"
+    },
+    {
+      "key": "CHAT_HEADER",
+      "value": "chat.header"
+    },
+    {
+      "key": "CHAT_MESSAGE_BEFORE",
+      "value": "chat.message.before"
+    },
+    {
+      "key": "CHAT_MESSAGE_AFTER",
+      "value": "chat.message.after"
+    },
+    {
+      "key": "CHAT_MESSAGE_MENU",
+      "value": "chat.message.menu"
+    },
+    {
+      "key": "CHAT_INPUT_TOP",
+      "value": "chat.input.top"
+    },
+    {
+      "key": "CHAT_INPUT_TOOLS",
+      "value": "chat.input.tools"
+    },
+    {
+      "key": "CHAT_BACKGROUND",
+      "value": "chat.background"
+    },
+    {
+      "key": "CHARACTER_DETAIL",
+      "value": "character.detail"
+    }
+  ],
+  "pipelineStages": [
+    {
+      "key": "PROMPT_BEFORE_BUILD",
+      "value": "prompt.before_build"
+    },
+    {
+      "key": "PROMPT_WORLDBOOK",
+      "value": "prompt.worldbook"
+    },
+    {
+      "key": "PROMPT_MEMORY",
+      "value": "prompt.memory"
+    },
+    {
+      "key": "PROMPT_AFTER_BUILD",
+      "value": "prompt.after_build"
+    },
+    {
+      "key": "PROMPT_TAIL",
+      "value": "prompt.tail"
+    },
+    {
+      "key": "MESSAGE_BEFORE_SEND",
+      "value": "message.before_send"
+    },
+    {
+      "key": "MESSAGE_AFTER_RECEIVE",
+      "value": "message.after_receive"
+    },
+    {
+      "key": "MESSAGE_RENDER",
+      "value": "message.render"
+    },
+    {
+      "key": "REGEX_APPLY",
+      "value": "regex.apply"
+    }
+  ]
+}

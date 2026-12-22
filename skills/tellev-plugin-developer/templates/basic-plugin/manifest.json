@@ -1,0 +1,23 @@
+{
+  "id": "community.my-basic-plugin",
+  "name": "基础插件模板",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "监听聊天事件并向输入栏贡献按钮的最小后台插件模板（零 WebView）",
+  "category": "utility",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "listens": ["chat.message.saved"],
+  "uiContributions": [
+    {
+      "id": "basic-btn",
+      "slot": "chat.input.tools",
+      "type": "button",
+      "label": "示例按钮",
+      "action": "invoke_action",
+      "target": "basic-btn"
+    }
+  ],
+  "permissions": ["storage", "events", "ui.register", "service.call"],
+  "lifecycle": "background_events"
+}
