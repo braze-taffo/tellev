@@ -1,0 +1,80 @@
+# Tellev Plugin SDK 与工具链文档
+
+## 1. 目录结构
+
+- `plugin-sdk/schemas/manifest.schema.json`：清单 JSON Schema 权威定义
+- `plugin-sdk/tellev-plugin-sdk.d.ts`：完整 TypeScript API 与 12 种公共数据类型定义
+- `plugin-sdk/service-catalog.generated.json`：由 `PluginModels.kt` 自动提取的公共服务/事件/插槽/管线目录
+- `plugin-sdk/tools/validate-plugin.mjs`：零依赖离线校验器（与 Kotlin `PluginManifestValidator` 规则对齐）
+- `plugin-sdk/tools/package-plugin.mjs`：零依赖 `.tvplugin`（ZIP）打包器
+- `skills/tellev-plugin-developer/`：面向 AI Agent（Codex / Claude Code / Antigravity）的官方插件开发 Skill、9 份参考手册与 3 套最小模板
+
+## 2. 快速验证与打包命令
+
+```bash
+# 校验单个插件目录
+node plugin-sdk/tools/validate-plugin.mjs examples/plugins/community-mini-social
+
+# 打包为可安装的 .tvplugin 包
+node plugin-sdk/tools/package-plugin.mjs examples/plugins/community-mini-social app/build/plugin-packages/community-mini-social.tvplugin
+
+# 从 Kotlin 源码重新生成服务目录 JSON
+node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
+```
+
+## 3. 独立示例插件清单（`examples/plugins/`）
+
+| 目录 | 插件 ID | 验证的核心能力 |
+| --- | --- | --- |
+| `community-alt-shell` | `community.alt-shell` | 第二套可替换应用主界面（替换 `app.home`） |
+| `community-dramatic-prompt` | `community.dramatic-prompt` | 第二套可替换提示词引擎（替换 `prompt.build`） |
+| `community-offline-llm` | `community.offline-llm` | 第二套模型供应商（明确标识离线测试模型，流式+取消） |
+| `community-chat-tools` | `community.chat-tools` | 聊天输入栏与消息菜单动态扩展按钮 |
+| `community-message-stats` | `community.message-stats` | 零 WebView 后台统计插件（QuickJS 事件监听 + 会话隔离存储 + 状态条） |
+| `community-mini-social` | `community.mini-social` | 第三方微信类复杂应用验证（多 Tab 独立 WebView + QuickJS 后台同步 + 提示词注入 + 全局通知） |
+| `community-cultivation-core` | `community.cultivation-core` | 声明官方未预料的自定义服务与事件 (`cultivation.*`) |
+| `community-cultivation-alchemy` | `community.cultivation-alchemy` | 消费另一第三方插件自定义服务 + 监听突破事件 + 独立页面 |
+
+## 4. 替换聊天引擎
+
+插件在 `provides` 中声明 `chat.engine`，申请 `service.replace`、`chat.read` 和 `chat.write`。用户授权并在中枢选择该插件后，原生聊天页和通过 `chat.send` 发送消息的插件都会调用选中的引擎。消费方专属绑定优先于全局绑定。目标不可用时调用失败，恢复官方引擎需重新选择 `tellev.chat-engine` 或清除失效绑定。
+
+用 `ctx.provide("chat.engine", async (params, call) => { ... })` 注册处理器。`call.sessionId` 是请求发起时的会话，未选会话时为空。`params.action` 和返回对象遵循下表。插件应在受理后尽快返回，等待中的请求可以收到独立的停止命令。
+
+| action | 输入 | 返回 |
+| --- | --- | --- |
+| `send` | `text`，原生界面还可传 `role`、`attachments` 和被编辑的 `editMessageId` | `{ accepted: true }` |
+| `stop` | 无 | `{ stopped: true }` |
+| `regenerate` | `messageId`，缺省取最后一条回复 | `{ started: true, messageId }` |
+| `selectCharacter` | `characterId` | `{ selected: characterId }` |
+| `switchSession` | 目标 `sessionId` | `{ switched: sessionId }` |
+| `createSession` | 无 | `{ created: true }` |
+| `status` 或省略 | 无 | 当前 `active`、`sessionId`、`characterId`、`isGenerating`、`streamingText` 等状态 |
+
+请求方需有 `service.call`。状态查询要求 `chat.read`，其余操作要求 `chat.write`。引擎拒绝操作时把对应结果字段设为布尔值 `false`，原生界面会保留草稿。官方引擎不会把脚本提供的文件路径、系统角色或编辑标记当作受信任的原生输入。
+
+`chat.send({ text })` 保留 `{ sent: boolean }` 返回格式，并沿用原调用方的引擎绑定。引擎处理器内再调用 `chat.send` 会形成循环。需要生成文本时，可按权限调用 `llm.generate`。接管引擎后，插件自行负责处理指令及其状态，返回 `accepted` 仅确认受理，不会自动写入官方会话、调用官方模型或向原生聊天页追加回复。
+
+## 5. 模型调用和权限变更
+
+主聊天、辅助生成、微信文本和记忆摘要优先使用消费方的 `llm.generate` 绑定，再使用全局绑定。两项都没指定时沿用当前模型配置。已绑定模型不可用时，请提示用户恢复目标或清除绑定。不要在失败后自行重发。
+
+调用方需要 `service.call` 与 `llm.invoke`。模型插件可读取 `messages`、`attachments`、`stream`、`stop`、`preset` 中的采样设置等请求字段。流式服务用 `done` 或 `error` 明确结束，缺失终止信号会报告失败。
+
+调用 `prompt.build` 需要 `prompt.modify`。使用官方构建器读取本地会话、角色等数据还需 `chat.read` 和 `character.read`。升级时新增敏感权限需要用户在插件权限页授权。
+
+## 6. 第五轮共享接口
+
+优先查看 [宿主接口速查](HOST-API.md)。`host.settings`、`host.library`、`host.creation`、`host.conversation`、`host.wechat` 等接口与具体页面插件独立。停用内置页面后仍可使用。页面只需声明要接管的服务。`social.wechat.ui`、`creation.ui`、`settings.ui` 可分别替换。页面授权不会自动开放相关数据。
+
+可安装示例为 `examples/modules/phone`、`examples/modules/workbench` 和 `examples/modules/postcard`。插件开发 Skill 收录同一份速查。更新接口后运行 `node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs` 同步目录。
+
+## 7. 设置和创作页面
+
+第三方页面在清单的 `ui` 指定 HTML，在 `provides` 声明 `settings.ui` 或 `creation.ui`，申请 `ui.register` 和 `service.replace`。用户可为设置与创作分别选择页面提供者。页面从 `window.tellev.plugin.params.route` 取得入口名称。
+
+设置入口为 `settings`、`settings/providers`、`settings/imagegen`。页面替换权限不包含凭据读取、模型连接管理或导出备份。第四轮外观接口继续兼容。接入以下服务时需 `service.call` 和所选实现，独立操作共享偏好可改用 `host.settings`。
+
+- `settings.read` 需要同名权限，返回允许共享的六项外观偏好。
+- `settings.write` 需要同名权限，每次提交一个 `{key, value}`，只返回已修改的字段。允许的键包括 `themeMode`、`themeAccent`、`interfaceStyle`（枚举名称）、`chatBubbleAlpha`（0 到 1）、`chatFontSizeSp`（整数 14 到 20）和 `chatImmersive`（布尔值）。其他键与非法类型会被拒绝。
+- 可安装示例见 `examples/modules/appearance`、`examples/modules/creation-notebook` 和 `examples/modules/creation-local`。创作参数与分段流式生成见 [创作服务](CREATION.md)。兼容服务分为 [脚本运行](COMPAT-SCRIPTS.md) 与 [变量和模板](COMPAT-TEMPLATES.md)。
