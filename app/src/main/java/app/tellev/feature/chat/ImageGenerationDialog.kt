@@ -39,7 +39,7 @@ internal fun ImageGenerationDialog(
     var negative by remember { mutableStateOf("") }
     var summarizeScene by remember { mutableStateOf(false) }
     var selectedEngineId by remember(initialEngine) { mutableStateOf(initialEngine) }
-    val selectedEngine = selectedEngineId?.let(ChatImageEngine::fromProviderId)
+    val pluginEngine = configuredEngines.singleOrNull()?.takeIf { it.startsWith("plugin:") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -53,7 +53,9 @@ internal fun ImageGenerationDialog(
                 if (onShowDiagnostic != null) {
                     TextButton(onClick = onShowDiagnostic) { Text(stringResource(R.string.chat_view_last_diagnostic)) }
                 }
-                ChatImageEngine.entries.forEach { engine ->
+                if (pluginEngine != null) {
+                    Text(pluginEngine.removePrefix("plugin:"), style = MaterialTheme.typography.bodyMedium)
+                } else ChatImageEngine.entries.forEach { engine ->
                     val configured = engine.providerId in configuredEngines
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -124,7 +126,7 @@ internal fun ImageGenerationDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { selectedEngine?.let { onGenerate(prompt.trim(), negative.trim(), summarizeScene, it.providerId) } },
+                onClick = { selectedEngineId?.let { onGenerate(prompt.trim(), negative.trim(), summarizeScene, it) } },
                 enabled = selectedEngineId in configuredEngines && (summarizeScene || prompt.isNotBlank()),
             ) {
                 Text(stringResource(R.string.chat_generate))

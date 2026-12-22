@@ -76,6 +76,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,15 +104,16 @@ import androidx.compose.ui.unit.dp
 import app.tellev.LocalTellevGraph
 import app.tellev.R
 import app.tellev.ui.CharacterAvatar
-import app.tellev.core.extension.WebViewJsExtensionHost
+import app.tellev.core.extension.webViewRuntime
 import app.tellev.core.model.Attachment
 import app.tellev.core.memory.MemoryMode
 import app.tellev.core.quickreply.QuickReplyConfig
 import app.tellev.core.quickreply.QuickReplyInsert
 import app.tellev.core.quickreply.QuickReplyNode
-import app.tellev.core.quickreply.QuickReplyStore
+import app.tellev.core.plugin.builtin.QuickReplyPluginClient
 import app.tellev.core.storage.GeneratedImage
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -232,6 +234,8 @@ private fun ChatContentScreen(
     val flingBehavior = ScrollableDefaults.flingBehavior()
     var followLatest by remember(state.currentSession?.id) { mutableStateOf(true) }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val pendingEngineSessions by viewModel.pendingEngineSessions.collectAsState()
+    val awaitingEngine = state.currentSession?.id?.let { it in pendingEngineSessions } == true
     var inputText by rememberSaveable { mutableStateOf("") }
     var showSessionPanel by rememberSaveable { mutableStateOf(false) }
     var sessionsPendingDelete by remember { mutableStateOf<List<ChatSessionSummary>>(emptyList()) }
@@ -355,10 +359,59 @@ private fun ChatContentScreen(
     // st-data 根：用于把消息里的图片附件相对路径解析成本地文件。
     val dataRoot = graph.dataStore.layout.root.toFile()
 
-    // 快速回复：全局配置，启动时载入，编辑 sheet 内每次变更即存。
-    val quickReplyStore = remember { QuickReplyStore(graph.extensionSettingsStore) }
-    var quickReplyConfig by remember { mutableStateOf(QuickReplyConfig()) }
-    LaunchedEffect(Unit) { quickReplyConfig = quickReplyStore.load() }
+    // 快捷回复完全经由 PluginHub（quickreply.list / save / execute）获取与执行，不再绕过中枢直接读写 QuickReplyStore。
+    val pluginServices by graph.pluginHub.servicesSnapshot.collectAsState()
+    val pluginProfileState by graph.pluginHub.profileStore.state.collectAsState()
+    val pluginPermissions by graph.pluginHub.permissionStore.state.collectAsState()
+    val messageCompat = remember(pluginServices, pluginProfileState, pluginPermissions) {
+        MessageCompatPolicy(
+            st = app.tellev.core.plugin.builtin.StCompatPlugins.shouldUseNativeSt(graph.pluginHub),
+            helper = app.tellev.core.plugin.builtin.StCompatPlugins.shouldUseNativeHelper(graph.pluginHub),
+            nativeMvu = app.tellev.core.plugin.builtin.TemplateCompatPlugins.shouldUseNativeMvu(graph.pluginHub),
+            mvuEnabled = app.tellev.core.plugin.builtin.TemplateCompatPlugins.mvuEnabled(graph.pluginHub),
+        )
+    }
+    var quickReplyRefreshTick by remember { mutableIntStateOf(0) }
+    var quickReplyAvailable by remember { mutableStateOf(false) }
+    var quickReplyEditable by remember { mutableStateOf(false) }
+    var quickReplyConfig by remember { mutableStateOf(QuickReplyConfig(enabled = false)) }
+
+    LaunchedEffect(Unit) {
+        graph.pluginHub.events.collect { ev ->
+            if (ev.name == app.tellev.core.plugin.PluginPlatformConstants.Events.CONFIG_CHANGED) {
+                val domain = ev.payload["domain"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                if (domain == null || domain == "quickreply") {
+                    quickReplyRefreshTick += 1
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pluginServices, pluginProfileState, state.currentSession?.id, quickReplyRefreshTick) {
+        val loaded = QuickReplyPluginClient.load(graph.pluginHub, state.currentSession?.id)
+        quickReplyAvailable = loaded.available
+        quickReplyEditable = loaded.editable
+        quickReplyConfig = loaded.config
+    }
+
+    DisposableEffect(Unit) {
+        graph.liveChatState.update { prev ->
+            prev.copy(
+                openQuickReplyHandler = {
+                    if (quickReplyAvailable) showQuickReplyMenu = true
+                },
+                insertDraftHandler = { text -> inputText = QuickReplyInsert.insertToInput(inputText, text) },
+            )
+        }
+        onDispose {
+            graph.liveChatState.update { prev ->
+                prev.copy(
+                    openQuickReplyHandler = null,
+                    insertDraftHandler = null,
+                )
+            }
+        }
+    }
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -860,6 +913,7 @@ private fun ChatContentScreen(
                             useDsh = useDsh,
                             chatFontSizeSp = chatFontSizeSp,
                             tavernRuntime = TavernMessageRuntime(
+                                compat = messageCompat,
                                 onScrollStart = onHtmlScrollStart,
                                 onScrollEnd = onHtmlScrollEnd,
                                 onBoundaryFling = onHtmlBoundaryFling,
@@ -885,8 +939,8 @@ private fun ChatContentScreen(
                             onHtmlBoundaryDrag = onHtmlBoundaryDrag,
                             onSwipeLeft = { viewModel.swipeMessage(index, 1) },
                             onSwipeRight = { viewModel.swipeMessage(index, -1) },
-                            canRegenerate = !state.isGenerating && canRegenerateResponse(state.messages, index),
-                            onRegenerate = { viewModel.regenerateResponse(message.id) },
+                            canRegenerate = !state.isGenerating && !awaitingEngine && canRegenerateResponse(state.messages, index),
+                            onRegenerate = { scope.launch(start = CoroutineStart.UNDISPATCHED) { viewModel.regenerateResponse(message.id) } },
                             onEdit = {
                                 editingMessageIndex = index
                                 editTextField = message.content
@@ -916,6 +970,7 @@ private fun ChatContentScreen(
                             userName = state.selectedPersona?.name ?: "User",
                             availableMaxHeight = htmlPanelMaxHeight,
                             tavernRuntime = TavernMessageRuntime(
+                                compat = messageCompat,
                                 allowContentUpdates = followLatest,
                                 onScrollStart = onHtmlScrollStart,
                                 onScrollEnd = onHtmlScrollEnd,
@@ -1062,11 +1117,47 @@ private fun ChatContentScreen(
             enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(200)),
             exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(200)) + fadeOut(tween(200)),
         ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            app.tellev.feature.plugins.PluginSlotChipsRow(
+                slot = app.tellev.core.plugin.PluginPlatformConstants.Slots.CHAT_HEADER,
+                hub = graph.pluginHub,
+                contextPayload = kotlinx.serialization.json.buildJsonObject {
+                    put("sessionId", kotlinx.serialization.json.JsonPrimitive(state.currentSession?.id.orEmpty()))
+                },
+                onActionResult = { res ->
+                    if (!res.toast.isNullOrBlank()) {
+                        android.widget.Toast.makeText(context, res.toast, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onOpenPluginPage = { pid, page ->
+                    graph.pluginPageRequests.tryEmit(Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap())))
+                },
+            )
+            app.tellev.feature.plugins.PluginSlotChipsRow(
+                slot = app.tellev.core.plugin.PluginPlatformConstants.Slots.CHAT_INPUT_TOOLS,
+                hub = graph.pluginHub,
+                contextPayload = kotlinx.serialization.json.buildJsonObject {
+                    put("sessionId", kotlinx.serialization.json.JsonPrimitive(state.currentSession?.id.orEmpty()))
+                    put("characterId", kotlinx.serialization.json.JsonPrimitive(state.selectedCharacter?.id.orEmpty()))
+                },
+                excludePluginIds = setOf("tellev.quick-reply"),
+                onActionResult = { res ->
+                    if (!res.insertText.isNullOrBlank()) {
+                        inputText = QuickReplyInsert.insertToInput(inputText, res.insertText)
+                    }
+                    if (!res.toast.isNullOrBlank()) {
+                        android.widget.Toast.makeText(context, res.toast, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onOpenPluginPage = { pid, page ->
+                    graph.pluginPageRequests.tryEmit(Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap())))
+                },
+            )
         ChatInputBar(
             compact = immersive,
             text = inputText,
             onTextChange = { inputText = it },
-            isGenerating = state.isGenerating,
+            isGenerating = state.isGenerating || awaitingEngine,
             attachments = pendingAttachments,
             bubbleAlpha = bubbleAlpha,
             dataRoot = dataRoot,
@@ -1080,7 +1171,8 @@ private fun ChatContentScreen(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
             },
-            onRemoveAttachment = { id ->
+            onRemoveAttachment = remove@{ id ->
+                if (awaitingEngine) return@remove
                 val removed = pendingAttachments.firstOrNull { it.id == id }
                 pendingAttachments = pendingAttachments.filterNot { it.id == id }
                 // 未发送的附件文件此刻已无任何引用，随移除一起清理，避免孤儿文件累积。
@@ -1097,12 +1189,17 @@ private fun ChatContentScreen(
                 }
             },
             onSend = {
-                val text = inputText.trim()
-                if (text.isNotEmpty() || pendingAttachments.isNotEmpty()) {
-                    if (viewModel.sendMessage(text, pendingAttachments)) {
-                        inputText = ""
-                        pendingAttachments = emptyList()
-                        keyboardController?.hide()
+                val draft = inputText
+                val attachments = pendingAttachments
+                if (!awaitingEngine && (draft.isNotBlank() || attachments.isNotEmpty())) {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (viewModel.sendMessage(draft.trim(), attachments)) {
+                            if (inputText == draft) {
+                                inputText = ""
+                                keyboardController?.hide()
+                            }
+                            pendingAttachments = pendingAttachments - attachments.toSet()
+                        }
                     }
                 }
             },
@@ -1110,7 +1207,7 @@ private fun ChatContentScreen(
             onStopImage = { viewModel.stopImageGeneration() },
             useDsh = useDsh,
             onOpenModelSettings = onOpenProviderSettings,
-            quickReplies = if (quickReplyConfig.enabled) quickReplyConfig.root else emptyList(),
+            quickReplies = if (quickReplyAvailable && quickReplyConfig.enabled) quickReplyConfig.root else emptyList(),
             onQuickReplyTap = { node ->
                 when {
                     node.isFolder -> {
@@ -1118,10 +1215,22 @@ private fun ChatContentScreen(
                         showQuickReplyMenu = true
                     }
                     node.promptInput -> quickReplyPromptNode = node
-                    else -> inputText = QuickReplyInsert.insertToInput(inputText, node.fixedContent)
+                    else -> scope.launch {
+                        val outcome = QuickReplyPluginClient.execute(
+                            hub = graph.pluginHub,
+                            node = node,
+                            sessionId = state.currentSession?.id,
+                        )
+                        outcome.insertText?.let { inputText = QuickReplyInsert.insertToInput(inputText, it) }
+                        outcome.sendText?.let { viewModel.sendMessage(it, emptyList()) }
+                        outcome.toast?.let {
+                            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             },
         )
+        }
         }
 
         if (showQuickReplyMenu) {
@@ -1136,22 +1245,35 @@ private fun ChatContentScreen(
                 onInsert = { text -> inputText = QuickReplyInsert.insertToInput(inputText, text) },
             )
         }
-        if (showQuickReplyEdit) {
+        if (showQuickReplyEdit && quickReplyEditable) {
             QuickReplyEditSheet(
                 config = quickReplyConfig,
                 onDismiss = { showQuickReplyEdit = false },
                 onChange = { newConfig ->
                     quickReplyConfig = newConfig
-                    scope.launch { quickReplyStore.save(newConfig) }
+                    scope.launch { QuickReplyPluginClient.save(graph.pluginHub, newConfig) }
                 },
             )
         }
         quickReplyPromptNode?.let { node ->
             QuickReplyPromptDialog(
                 node = node,
-                onConfirm = { text ->
-                    inputText = QuickReplyInsert.insertToInput(inputText, text)
+                onConfirm = { entered ->
+                    val targetNode = node
                     quickReplyPromptNode = null
+                    scope.launch {
+                        val outcome = QuickReplyPluginClient.execute(
+                            hub = graph.pluginHub,
+                            node = targetNode,
+                            userInput = entered,
+                            sessionId = state.currentSession?.id,
+                        )
+                        outcome.insertText?.let { inputText = QuickReplyInsert.insertToInput(inputText, it) }
+                        outcome.sendText?.let { viewModel.sendMessage(it, emptyList()) }
+                        outcome.toast?.let {
+                            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
                 onDismiss = { quickReplyPromptNode = null },
             )
@@ -1240,7 +1362,7 @@ private fun ChatContentScreen(
         }
         if (showCharacterInterface) {
             val runtimeView = state.characterUiExtensionId?.let { id ->
-                (graph.extensionHost as? WebViewJsExtensionHost)?.webViewForUi(id)
+                graph.extensionHost.webViewRuntime()?.webViewForUi(id)
             }
             if (runtimeView != null) {
                 CharacterCardInterfaceDialog(runtimeView) { showCharacterInterface = false }

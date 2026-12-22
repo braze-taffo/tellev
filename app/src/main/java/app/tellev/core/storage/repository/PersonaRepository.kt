@@ -10,6 +10,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
@@ -28,7 +30,7 @@ internal class PersonaRepository(
                 id = path.nameWithoutExtension,
                 name = raw["name"]?.jsonPrimitive?.content ?: path.nameWithoutExtension,
                 description = raw["description"]?.jsonPrimitive?.content ?: "",
-                avatarRelativePath = raw["avatar"]
+                avatarRelativePath = (raw["avatar"] ?: raw["avatarRelativePath"])
                     ?.takeIf { it !is JsonNull }
                     ?.jsonPrimitive?.content,
                 metadata = raw,
@@ -39,7 +41,21 @@ internal class PersonaRepository(
     suspend fun savePersona(persona: Persona): Unit = withContext(Dispatchers.IO) {
         layout.user.createDirectories()
         val path = safeStorageChild(layout.user, persona.id, ".json")
-        StorageFileOps.durableWriteText(durableFiles, path, json.encodeToString(persona))
+        // listPersonas keeps the complete imported document in metadata. Re-encoding
+        // that as a child on every edit nests metadata and loses the original avatar.
+        val document = if (persona.metadata.isEmpty()) {
+            json.encodeToString(persona)
+        } else {
+            val fields = persona.metadata.toMutableMap()
+            fields["name"] = JsonPrimitive(persona.name)
+            fields["description"] = JsonPrimitive(persona.description)
+            val avatarKey = if ("avatar" in fields || "avatarRelativePath" !in fields) "avatar" else "avatarRelativePath"
+            if (persona.avatarRelativePath != null || avatarKey in fields) {
+                fields[avatarKey] = JsonPrimitive(persona.avatarRelativePath)
+            }
+            json.encodeToString(JsonObject(fields))
+        }
+        StorageFileOps.durableWriteText(durableFiles, path, document)
         personaChanges.tryEmit(persona.id)
     }
 

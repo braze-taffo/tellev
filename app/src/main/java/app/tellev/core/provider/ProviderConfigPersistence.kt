@@ -1,7 +1,13 @@
 package app.tellev.core.provider
 
 import app.tellev.core.security.SecretStore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -107,6 +113,57 @@ object ProviderConfigPersistence {
 
     /** Selected-id string for a custom config (adds the [CUSTOM_PREFIX]). */
     fun selectedIdFor(customConfigId: String): String = CUSTOM_PREFIX + customConfigId
+
+
+    private val customConfigMutex = Mutex()
+    private val configJson = Json(json) { encodeDefaults = true }
+
+    /** Editors must never replace an unreadable collection with an empty one. */
+    internal suspend fun readCustomConfigsForEdit(store: SecretStore): List<CustomProviderConfig> {
+        val raw = store.readSecret(CUSTOM_CONFIGS_SECRET_ID) ?: return emptyList()
+        return decodeConfigs(raw)
+    }
+
+    private fun decodeConfigs(raw: String): List<CustomProviderConfig> = try {
+        json.decodeFromString<List<CustomProviderConfig>>(raw).also { entries ->
+            check(entries.all { it.id.isNotBlank() } && entries.distinctBy { it.id }.size == entries.size)
+        }
+    } catch (_: IllegalArgumentException) {
+        // Serialization failures can contain a fragment of the encrypted document.
+        error("Invalid provider settings")
+    }
+
+    /** Serialize native and plugin edits; keep unknown fields, including nested protocol options. */
+    internal suspend fun editCustomConfigs(
+        store: SecretStore,
+        edit: (List<CustomProviderConfig>) -> List<CustomProviderConfig>,
+    ): List<CustomProviderConfig> = customConfigMutex.withLock {
+        val raw = store.readSecret(CUSTOM_CONFIGS_SECRET_ID) ?: "[]"
+        val previous = decodeConfigs(raw)
+        val updated = edit(previous)
+        if (updated == previous) return@withLock updated
+        check(updated.all { it.id.isNotBlank() } && updated.distinctBy { it.id }.size == updated.size)
+        val original = previous.zip(json.parseToJsonElement(raw).jsonArray).associate { (config, entry) ->
+            config.id to (config to entry.jsonObject)
+        }
+        val entries = JsonArray(updated.map { config ->
+            val (prior, stored) = original[config.id] ?: return@map json.encodeToJsonElement(config)
+            if (prior == config) return@map stored
+            val before = configJson.encodeToJsonElement(prior).jsonObject
+            val after = configJson.encodeToJsonElement(config).jsonObject
+            val changes = after.filterValuesChanged(before).toMutableMap()
+            if ("advanced" in changes) {
+                val options = after.getValue("advanced").jsonObject.filterValuesChanged(before.getValue("advanced").jsonObject)
+                changes["advanced"] = JsonObject(stored["advanced"]?.jsonObject.orEmpty() + options)
+            }
+            JsonObject(stored + changes)
+        })
+        store.putSecret(CUSTOM_CONFIGS_SECRET_ID, entries.toString())
+        updated
+    }
+
+    private fun JsonObject.filterValuesChanged(previous: JsonObject) =
+        filter { (name, value) -> previous[name] != value }
 
     suspend fun listCustomConfigs(secretStore: SecretStore): List<CustomProviderConfig> {
         val stored = secretStore.readSecret(CUSTOM_CONFIGS_SECRET_ID) ?: return emptyList()

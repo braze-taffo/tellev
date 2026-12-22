@@ -7,6 +7,7 @@ import app.tellev.core.extension.ExternalChatWritePort
 import app.tellev.core.extension.MutableExternalChatWritePort
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.model.CharacterCard
+import app.tellev.core.plugin.builtin.StCompatPlugins
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.storage.StDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,8 @@ internal class ChatTavernBindings(
     private val messageActions: ChatMessageActions,
     private val generationCoordinator: ChatGenerationCoordinator,
     private val promptEngine: PromptEngine,
+    private val pendingEngineRequest: (String) -> Boolean,
+    private val stopMain: () -> Unit,
 ) {
     var characterScriptJob: Job? = null
         private set
@@ -41,6 +44,17 @@ internal class ChatTavernBindings(
     private var loadedCharacterScriptSource: String? = null
 
     fun bind() {
+        if (extensionHost is StCompatPlugins) scope.launch {
+            extensionHost.events.collect { event ->
+                val id = event.extensionId ?: return@collect
+                if (id == loadedCharacterScriptExtensionId &&
+                    event.name in setOf("extension_loaded", "extension_unloaded", "extension_load_failed")
+                ) {
+                    val visible = id.takeIf { extensionHost.capabilityToken(id) != null }
+                    uiState.update { it.copy(characterUiExtensionId = visible) }
+                }
+            }
+        }
         // The extension virtual API saves/appends chats straight to storage; these hooks
         // keep those writes out of the coordinator's in-flight tail and re-adopt the
         // disk revision afterwards, so a script write can no longer poison the session.
@@ -81,7 +95,7 @@ internal class ChatTavernBindings(
                     generationCoordinator.generateTextFromExtension(options, uiState)
                 },
                 onStopGeneration = { generationId ->
-                    if (generationId == null) generationCoordinator.stopAllGeneration(uiState, scope)
+                    if (generationId == null) generationCoordinator.stopAllGeneration(uiState, scope, pendingEngineRequest, stopMain)
                     else generationCoordinator.stopGenerationById(generationId)
                 },
                 onCompatibilityStorage = { operation, payload ->
@@ -129,7 +143,8 @@ internal class ChatTavernBindings(
             onLoadedIdChanged = { id ->
                 loadedCharacterScriptExtensionId = id
                 loadedCharacterScriptSource = scriptSource.takeIf { id != null }
-                uiState.update { it.copy(characterUiExtensionId = id) }
+                val visible = id?.takeIf { extensionHost !is StCompatPlugins || extensionHost.capabilityToken(it) != null }
+                uiState.update { it.copy(characterUiExtensionId = visible) }
             },
             onError = { err -> uiState.update { it.copy(error = err) } },
         )
@@ -188,7 +203,9 @@ internal class ChatTavernBindings(
     fun unbind() {
         val pendingInterruption = generationCoordinator.interruptionJob
         val scriptOwner = loadedCharacterScriptExtensionId
-        val scriptCapability = scriptOwner?.let { extensionHost.capabilityToken(it) }
+        val scriptCapability = scriptOwner?.let {
+            if (extensionHost is StCompatPlugins) extensionHost.owner(it) else extensionHost.capabilityToken(it)
+        }
         generationCoordinator.clearInterruptionJob()
         externalChatWritePort?.register(null)
         extensionHost.setContextProvider(null)

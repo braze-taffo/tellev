@@ -1,0 +1,51 @@
+{
+  "id": "community.workbench",
+  "name": "纸间 · 创作与设置",
+  "version": "1.0.1",
+  "minHostVersion": "1.7.2",
+  "description": "直接编辑共享草稿、发布角色卡、调整阅读字号，也可打开受权限控制的原生编辑器和设置面板。按需授权即可。",
+  "ui": "index.html",
+  "provides": [
+    "creation.ui",
+    "settings.ui"
+  ],
+  "optional": [
+    "host.creation",
+    "host.library",
+    "host.settings",
+    "host.panel",
+    "host.clipboard",
+    "host.files",
+    "host.audio",
+    "creation.generate"
+  ],
+  "permissions": [
+    "ui.register",
+    "storage",
+    "service.call",
+    "service.replace",
+    "creation.read",
+    "creation.write",
+    "character.read",
+    "character.write",
+    "worldbook.read",
+    "worldbook.write",
+    "settings.read",
+    "settings.write",
+    "settings.manage",
+    "persona.manage",
+    "preset.read",
+    "preset.write",
+    "provider.manage",
+    "secrets.manage",
+    "media.manage",
+    "media",
+    "backup.manage",
+    "files",
+    "clipboard",
+    "microphone",
+    "llm.invoke",
+    "network"
+  ],
+  "lifecycle": "on_demand"
+}

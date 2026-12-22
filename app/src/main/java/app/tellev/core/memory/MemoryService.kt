@@ -1,5 +1,7 @@
 package app.tellev.core.memory
 
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.builtin.PluginAwareLlmBridge
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.ChatMessage
@@ -47,6 +49,7 @@ class MemoryService(
     private val dataStore: StDataStore,
     private val providers: ProviderRegistry,
     private val secrets: SecretStore,
+    private val pluginHub: PluginHub? = null,
 ) {
     val store = MemoryStore(dataStore.layout)
     val settings = MemorySettingsStore(secrets)
@@ -416,7 +419,10 @@ class MemoryService(
         val memoryConfig = if (extraBody == null) config else config.copy(options = JsonObject(
             config.options + ("extraBody" to JsonObject(extraBody - setOf("max_tokens", "max_completion_tokens"))),
         ))
-        providers.require(config.providerType).streamGenerate(memoryConfig, GenerateRequest(built, preset, stream = true)).collect { chunk ->
+        val request = GenerateRequest(built, preset, stream = true)
+        val chunks = PluginAwareLlmBridge.maybeStreamViaPluginHub(pluginHub, memoryConfig, request, null, "tellev.memory")
+            ?: providers.require(config.providerType).streamGenerate(memoryConfig, request)
+        chunks.collect { chunk ->
             when (chunk) {
                 is GenerateChunk.Delta -> {
                     delta += chunk.text

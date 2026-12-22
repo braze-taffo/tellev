@@ -165,10 +165,12 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
     implementation(libs.androidx.window)
+    implementation(libs.quickjs.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.quickjs.kt.jvm.test)
     androidTestImplementation(libs.junit)
     androidTestImplementation("androidx.test:runner:1.6.1")
 }

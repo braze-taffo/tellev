@@ -71,9 +71,19 @@ internal fun SettingsScreen(
     presetFocusRequest: Int = 0,
     onOpenGuide: (GuideKind) -> Unit = {},
     onBack: () -> Unit = {},
+    onManagePlugins: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val access = viewModel.access
     val state by viewModel.uiState.collectAsState()
+    if (providerDetailsOnly && !(access.providers && access.network) || imageGenDetailsOnly && !access.media) {
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            TextButton(onClick = onManagePlugins) { Text(stringResource(R.string.plugins_manage_modules)) }
+        }
+        return
+    }
     val updateState by updateViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
@@ -104,6 +114,14 @@ internal fun SettingsScreen(
     // Media-backed ComfyUI section state (imageGenDetailsOnly): edits live above the inner
     // tab switcher and auto-save 600 ms after the last change (debounced).
     val graph = LocalTellevGraph.current
+    val appearance = state.copy(
+        interfaceStyle = graph.interfaceStyleFlow.collectAsState().value,
+        themeMode = graph.themeModeFlow.collectAsState().value,
+        themeAccent = graph.themeAccentFlow.collectAsState().value,
+        chatBubbleAlpha = graph.chatBubbleAlphaFlow.collectAsState().value,
+        chatFontSizeSp = graph.chatFontSizeSpFlow.collectAsState().value,
+        chatImmersive = graph.chatImmersiveFlow.collectAsState().value,
+    )
     val mediaGen = remember {
         MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore, graph.secretStore)) {
             // 设置页保存即广播：聊天侧收集后补扫最新楼层，错误模式下 finalized 的楼层自愈。
@@ -193,7 +211,7 @@ internal fun SettingsScreen(
     }
 
     LaunchedEffect(presetFocusRequest, state.isLoading, providerDetailsOnly) {
-        if (presetFocusRequest > 0 && !state.isLoading && !providerDetailsOnly && !imageGenDetailsOnly) {
+        if (access.presets && presetFocusRequest > 0 && !state.isLoading && !providerDetailsOnly && !imageGenDetailsOnly) {
             settingsSection = 0
             // Provider card/divider, image card/divider, preset divider.
             listState.animateScrollToItem(5)
@@ -291,8 +309,24 @@ internal fun SettingsScreen(
                         onDeleteCustomConfigClick = { pendingDeleteConfigId = it },
                     )
                 } else {
+                    val missing = when (settingsSection) {
+                        0 -> !access.providers || !access.media || !access.presets || !access.secrets || !access.preferences
+                        1 -> !access.personas
+                        2 -> !access.appearance || !access.preferences
+                        else -> !access.backup || !access.network
+                    }
+                    if (missing) item {
+                        Column {
+                            Text(
+                                stringResource(R.string.plugins_section_permissions, access.actor),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = onManagePlugins) { Text(stringResource(R.string.plugins_manage_modules)) }
+                        }
+                    }
                     if (settingsSection == 0) {
-                    item(key = "provider_quick_switch") {
+                    if (access.providers) item(key = "provider_quick_switch") {
                         ProviderQuickSwitchCard(
                             state = state,
                             onSelect = viewModel::activateProvider,
@@ -300,11 +334,11 @@ internal fun SettingsScreen(
                         )
                     }
 
-                    item(key = "provider_quick_divider") {
+                    if (access.providers) item(key = "provider_quick_divider") {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 
-                    item(key = "imagegen_entry") {
+                    if (access.media) item(key = "imagegen_entry") {
                         ImageGenEntryCard(
                             state = state,
                             mediaConfigured = state.mediaConfigured,
@@ -312,34 +346,36 @@ internal fun SettingsScreen(
                         )
                     }
 
-                    item(key = "imagegen_entry_divider") {
+                    if (access.media) item(key = "imagegen_entry_divider") {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 
-                    item(key = "wechat_switch") {
+                    if (access.preferences) item(key = "wechat_switch") {
                         val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
-                        WechatSwitchCard(enabled = wechatEnabled, onToggle = graph::setWechatEnabled)
+                        WechatSwitchCard(enabled = wechatEnabled, onToggle = { if (access.preferences) graph.setWechatEnabled(it) })
                     }
 
-                    item(key = "wechat_switch_divider") {
+                    if (access.preferences) item(key = "wechat_switch_divider") {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 
-                    presetSectionItems(
+                    if (access.presets) presetSectionItems(
                         state = state,
                         selectedPresetCategory = selectedPresetCategory,
                         onSelectCategory = { selectedPresetCategory = it },
-                        onImportClick = { presetImportLauncher.launch("*/*") },
+                        onImportClick = { if (access.files) presetImportLauncher.launch("*/*") else onManagePlugins() },
                         onCreateClick = { showPresetDialog = true },
                         onSelectPreset = { viewModel.selectPreset(it) },
                         onExportPreset = {
-                            pendingPresetExport = it
-                            presetExportLauncher.launch("${it.id}.json")
+                            if (access.files) {
+                                pendingPresetExport = it
+                                presetExportLauncher.launch("${it.id}.json")
+                            } else onManagePlugins()
                         },
                         onDeletePreset = { viewModel.deletePreset(it.id, it.providerType) },
                         onEditPreset = { editingPreset = it },
                     )
-                    secretSectionItems(
+                    if (access.secrets) secretSectionItems(
                         state = state,
                         onAddSecret = { showAddSecretDialog = true },
                         onDeleteSecret = { viewModel.deleteSecret(it) },
@@ -347,7 +383,7 @@ internal fun SettingsScreen(
                     }
 
                     if (settingsSection == 1) {
-                    personaSectionItems(
+                    if (access.personas) personaSectionItems(
                         state = state,
                         onAddPersona = {
                             editingPersona = null
@@ -362,8 +398,8 @@ internal fun SettingsScreen(
                     }
 
                     if (settingsSection == 2) {
-                    appearanceSectionItems(
-                        state = state,
+                    if (access.appearance) appearanceSectionItems(
+                        state = appearance,
                         onSetThemeMode = viewModel::setThemeMode,
                         onSetThemeAccent = viewModel::setThemeAccent,
                         onSetChatBubbleAlpha = viewModel::setChatBubbleAlpha,
@@ -372,7 +408,7 @@ internal fun SettingsScreen(
                         onSetInterfaceStyle = viewModel::setInterfaceStyle,
                     )
 
-                    languageSectionItems(
+                    if (access.preferences) languageSectionItems(
                         state = state,
                         onSetLanguage = { tag ->
                             viewModel.setLanguage(tag)
@@ -382,12 +418,12 @@ internal fun SettingsScreen(
                     }
 
                     if (settingsSection == 3) {
-                    backupSectionItems(
+                    if (access.backup) backupSectionItems(
                         onExportClick = { showExportDialog = true },
                         onImportClick = { showImportDialog = true },
                     )
 
-                    aboutSectionItems(
+                    if (access.network) aboutSectionItems(
                         versionName = versionName,
                         updateState = updateState,
                         updateViewModel = updateViewModel,

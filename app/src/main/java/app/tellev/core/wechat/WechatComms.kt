@@ -1,5 +1,7 @@
 package app.tellev.core.wechat
 
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.builtin.PluginAwareLlmBridge
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.DEFAULT_MEDIA_TAG_REGEX
@@ -68,8 +70,27 @@ class WechatComms(
      * 「未启用」不发请求；已发出的请求在返回落盘前再查一次，关闭后结果丢弃
      * （关闭 = 微信数据冻结）。默认恒真，便于单测。
      */
+    private val pluginHub: PluginHub? = null,
+    private val actor: String = "tellev.wechat",
+    private val upstream: app.tellev.core.plugin.PluginCallContext? = null,
     private val enabled: () -> Boolean = { true },
 ) {
+
+    private val routedMedia by lazy {
+        app.tellev.core.plugin.capabilities.RoutedMediaGenerator(pluginHub, actor, dataStore.layout, mediaRunner, upstream)
+    }
+    private fun can(permission: app.tellev.core.plugin.PluginPermission): Boolean {
+        val hub = pluginHub ?: return true
+        return (upstream?.callerChain.orEmpty() + actor).all { id ->
+            hub.isPluginEnabled(id) && hub.permissionStore.isGranted(id, permission)
+        }
+    }
+    private fun mediaAvailable(type: String, configured: Boolean): Boolean {
+        if (pluginHub == null) return configured
+        if (!can(app.tellev.core.plugin.PluginPermission.MEDIA)) return false
+        val route = routedMedia.selection(type) ?: return false
+        return !route.builtIn || configured
+    }
 
     /** 微信被总开关关掉时的统一失败文案。 */
     private val disabledError: String
@@ -118,6 +139,9 @@ class WechatComms(
 
     /** The provider config phone requests use: the main selection, or the phone's own custom fields. */
     suspend fun resolveProviderConfig(settings: WechatSettings): ProviderConfig? {
+        if (!can(app.tellev.core.plugin.PluginPermission.LLM_INVOKE) ||
+            !can(app.tellev.core.plugin.PluginPermission.NETWORK) ||
+            !can(app.tellev.core.plugin.PluginPermission.WORLDBOOK_READ)) return null
         if (settings.apiMode == WX_API_CUSTOM) {
             // 独立 API：URL/模型来自微信设置，密钥单独存 SecretStore（同主设置的密钥纪律）。
             val baseUrl = settings.customBaseUrl.trim()
@@ -271,7 +295,7 @@ class WechatComms(
         val stated = WechatReplyParser.extractCurrentTime(reply) ?: 0L
         val end = maxOf(stated, added.maxOf { it.createdAtMillis })
         if (end > data.nowMillis) {
-            store.update(sessionId) { if (end > it.nowMillis) it.copy(nowMillis = end) else it }
+            store.patch(sessionId) { if (end > it.nowMillis) it.copy(nowMillis = end) else it }
         }
         return SendResult.Ok
     }
@@ -415,7 +439,6 @@ class WechatComms(
         userTurn: String,
         settings: WechatSettings,
     ): Generated {
-        val adapter = providerRegistry.require(config.providerType)
         val request = GenerateRequest(
             prompt = PromptBuildResult(
                 messages = listOf(
@@ -440,7 +463,10 @@ class WechatComms(
         var text: String? = null
         var chunkFailure: String? = null
         withContext(Dispatchers.IO) {
-            adapter.streamGenerate(config, request).collect { chunk ->
+            val chunks = PluginAwareLlmBridge.dispatch(pluginHub, config, request, upstream?.sessionId,
+                PluginAwareLlmBridge.route(pluginHub, config, actor), upstream)
+                ?: providerRegistry.require(config.providerType).streamGenerate(config, request)
+            chunks.collect { chunk ->
                 when (chunk) {
                     is GenerateChunk.Delta -> Unit
                     is GenerateChunk.Completed -> text = chunk.text
@@ -489,7 +515,7 @@ class WechatComms(
         // 请求在途期间被总开关关掉：结果丢弃不落盘（关闭 = 数据冻结）。
         if (!enabled()) return emptyList()
         val written = runCatching {
-            store.update(sessionId) { current ->
+            store.patch(sessionId) { current ->
                 if (current.chat(chatId) == null) current else current.copy(
                     chats = current.chats.map {
                         if (it.id != chatId) it else it.copy(
@@ -547,7 +573,7 @@ class WechatComms(
         val holder = arrayOfNulls<WechatReplyAssembler.StoryMerge>(1)
         val tier = settingsStore.load().slotTier(WechatPromptSlot.STORY)
         val ok = runCatching {
-            store.update(sessionId) { current ->
+            store.patch(sessionId) { current ->
                 // Routing names the user by the phone's own stored nickname.
                 var merged = WechatReplyAssembler.mergeStory(current, messages, tier)
                 if (readChatId != null && (merged.addedPerChat[readChatId] ?: 0) > 0) {
@@ -694,7 +720,7 @@ class WechatComms(
             apply.data.moments.maxOfOrNull { post -> post.comments.maxOfOrNull { it.createdAtMillis } ?: 0L } ?: 0L,
         )
         val written = runCatching {
-            store.update(sessionId) { current ->
+            store.patch(sessionId) { current ->
                 current.copy(
                     moments = apply.data.moments,
                     momentsRefreshedAt = if (touchRefreshedAt) maxOf(end, current.momentsRefreshedAt) else current.momentsRefreshedAt,
@@ -740,19 +766,19 @@ class WechatComms(
         val post = data.momentPost(postId) ?: return
         val image = post.images.firstOrNull { it.id == imageId } ?: return
         if (image.prompt.isBlank()) return
+        val isVideo = image.type == WX_MSG_VIDEO
         val mediaSettings = mediaSettingsStore.load()
-        if (!mediaSettings.enabled || !mediaSettings.comfyGenerationReady()) {
+        if (!mediaSettings.enabled || !mediaAvailable(if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE, mediaSettings.comfyGenerationReady())) {
             patchMomentImage(sessionId, postId, imageId) {
                 it.copy(status = WX_MEDIA_ERROR, error = UiStrings.get(S.wx_avatar_media_off))
             }
             return
         }
         val modified = MediaPromptPipeline.injectCharacterTags(image.prompt, mediaSettings.characterTags).modifiedPrompt
-        val isVideo = image.type == WX_MSG_VIDEO
 
         patchMomentImage(sessionId, postId, imageId) { it.copy(status = WX_MEDIA_GENERATING, error = "") }
         try {
-            val output = mediaRunner.generate(modified, if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE)
+            val output = routedMedia.generate(sessionId, modified, if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE)
             patchMomentImage(sessionId, postId, imageId) {
                 it.copy(status = WX_MEDIA_DONE, path = output.relativePath, format = output.format, posterPath = output.posterPath ?: "", error = "")
             }
@@ -766,7 +792,7 @@ class WechatComms(
     }
 
     private suspend fun patchMomentImage(sessionId: String, postId: String, imageId: String, transform: (WxMomentImage) -> WxMomentImage) {
-        store.update(sessionId) { current ->
+        store.patch(sessionId) { current ->
             current.copy(moments = current.moments.map { post ->
                 if (post.id != postId) post else post.copy(images = post.images.map {
                     if (it.id == imageId) transform(it) else it
@@ -795,7 +821,7 @@ class WechatComms(
         ).firstOrNull() ?: return
         val isVideo = msg.type == WX_MSG_VIDEO || tag.originalTag.startsWith("[video]", ignoreCase = true)
         val mediaSettings = mediaSettingsStore.load()
-        if (!mediaSettings.enabled || !mediaSettings.comfyGenerationReady()) {
+        if (!mediaSettings.enabled || !mediaAvailable(if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE, mediaSettings.comfyGenerationReady())) {
             patchMessage(sessionId, chatId, messageId) {
                 it.copy(mediaStatus = WX_MEDIA_ERROR, mediaError = UiStrings.get(S.wx_avatar_media_off))
             }
@@ -805,7 +831,7 @@ class WechatComms(
 
         setMediaStatus(sessionId, chatId, messageId, WX_MEDIA_GENERATING)
         try {
-            val output = mediaRunner.generate(modified, if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE)
+            val output = routedMedia.generate(sessionId, modified, if (isVideo) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE)
             patchMessage(sessionId, chatId, messageId) {
                 it.copy(
                     mediaStatus = WX_MEDIA_DONE,
@@ -829,7 +855,7 @@ class WechatComms(
     }
 
     private suspend fun patchMessage(sessionId: String, chatId: String, messageId: String, transform: (WxMessage) -> WxMessage) {
-        store.update(sessionId) { current ->
+        store.patch(sessionId) { current ->
             val updatedChats = current.chats.map { chat ->
                 if (chat.id != chatId) chat else chat.copy(
                     messages = chat.messages.map { if (it.id == messageId) transform(it) else it }
@@ -906,7 +932,7 @@ class WechatComms(
 
     /** 生图链路是否可用：微信头像共用媒体生成预设，没启用或没配工作流就不该发。 */
     suspend fun imageGenerationReady(): Boolean =
-        mediaSettingsStore.load().let { it.enabled && it.comfyGenerationReady() }
+        mediaSettingsStore.load().let { it.enabled && mediaAvailable(MEDIA_TYPE_IMAGE, it.comfyGenerationReady()) }
 
     /**
      * Ask the model for avatar prompts of [contacts] in one request (the world text rides along
@@ -970,9 +996,9 @@ class WechatComms(
         if (!enabled()) error(disabledError)
         if (prompt.isBlank()) error(UiStrings.get(S.wx_avatar_prompt_missing))
         val mediaSettings = mediaSettingsStore.load()
-        check(mediaSettings.enabled && mediaSettings.comfyGenerationReady()) { UiStrings.get(S.wx_avatar_media_off) }
+        check(mediaSettings.enabled && mediaAvailable(MEDIA_TYPE_IMAGE, mediaSettings.comfyGenerationReady())) { UiStrings.get(S.wx_avatar_media_off) }
         val modified = MediaPromptPipeline.injectCharacterTags(prompt, mediaSettings.characterTags).modifiedPrompt
-        val output = mediaRunner.generate(modified, MEDIA_TYPE_IMAGE, consumeStyle = false)
+        val output = routedMedia.generate(sessionId, modified, MEDIA_TYPE_IMAGE, consumeStyle = false)
         // 生成的图先落在 user/images/（runner 的固定去处）；头像不是聊天媒体，挪进 user/avatars/。
         val root = dataStore.layout.root.toFile()
         val source = File(root, output.relativePath)

@@ -50,6 +50,24 @@ class MediaGenSettingsStore(
         writeSettings(root, settings)
     }
 
+    // A plugin only edits the selected non-secret options. Read and write under
+    // the same lock as native edits and keep both the original workflow and
+    // unrecognized options intact. Never rebind or re-save endpoint credentials.
+    internal suspend fun updateOptions(edit: (MediaGenSettings) -> MediaGenSettings): MediaGenSettings = mutex.withLock {
+        val root = settingsStore.getSettings(EXTENSION_ID)
+        val old = root[SETTINGS_KEY]?.jsonObject ?: JsonObject(emptyMap())
+        val before = settingsJson.decodeFromJsonElement(MediaGenSettings.serializer(), old)
+        val after = edit(before)
+        val previous = settingsJson.encodeToJsonElement(MediaGenSettings.serializer(), before).jsonObject
+        val next = settingsJson.encodeToJsonElement(MediaGenSettings.serializer(), after).jsonObject
+        val changes = next.filter { (field, value) -> previous[field] != value }
+        check(changes.keys.all { it in PORTABLE_OPTIONS })
+        if (changes.isNotEmpty()) {
+            settingsStore.saveSettings(EXTENSION_ID, JsonObject(root + (SETTINGS_KEY to JsonObject(old + changes))))
+        }
+        after
+    }
+
     // Background jobs only own the cursor. Never replay stale credentials or other UI edits.
     suspend fun advanceStyle(previous: MediaGenPreset, updated: MediaGenPreset) = mutex.withLock {
         val root = settingsStore.getSettings(EXTENSION_ID)
@@ -81,6 +99,10 @@ class MediaGenSettingsStore(
         const val SETTINGS_KEY = "settings"
         private const val AUTH_KEY = "media-comfyui-credentials"
         private val mutex = Mutex()
+        private val PORTABLE_OPTIONS = setOf(
+            "enabled", "activePresetName", "mediaType", "activeBeautyPack", "videoDefaultSound",
+            "cooldownMs", "fetchTimeoutSec", "imageGenTimeoutSec", "videoGenTimeoutSec",
+        )
         private val settingsJson = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true

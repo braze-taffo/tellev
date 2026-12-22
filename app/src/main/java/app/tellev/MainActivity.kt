@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                     accent = themeAccent,
                     interfaceStyle = interfaceStyle,
                 ) {
-                    TellevRoot()
+                    app.tellev.feature.plugins.PluginStartup(graph.pluginManager.permissionReview) { TellevRoot() }
                 }
             }
         }
@@ -62,6 +62,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImportIntent(intent: Intent?) {
+        if (intent != null) {
+            val isRecoveryDeepLink = intent.data?.scheme == "tellev" && intent.data?.host == "recovery"
+            if (isRecoveryDeepLink || intent.getBooleanExtra("extra_recovery", false)) {
+                graph.pluginManager.enterRecoveryMode("通过启动参数进入原生故障恢复模式")
+                return
+            }
+        }
         val uri = intent?.importUri() ?: return
         lifecycleScope.launch {
             val result = runCatching {

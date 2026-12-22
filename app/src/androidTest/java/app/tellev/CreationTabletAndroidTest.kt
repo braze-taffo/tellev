@@ -672,8 +672,10 @@ class CreationTabletAndroidTest {
     private suspend fun click(matches: (AccessibilityNodeInfo) -> Boolean) {
         fun clickable(): AccessibilityNodeInfo? = nodes().filter(matches).firstNotNullOfOrNull { candidate ->
             var node = candidate
-            while (!node.isClickable && node.parent != null) node = node.parent
-            node.takeIf { it.isClickable && it.isEnabled && it.isVisibleToUser }
+            while (!node.isClickable) node = node.parent ?: return@firstNotNullOfOrNull null
+            // ACTION_SET_TEXT may leave the parent button cached as disabled even
+            // after Compose enables it. Refresh the actual target, not just the root.
+            node.takeIf { it.refresh() && it.isClickable && it.isEnabled && it.isVisibleToUser }
         }
         waitUntil { clickable() != null }
         val node = requireNotNull(clickable())

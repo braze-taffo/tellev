@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>阅读外观</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ee;color:#213d36;font:16px/1.6 system-ui,sans-serif}main{max-width:38rem;margin:auto;padding:24px}
+h1{font:600 1.8rem serif;margin:6px 0 22px}header{color:#546d65;font-size:.83rem;letter-spacing:.16em}
+article{padding:24px;background:#21483e;color:#fbf7e8;border-radius:16px;line-height:1.9}
+label{display:flex;justify-content:space-between;align-items:center;padding:18px 0;border-bottom:1px solid #dddcd2}
+select,button{border:1px solid #aebdb4;background:transparent;color:inherit;padding:10px;border-radius:10px;font:inherit}
+input{width:22px;height:22px;accent-color:#21483e}button{width:100%;cursor:pointer}
+#status{min-height:2em;color:#764833;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<header>阅读偏好</header>
+<h1>聊天外观</h1>
+<article id="sample">山雨停了。窗外的月光落在书页上，像一枚浅浅的书签。</article>
+<label>主题<select id="themeMode"><option value="System">跟随系统</option><option value="Light">浅色</option><option value="Dark">深色</option></select></label>
+<label>聊天字号<select id="chatFontSizeSp"></select></label>
+<label>沉浸模式<input type="checkbox" id="chatImmersive"></label>
+<p id="status" role="status"></p>
+<button id="manage">管理插件和权限</button>
+</main>
+<script>
+const api = window.tellev;
+const controls = [...document.querySelectorAll('input,select')];
+const message = document.getElementById('status');
+const font = document.getElementById('chatFontSizeSp');
+for (let i = 14; i <= 20; i++) font.add(new Option(i + ' sp', i));
+document.getElementById('manage').onclick = () => api.ui.openHostRoute('plugins');
+async function refresh(change) {
+  controls.forEach(x => x.disabled = true);
+  try {
+    if (change) await api.call('settings.write', change);
+    const current = await api.call('settings.read', {});
+    for (const field of controls) {
+      if (field.type === 'checkbox') field.checked = current[field.id];
+      else field.value = current[field.id];
+    }
+    document.getElementById('sample').style.fontSize = current.chatFontSizeSp + 'px';
+    message.textContent = change ? '已保存' : '';
+    controls.forEach(x => x.disabled = false);
+  } catch (error) {
+    message.textContent = '请检查外观权限和设置服务。' + error.message;
+  }
+}
+for (const field of controls) field.onchange = () => refresh({
+  key: field.id, value: field === font ? Number(field.value) : field.type === 'checkbox' ? field.checked : field.value
+});
+refresh();
+</script>
+</body>
+</html>

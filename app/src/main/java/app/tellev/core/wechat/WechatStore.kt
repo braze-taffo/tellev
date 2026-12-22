@@ -9,6 +9,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.Path
@@ -49,10 +53,31 @@ class WechatStore(private val layout: StDirectoryLayout) {
         }.getOrDefault(WechatData())
     }
 
+    // Unknown fields may belong to a newer version or another phone UI. Merge only
+    // retained entities, by stable id. Never resurrect removed contacts or map keys.
+    private fun preserve(raw: JsonElement?, next: JsonElement): JsonElement = when {
+        raw is JsonObject && next is JsonObject -> JsonObject(raw + next.mapValues { (key, field) ->
+            if (key == "worldBookExcludedEntries") field else preserve(raw[key], field)
+        })
+        raw is JsonArray && next is JsonArray -> {
+            val old = raw.filterIsInstance<JsonObject>().mapNotNull { obj -> obj["id"]?.let { it to obj } }.toMap()
+            JsonArray(next.map { field ->
+                val id = (field as? JsonObject)?.get("id")
+                if (id == null) field else preserve(old[id], field)
+            })
+        }
+        else -> next
+    }
+
+    private fun save(file: Path, raw: JsonObject?, data: WechatData) {
+        val next = json.encodeToJsonElement(data)
+        writer.write(file, json.encodeToString(preserve(raw, next)).toByteArray(Charsets.UTF_8))
+    }
+
     suspend fun write(sessionId: String, data: WechatData) {
         mutex.withLock {
             withContext(Dispatchers.IO) {
-                writer.write(fileFor(sessionId), json.encodeToString(data).toByteArray(Charsets.UTF_8))
+                save(fileFor(sessionId), null, data)
             }
         }
     }
@@ -62,16 +87,28 @@ class WechatStore(private val layout: StDirectoryLayout) {
      * A document that exists but cannot be read aborts the write ([WechatDocumentUnreadable]):
      * transforming an empty stand-in instead would overwrite the user's whole phone.
      */
-    suspend fun update(sessionId: String, transform: (WechatData) -> WechatData): WechatData {
+    suspend fun update(sessionId: String, transform: (WechatData) -> WechatData): WechatData =
+        modify(sessionId, keepUnknown = false, transform)
+
+    /** Partial edits from either UI must leave unrelated fields intact. */
+    internal suspend fun patch(sessionId: String, transform: (WechatData) -> WechatData): WechatData =
+        modify(sessionId, keepUnknown = true, transform)
+
+    private suspend fun modify(
+        sessionId: String, keepUnknown: Boolean, transform: (WechatData) -> WechatData,
+    ): WechatData {
         mutex.withLock {
             return withContext(Dispatchers.IO) {
                 val file = fileFor(sessionId)
                 // A delayed reply or image may finish after deletion. Only an explicit restore
                 // can make a trashed phone writable again.
                 if (!file.toFile().exists() && trashFileFor(sessionId).toFile().isFile) return@withContext WechatData()
+                var raw: JsonObject? = null
                 val current = if (file.toFile().isFile) {
                     runCatching {
-                        WechatMomentsOps.withCommentNos(json.decodeFromString(WechatData.serializer(), file.toFile().readText()))
+                        val source = json.decodeFromString(JsonObject.serializer(), file.toFile().readText())
+                        raw = source
+                        WechatMomentsOps.withCommentNos(json.decodeFromJsonElement<WechatData>(source))
                     }.getOrElse { cause ->
                         throw WechatDocumentUnreadable(file.toString(), cause)
                     }
@@ -79,7 +116,7 @@ class WechatStore(private val layout: StDirectoryLayout) {
                     WechatData()
                 }
                 val next = transform(current)
-                writer.write(file, json.encodeToString(next).toByteArray(Charsets.UTF_8))
+                save(file, raw.takeIf { keepUnknown }, next)
                 next
             }
         }

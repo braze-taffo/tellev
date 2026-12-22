@@ -15,6 +15,10 @@ import app.tellev.core.memory.MemoryService
 import app.tellev.core.prompt.PromptBuildRequest
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.prompt.TokenBudget
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPermissionStore
+import app.tellev.core.plugin.PluginPlatformConstants
+import app.tellev.core.plugin.builtin.PluginAwareLlmBridge
 import app.tellev.core.prompt.DEFAULT_MAX_CONTEXT_TOKENS
 import app.tellev.core.provider.GenerateChunk
 import app.tellev.core.provider.GenerateRequest
@@ -38,9 +42,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.UUID
@@ -69,6 +78,7 @@ internal class ChatGenerationCoordinator(
     /** Periodic streaming hook (accumulated body, throttled); null where the media pipeline is unused. */
     private val onStreamingText: ((session: ChatSession, text: String, isRegeneration: Boolean, stream: Any) -> Unit)? = null,
     private val onStreamEnded: ((Any) -> Unit)? = null,
+    private val pluginHub: PluginHub? = null,
 ) {
     @Volatile
     var generationJob: Job? = null
@@ -178,6 +188,7 @@ internal class ChatGenerationCoordinator(
 
                 val readySession = requireNotNull(uiState.value.currentSession?.takeIf { it.id == session.id })
                 val initializedSession = readySession.withTavernInitVariables(
+                    hub = pluginHub,
                     character = character,
                     worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, state.currentSession),
                 )
@@ -229,6 +240,41 @@ internal class ChatGenerationCoordinator(
                     if (messageRole == MessageRole.User) {
                         ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.USER_MESSAGE_RENDERED, inputMessageIndex)
                     }
+                    pluginHub?.let { hub ->
+                        scope.launch {
+                            runCatching {
+                                hub.emit(
+                                    sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                    eventName = PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED,
+                                    payload = buildJsonObject {
+                                        put("sessionId", updatedSession.id)
+                                        put("messageId", inputMessage.id)
+                                        put("role", app.tellev.core.plugin.builtin.PluginAwarePromptEngine.roleToWire(inputMessage.role))
+                                        put("name", inputMessage.name)
+                                        put("content", inputMessage.content)
+                                        put("isRegeneration", false)
+                                    },
+                                    sessionId = updatedSession.id,
+                                )
+                            }
+                        }
+                    }
+                }
+                pluginHub?.let { hub ->
+                    scope.launch {
+                        runCatching {
+                            hub.emit(
+                                sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                eventName = PluginPlatformConstants.Events.GENERATION_STARTED,
+                                payload = buildJsonObject {
+                                    put("sessionId", updatedSession.id)
+                                    put("characterId", character.id)
+                                    put("isRegeneration", isRegeneration)
+                                },
+                                sessionId = updatedSession.id,
+                            )
+                        }
+                    }
                 }
                 ChatTavernAdapter.emitStEvent(
                     extensionHost,
@@ -279,15 +325,42 @@ internal class ChatGenerationCoordinator(
                     rawTokens += TokenBudget.estimateTokens(message.content) + 4
                     if (rawTokens > rawBudget) break
                 }
-                val memoryContext = try {
-                    memoryService.context(
-                        promptSession, promptInputText,
-                        possibleRawIds,
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    "" // Memory retrieval cannot prevent a normal chat reply.
+                val memoryContext = if (pluginHub != null) {
+                    if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_RETRIEVE)) {
+                        ""
+                    } else {
+                        try {
+                            val resp = pluginHub.call(
+                                callerPluginId = app.tellev.core.plugin.builtin.PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                                serviceName = PluginPlatformConstants.Services.MEMORY_RETRIEVE,
+                                params = buildJsonObject {
+                                    put("sessionId", promptSession.id)
+                                    put("query", promptInputText)
+                                    put(
+                                        "recentMessageIds",
+                                        buildJsonArray { possibleRawIds.forEach { add(JsonPrimitive(it)) } },
+                                    )
+                                },
+                                sessionId = promptSession.id,
+                            ).jsonObject
+                            resp["context"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            "" // Memory retrieval cannot prevent a normal chat reply.
+                        }
+                    }
+                } else {
+                    try {
+                        memoryService.context(
+                            promptSession, promptInputText,
+                            possibleRawIds,
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        "" // Memory retrieval cannot prevent a normal chat reply.
+                    }
                 }
                 val supportingCast = resolveCharacterCast(character, dataStore)
                 val supportingBooks = supportingCast.flatMap { member ->
@@ -359,7 +432,8 @@ internal class ChatGenerationCoordinator(
                 )
                 ChatPromptBuilder.emitPromptDiagnostics(promptResult, extensionHost)
 
-                val adapter = providerRegistry.require(config.providerType)
+                val route = PluginAwareLlmBridge.route(pluginHub, config)
+                val adapter = if (route.usesHub) null else providerRegistry.require(config.providerType)
                 val prepared = ChatCompletionEvents.prepare(extensionHost, config, GenerateRequest(
                     prompt = promptResult,
                     preset = preset,
@@ -377,7 +451,13 @@ internal class ChatGenerationCoordinator(
                     },
                     promptEngine = promptEngine,
                 )
-                val flow = adapter.streamGenerate(prepared.config, prepared.request)
+                val flow = PluginAwareLlmBridge.dispatch(
+                    route = route,
+                    hub = pluginHub,
+                    config = prepared.config,
+                    request = prepared.request,
+                    sessionId = session.id,
+                ) ?: requireNotNull(adapter).streamGenerate(prepared.config, prepared.request)
 
                 val publisher = StreamingTextPublisher(CoroutineScope(coroutineContext)) { body, reasoning ->
                     uiState.update { if (it.currentSession?.id == session.id && it.isGenerating)
@@ -387,15 +467,37 @@ internal class ChatGenerationCoordinator(
 
                 // 流式媒体触发(原版 GENERATION_STARTED 的 500ms 轮询)：节流地把累积正文交给钩子扫描
                 var lastStreamTriggerAt = 0L
+                var lastDeltaEmitAt = 0L
                 val streamScanText = StringBuilder()
+                val streamReasoningText = StringBuilder()
                 flow.collect { chunk ->
                     when (chunk) {
                         is GenerateChunk.Delta -> {
                             publisher.append(chunk.text, chunk.reasoning)
                             streamScanText.append(chunk.text)
+                            streamReasoningText.append(chunk.reasoning)
+                            val now = System.currentTimeMillis()
+                            if (pluginHub != null && now - lastDeltaEmitAt >= 120L) {
+                                lastDeltaEmitAt = now
+                                val textSnap = streamScanText.toString()
+                                val reasoningSnap = streamReasoningText.toString()
+                                scope.launch {
+                                    runCatching {
+                                        pluginHub.emit(
+                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                            eventName = PluginPlatformConstants.Events.GENERATION_DELTA,
+                                            payload = buildJsonObject {
+                                                put("sessionId", session.id)
+                                                put("text", textSnap)
+                                                put("reasoning", reasoningSnap)
+                                            },
+                                            sessionId = session.id,
+                                        )
+                                    }
+                                }
+                            }
                             val streamHook = onStreamingText
                             if (streamHook != null) {
-                                val now = System.currentTimeMillis()
                                 if (now - lastStreamTriggerAt >= STREAM_TRIGGER_INTERVAL_MILLIS) {
                                     lastStreamTriggerAt = now
                                     val snapshot = streamScanText.toString()
@@ -468,8 +570,22 @@ internal class ChatGenerationCoordinator(
                                     variables = listOfNotNull(ChatPromptBuilder.templateMessageVariables(promptResult, prepared.request.prompt)),
                                 ).withGenerationReasoning(parts, rawFinalText, chunk.reasoning, chunk.finishReason, false))
                             }
+                            val replyMessages = try {
+                                app.tellev.core.plugin.builtin.TemplateCompatPlugins.updateReply(
+                                    pluginHub, updatedSession.id, finalMessages, generatedMessageId,
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                // A failed optional variable processor must not discard a paid reply.
+                                uiState.update { state ->
+                                    if (state.currentSession?.id != updatedSession.id) state
+                                    else state.copy(error = UiStrings.get(S.plugins_recovery_action_failed, failure.message.orEmpty()))
+                                }
+                                finalMessages
+                            }
                             val finalSession = (latestSession?.takeIf { it.id == updatedSession.id } ?: updatedSession)
-                                .copy(messages = finalMessages,
+                                .copy(messages = replyMessages,
                                     metadata = JsonObject(finalBase.metadata + ("variables" to processedFinal.localVariables)))
 
                             var committedSession = finalSession
@@ -504,41 +620,116 @@ internal class ChatGenerationCoordinator(
                             onMessageFinalized?.let { hook ->
                                 hook(committedSession, generatedMessageId, streamToken)
                             }
-                            scope.launch {
-                                try {
-                                    memoryService.processPending(finalSession.id) { stage ->
-                                        uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = stage) else it }
+                            pluginHub?.let { hub ->
+                                scope.launch {
+                                    runCatching {
+                                        hub.emit(
+                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                            eventName = PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED,
+                                            payload = buildJsonObject {
+                                                put("sessionId", committedSession.id)
+                                                put("messageId", generatedMessageId)
+                                                put("role", "assistant")
+                                                put("name", character.name)
+                                                put("content", finalText)
+                                                put("isRegeneration", regeneratedIndex >= 0)
+                                            },
+                                            sessionId = committedSession.id,
+                                        )
                                     }
-                                    val document = memoryService.store.read(finalSession.id)
-                                    uiState.update { state -> if (state.currentSession?.id == finalSession.id) state.copy(
-                                        memoryRecords = document?.records.orEmpty(),
-                                        memoryNeedsRebuild = document?.needsRebuild == true,
-                                    ) else state }
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = UiStrings.get(S.chatgenco_memory_process_failed, error.message)) else it }
                                 }
                             }
-                            scope.launch {
-                                delay(60_000)
-                                try {
-                                    memoryService.processPending(finalSession.id, flushIdle = true) { stage ->
-                                        uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = stage) else it }
+                            if (pluginHub != null) {
+                                if (pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_RECORD)) {
+                                    scope.launch {
+                                        try {
+                                            val recResp = pluginHub.call(
+                                                callerPluginId = app.tellev.core.plugin.builtin.PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                                                serviceName = PluginPlatformConstants.Services.MEMORY_RECORD,
+                                                params = buildJsonObject {
+                                                    put("sessionId", committedSession.id)
+                                                    put("messageId", generatedMessageId)
+                                                    put("role", "assistant")
+                                                    put("name", character.name)
+                                                    put("content", finalText)
+                                                    put("scheduleIdleFlush", true)
+                                                },
+                                                sessionId = committedSession.id,
+                                            ).jsonObject
+                                            val parsedRecords = parseMemoryRecordsFromJson(recResp["records"] as? JsonArray)
+                                            val statusText = recResp["status"]?.jsonPrimitive?.contentOrNull
+                                            val needsRebuild = recResp["needsRebuild"]?.jsonPrimitive?.booleanOrNull == true
+                                            uiState.update { st ->
+                                                if (st.currentSession?.id == committedSession.id) {
+                                                    st.copy(
+                                                        memoryStatus = statusText ?: st.memoryStatus,
+                                                        memoryRecords = parsedRecords ?: st.memoryRecords,
+                                                        memoryNeedsRebuild = needsRebuild,
+                                                    )
+                                                } else {
+                                                    st
+                                                }
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (error: Exception) {
+                                            uiState.update { if (it.currentSession?.id == committedSession.id) it.copy(memoryStatus = UiStrings.get(S.chatgenco_memory_process_failed, error.message)) else it }
+                                        }
                                     }
-                                    val document = memoryService.store.read(finalSession.id)
-                                    uiState.update { state -> if (state.currentSession?.id == finalSession.id) state.copy(
-                                        memoryRecords = document?.records.orEmpty(),
-                                        memoryNeedsRebuild = document?.needsRebuild == true,
-                                    ) else state }
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = UiStrings.get(S.chatgenco_memory_process_failed, error.message)) else it }
+                                }
+                            } else {
+                                scope.launch {
+                                    try {
+                                        memoryService.processPending(finalSession.id) { stage ->
+                                            uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = stage) else it }
+                                        }
+                                        val document = memoryService.store.read(finalSession.id)
+                                        uiState.update { state -> if (state.currentSession?.id == finalSession.id) state.copy(
+                                            memoryRecords = document?.records.orEmpty(),
+                                            memoryNeedsRebuild = document?.needsRebuild == true,
+                                        ) else state }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = UiStrings.get(S.chatgenco_memory_process_failed, error.message)) else it }
+                                    }
+                                }
+                                scope.launch {
+                                    delay(60_000)
+                                    try {
+                                        memoryService.processPending(finalSession.id, flushIdle = true) { stage ->
+                                            uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = stage) else it }
+                                        }
+                                        val document = memoryService.store.read(finalSession.id)
+                                        uiState.update { state -> if (state.currentSession?.id == finalSession.id) state.copy(
+                                            memoryRecords = document?.records.orEmpty(),
+                                            memoryNeedsRebuild = document?.needsRebuild == true,
+                                        ) else state }
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        uiState.update { if (it.currentSession?.id == finalSession.id) it.copy(memoryStatus = UiStrings.get(S.chatgenco_memory_process_failed, error.message)) else it }
+                                    }
                                 }
                             }
                             uiState.update { it.copy(isGenerating = false) }
                             ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_ENDED, committedSession.messages.size)
+                            pluginHub?.let { hub ->
+                                scope.launch {
+                                    runCatching {
+                                        hub.emit(
+                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                            eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
+                                            payload = buildJsonObject {
+                                                put("sessionId", committedSession.id)
+                                                put("messageId", generatedMessageId)
+                                                put("messageCount", committedSession.messages.size)
+                                            },
+                                            sessionId = committedSession.id,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         is GenerateChunk.Failed -> {
                             publisher.close()
@@ -552,6 +743,21 @@ internal class ChatGenerationCoordinator(
                                 )
                             }
                             ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
+                            pluginHub?.let { hub ->
+                                scope.launch {
+                                    runCatching {
+                                        hub.emit(
+                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                            eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
+                                            payload = buildJsonObject {
+                                                put("sessionId", session.id)
+                                                put("error", chunk.error.message)
+                                            },
+                                            sessionId = session.id,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -568,6 +774,21 @@ internal class ChatGenerationCoordinator(
                     )
                 }
                 ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
+                pluginHub?.let { hub ->
+                    scope.launch {
+                        runCatching {
+                            hub.emit(
+                                sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
+                                eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
+                                payload = buildJsonObject {
+                                    put("sessionId", session.id)
+                                    put("error", e.message.orEmpty())
+                                },
+                                sessionId = session.id,
+                            )
+                        }
+                    }
+                }
             } finally {
                 onStreamEnded?.invoke(streamToken)
                 // A cancelled request may finish after a new request has started.
@@ -643,15 +864,29 @@ internal class ChatGenerationCoordinator(
         return true
     }
 
-    fun stopAllGeneration(uiState: MutableStateFlow<ChatUiState>, scope: CoroutineScope): Boolean {
+    fun stopAllGeneration(
+        uiState: MutableStateFlow<ChatUiState>,
+        scope: CoroutineScope,
+        pendingEngineRequest: (String) -> Boolean = { false },
+        stopMain: () -> Unit = { stopGeneration(uiState, scope) },
+    ): Boolean {
         val mainJob = generationJob?.takeIf { it.isActive }
-        if (mainJob != null) {
+        val current = uiState.value
+        val sessionId = current.currentSession?.id
+        val pending = sessionId != null && pendingEngineRequest(sessionId)
+        if (mainJob != null || pending) {
             // JavaScriptInterface calls block the WebView UI thread until they return.
             scope.launch(Dispatchers.Main.immediate) {
-                if (generationJob === mainJob) stopGeneration(uiState, scope)
+                val latest = uiState.value
+                if (latest.currentSession?.id != sessionId || latest.runtimeGeneration != current.runtimeGeneration) return@launch
+                if (mainJob != null) {
+                    if (generationJob === mainJob) stopMain()
+                } else if (sessionId != null && pendingEngineRequest(sessionId)) {
+                    stopMain()
+                }
             }
         }
-        var stopped = mainJob != null
+        var stopped = mainJob != null || pending
         for (job in activeExtensionGenerations.values) {
             if (job.isActive) {
                 job.cancel()
@@ -879,10 +1114,11 @@ internal class ChatGenerationCoordinator(
                 promptEngine = promptEngine,
             )
             ChatPromptBuilder.emitPromptDiagnostics(promptResult, extensionHost)
-            val adapter = providerRegistry.require(config.providerType)
+            val route = PluginAwareLlmBridge.route(pluginHub, config)
+            val adapter = if (route.usesHub) null else providerRegistry.require(config.providerType)
             if (adapter !is app.tellev.core.provider.CompletionSettingsAdapter) {
                 require(options["tools"] == null && options["json_schema"] == null) {
-                    "Provider ${adapter.id} does not support helper tools or JSON schema requests"
+                    "Provider ${route.binding ?: adapter?.id} does not support helper tools or JSON schema requests"
                 }
             }
 
@@ -890,7 +1126,7 @@ internal class ChatGenerationCoordinator(
             var finalText = ""
             var toolCalls: kotlinx.serialization.json.JsonArray? = null
             val generationRequest = ExtensionGenerationOptions.request(options, promptResult, preset, shouldStream)
-            ExtensionGenerationOptions.validateCapabilities(options, config, generationRequest, adapter)
+            if (adapter != null) ExtensionGenerationOptions.validateCapabilities(options, config, generationRequest, adapter)
             val prepared = ChatCompletionEvents.prepare(extensionHost, config, generationRequest, adapter)
             ChatPromptBuilder.persistPromptTemplateVariableUpdates(
                 updates = prepared.request.prompt.promptTemplateVariableUpdates,
@@ -902,7 +1138,10 @@ internal class ChatGenerationCoordinator(
                 },
                 promptEngine = promptEngine,
             )
-            adapter.streamGenerate(prepared.config, prepared.request).collect { chunk ->
+            val chunks = PluginAwareLlmBridge.dispatch(
+                pluginHub, prepared.config, prepared.request, state.currentSession?.id, route,
+            ) ?: requireNotNull(adapter).streamGenerate(prepared.config, prepared.request)
+            chunks.collect { chunk ->
                 when (chunk) {
                     is GenerateChunk.Delta -> {
                         accumulatedText.append(chunk.text)

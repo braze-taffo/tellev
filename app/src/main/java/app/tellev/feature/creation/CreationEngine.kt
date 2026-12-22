@@ -2,28 +2,22 @@ package app.tellev.feature.creation
 
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
-import app.tellev.core.model.MessageRole
 import app.tellev.core.model.MessageReasoning
+import app.tellev.core.model.MessageRole
 import app.tellev.core.model.TellevError
-import app.tellev.core.model.GenerationPreset
-import app.tellev.core.prompt.PromptBuildResult
-import app.tellev.core.prompt.PromptDiagnostics
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import app.tellev.core.plugin.builtin.CreationPlugin
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
 import app.tellev.core.prompt.PromptMessage
-import app.tellev.core.provider.GenerateChunk
-import app.tellev.core.provider.GenerateRequest
-import app.tellev.core.provider.OpenAiCompatibleAdapter
-import app.tellev.core.provider.ProviderCatalog
-import app.tellev.core.provider.ProviderConfigPersistence
-import app.tellev.core.provider.ProviderDefaults
 import app.tellev.core.provider.ProviderRegistry
-import app.tellev.core.provider.presetCategoryForProvider
-import app.tellev.core.provider.supportsChatGeneration
 import app.tellev.core.security.SecretStore
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,12 +25,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import java.util.concurrent.TimeUnit
 
 internal data class SourceChunk(val start: Int, val end: Int, val text: String)
 
@@ -230,10 +222,14 @@ internal fun verifiedLoreFromChunk(
 
 /** Independent authoring requests never pass through the chat prompt engine. */
 internal class CreationEngine(
-    private val secrets: SecretStore,
-    private val providers: ProviderRegistry,
+    secrets: SecretStore,
+    providers: ProviderRegistry,
+    private val pluginHub: PluginHub? = null,
+    private val actingPluginId: String = CreationPlugin.ID,
+    private val actingChain: List<String> = emptyList(),
 ) {
     private val json = Json { encodeDefaults = true }
+    private val localTransport by lazy { CreationTransport(secrets, providers) }
 
     companion object {
         /** Safety valve against tool loops that never converge, not a work quota. */
@@ -246,23 +242,7 @@ internal class CreationEngine(
          * at 128K output, so ask for that and let the provider clamp if lower.
          */
         internal const val MAX_OUTPUT_TOKENS = 128_000
-    }
-
-    // Keep the creation agent's transport separate from chat. Some compatible
-    // relays close an HTTP/2 connection before sending its initial SETTINGS
-    // frame; using HTTP/1.1 here avoids a second, potentially billable POST.
-    private val compatibleCreationAdapter by lazy {
-        OpenAiCompatibleAdapter(client = OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_1_1))
-            // The model may take minutes to answer, but opening a TCP socket should not.
-            // A shorter connect limit lets OkHttp try another resolved address sooner.
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.MINUTES)
-            .readTimeout(5, TimeUnit.MINUTES)
-            .callTimeout(0, TimeUnit.MILLISECONDS)
-            // 创作请求与聊天走不同 client，同样纳入 provider 调用日志。
-            .addInterceptor(app.tellev.core.provider.ProviderCallLog.interceptor)
-            .build())
+        private const val CREATION_TIMEOUT_MS = 60L * 60 * 1000
     }
 
     suspend fun converse(
@@ -511,40 +491,6 @@ internal class CreationEngine(
         phasePrefix: String = "",
     ): RawGeneration {
         onProgress(CreationStreamUpdate(phasePrefix + UiStrings.get(S.creng_phase_prepare_request)))
-        val selectedId = secrets.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
-            ?: ProviderCatalog.OPENAI_COMPATIBLE
-        val adapterId = ProviderConfigPersistence.adapterIdFor(selectedId)
-        val selectedAdapter = providers.find(adapterId)
-            ?.takeIf { it.supportsChatGeneration }
-            ?: error(UiStrings.get(S.creng_error_provider_not_supported))
-        val adapter = if (adapterId == ProviderCatalog.OPENAI_COMPATIBLE &&
-            selectedAdapter is OpenAiCompatibleAdapter
-        ) compatibleCreationAdapter else selectedAdapter
-        val config = ProviderConfigPersistence.loadProviderConfig(secrets, selectedId)
-        onProgress(CreationStreamUpdate(
-            phase = phasePrefix + UiStrings.get(S.creng_phase_connecting),
-            providerLabel = "${adapter.displayName} · ${config.model?.takeIf(String::isNotBlank) ?: UiStrings.get(S.creng_default_model_label)}",
-        ))
-        // This preset is owned by the creation agent. User chat presets and the
-        // chat prompt engine must never alter authoring instructions or sampling.
-        val agentPreset = GenerationPreset(
-            id = "ai-creation-agent",
-            name = "AI 协作创作",
-            providerType = config.providerType,
-            category = presetCategoryForProvider(config.providerType),
-            temperature = temperature,
-            maxContextTokens = 1_000_000,
-            maxCompletionTokens = MAX_OUTPUT_TOKENS,
-        )
-        val prompt = PromptBuildResult(
-            // Defensive copy: the loop keeps mutating its history list; a request
-            // must not alias it or later rounds rewrite earlier requests.
-            messages = messages.toList(),
-            stop = emptyList(),
-            maxTokens = MAX_OUTPUT_TOKENS,
-            providerType = config.providerType,
-            diagnostics = PromptDiagnostics(emptyList()),
-        )
         var completed: String? = null
         var completedReasoning: String? = null
         var completedFinishReason: String? = null
@@ -584,65 +530,79 @@ internal class CreationEngine(
             ))
         }
         onProgress(CreationStreamUpdate(phasePrefix + UiStrings.get(S.creng_phase_waiting_model)))
-        var retriedConnect = false
+        var terminal = false
         try {
-        do {
-            var retryConnect = false
-            adapter.streamGenerate(
-                config,
-                GenerateRequest(prompt = prompt, preset = agentPreset, stream = true,
-                    metadata = buildJsonObject {
-                        put("creation_agent", true)
-                        put("require_stream_terminator", true)
-                        put("tools", creationNativeTools())
-                        put("tool_choice", "auto")
-                    }),
-            ).collect { chunk ->
-                when (chunk) {
-                    is GenerateChunk.Delta -> {
-                        deltas.append(chunk.text)
-                        reasoningDeltas.append(chunk.reasoning)
-                        if (chunk.text.isNotEmpty() || chunk.reasoning.isNotEmpty()) {
+            val stream = if (pluginHub == null) {
+                localTransport.stream(messages, temperature)
+            } else {
+                val params = buildJsonObject {
+                    put("messages", PluginAwarePromptEngine.serializePromptMessages(messages))
+                    put("temperature", temperature)
+                    put("maxTokens", MAX_OUTPUT_TOKENS)
+                    put("tools", creationNativeTools())
+                }
+                pluginHub.stream(
+                    callerPluginId = actingPluginId,
+                    callerChain = actingChain,
+                    serviceName = Services.CREATION_GENERATE,
+                    params = params,
+                    timeoutMs = CREATION_TIMEOUT_MS,
+                )
+            }
+            stream.transformWhile { frame ->
+                emit(frame)
+                !frame.done && frame.type != "done" && frame.type != "error"
+            }.collect { chunk ->
+                val reasoning = (chunk.data["reasoning"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                when (chunk.type) {
+                    "meta" -> onProgress(CreationStreamUpdate(
+                        phase = phasePrefix + UiStrings.get(S.creng_phase_connecting),
+                        providerLabel = (chunk.data["providerLabel"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                    ))
+                    "retry" -> onProgress(CreationStreamUpdate(
+                        phase = phasePrefix + UiStrings.get(S.creng_phase_connect_retry),
+                        elapsedMillis = elapsedMillis(),
+                    ))
+                    "delta", "reasoning" -> {
+                        val text = if (chunk.type == "delta") chunk.text else ""
+                        val thought = if (chunk.type == "reasoning") chunk.text else reasoning
+                        deltas.append(text)
+                        reasoningDeltas.append(thought)
+                        if (text.isNotEmpty() || thought.isNotEmpty()) {
                             deltaCount++
                             lastDeltaMillis = elapsedMillis()
                             if (firstDeltaMillis == null) firstDeltaMillis = lastDeltaMillis
-                            val firstChannelDelta = (chunk.text.isNotEmpty() && !sawTextDelta) ||
-                                (chunk.reasoning.isNotEmpty() && !sawReasoningDelta)
-                            sawTextDelta = sawTextDelta || chunk.text.isNotEmpty()
-                            sawReasoningDelta = sawReasoningDelta || chunk.reasoning.isNotEmpty()
+                            val firstChannelDelta = (text.isNotEmpty() && !sawTextDelta) ||
+                                (thought.isNotEmpty() && !sawReasoningDelta)
+                            sawTextDelta = sawTextDelta || text.isNotEmpty()
+                            sawReasoningDelta = sawReasoningDelta || thought.isNotEmpty()
                             publish(force = firstChannelDelta)
                         }
                     }
-                    is GenerateChunk.Completed -> {
-                        completed = chunk.text
-                        completedReasoning = chunk.reasoning
-                        completedFinishReason = chunk.finishReason
-                        completedToolCalls = chunk.toolCalls
-                    }
-                    is GenerateChunk.Failed -> {
-                        if (adapter === compatibleCreationAdapter &&
-                            shouldRetryCreationConnect(chunk.error, deltaCount > 0, retriedConnect)
-                        ) {
-                            retryConnect = true
-                            onProgress(CreationStreamUpdate(
-                                phase = phasePrefix + UiStrings.get(S.creng_phase_connect_retry),
-                                elapsedMillis = elapsedMillis(),
-                            ))
-                        } else {
-                            val stage = when {
-                                deltas.isNotEmpty() -> UiStrings.get(S.creng_stage_body_output)
-                                reasoningDeltas.isNotEmpty() -> UiStrings.get(S.creng_stage_reasoning_output)
-                                else -> UiStrings.get(S.creng_stage_before_first_chunk)
-                            }
-                            error(UiStrings.get(S.creng_error_stream_interrupted, stage, deltaCount,
-                                chunk.error.code, chunk.error.causeType?.let { "/$it" } ?: "",
-                                chunk.error.message.take(300)))
+                    "error" -> {
+                        val stage = when {
+                            deltas.isNotEmpty() -> UiStrings.get(S.creng_stage_body_output)
+                            reasoningDeltas.isNotEmpty() -> UiStrings.get(S.creng_stage_reasoning_output)
+                            else -> UiStrings.get(S.creng_stage_before_first_chunk)
                         }
+                        error(UiStrings.get(S.creng_error_stream_interrupted, stage, deltaCount,
+                            (chunk.data["code"] as? JsonPrimitive)?.contentOrNull ?: "PLUGIN_PROVIDER_ERROR",
+                            (chunk.data["causeType"] as? JsonPrimitive)?.contentOrNull?.let { "/$it" } ?: "",
+                            chunk.error.orEmpty().take(300)))
                     }
                 }
+                if (chunk.type == "done" || chunk.done) {
+                    terminal = true
+                    if (chunk.type == "done") {
+                        completed = chunk.text
+                        completedReasoning = reasoning
+                    }
+                    completedFinishReason = (chunk.data["finishReason"] as? JsonPrimitive)?.contentOrNull
+                    completedToolCalls = chunk.data["toolCalls"] as? JsonArray
+                }
             }
-            retriedConnect = retriedConnect || retryConnect
-        } while (retryConnect)
+            if (!terminal) error(UiStrings.get(S.creng_error_stream_interrupted,
+                UiStrings.get(S.creng_stage_body_output), deltaCount, "PLUGIN_INCOMPLETE_STREAM", "", ""))
         } finally { pendingPreview?.cancel(); pendingPreview = null }
         val raw = (completed?.takeIf(String::isNotBlank) ?: deltas.toString())
         if (raw.isBlank() && completedToolCalls.isNullOrEmpty()) {

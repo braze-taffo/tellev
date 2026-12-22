@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +67,7 @@ import app.tellev.R
 fun ExtensionsScreen(
     viewModel: ExtensionsViewModel,
     modifier: Modifier = Modifier,
+    onOpenPluginCenter: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -140,6 +143,45 @@ fun ExtensionsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(16.dp),
             ) {
+                item(key = "plugin_center_entry") {
+                    val graph = app.tellev.LocalTellevGraph.current
+                    val pluginList by graph.pluginManager.plugins.collectAsState()
+                    val activeCount = pluginList.count { it.enabled }
+                    val serviceList by graph.pluginHub.servicesSnapshot.collectAsState()
+                    ElevatedCard(
+                        onClick = onOpenPluginCenter,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.plugins_center_card_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(
+                                        R.string.plugins_center_card_summary,
+                                        activeCount,
+                                        pluginList.size,
+                                        serviceList.distinctBy { it.serviceName }.size,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = onOpenPluginCenter) {
+                                Text(stringResource(R.string.plugins_center_card_manage))
+                            }
+                        }
+                    }
+                }
                 item(key = "global_regex") { GlobalRegexCard(state, viewModel) { deleteTarget = it } }
                 item(key = "preset_regex") { PresetRegexCard(state, viewModel) { deleteTarget = it } }
                 item(key = "memory_module") { MemoryExtensionCard() }

@@ -1,0 +1,21 @@
+{
+  "id": "community.dramatic-prompt",
+  "name": "剧场风格提示词引擎",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第二套可替换提示词引擎插件：当在服务连接中将 prompt.build 切换为本插件后，将接管提示词组装并注入剧场舞台指示风格。",
+  "category": "chat",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["prompt.build"],
+  "serviceSpecs": [
+    {
+      "name": "prompt.build",
+      "version": "1.0.0",
+      "description": "第三方剧场风格提示词组装引擎",
+      "replaceable": true
+    }
+  ],
+  "permissions": ["prompt.modify", "service.call", "service.replace", "storage"],
+  "lifecycle": "on_demand"
+}

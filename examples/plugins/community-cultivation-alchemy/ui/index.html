@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>修仙炼丹坊</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: -apple-system, sans-serif; background: #14161a; color: #f4f5f7; }
+    .card { background: #1f232b; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+    button { background: #4f7cff; color: #fff; border: none; border-radius: 10px; padding: 10px 14px; font-weight: 600; margin-right: 8px; }
+    button.sec { background: #2d3340; }
+    .muted { color: #98a2b3; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0 0 6px;">修仙炼丹坊</h2>
+    <div class="muted">跨插件自定义服务调用演示（alchemy → cultivation-core）</div>
+  </div>
+  <div class="card" id="status">正在读取当前境界...</div>
+  <div class="card">
+    <button onclick="takePill(60)">服用聚气丹 (+60)</button>
+    <button onclick="takePill(120)">服用筑基灵丹 (+120)</button>
+    <button class="sec" onclick="window.tellev.ui.close()">关闭</button>
+  </div>
+  <div class="card">
+    <strong>突破日志</strong>
+    <ul id="logs" class="muted"></ul>
+  </div>
+  <script>
+    async function refresh() {
+      try {
+        const r = await window.tellev.call("cultivation.getRealm", {});
+        document.getElementById("status").innerHTML = `当前境界：<strong>${r.realm}</strong> · 修为：${r.exp} / ${r.nextNeed}（下一境：${r.nextRealm}）`;
+      } catch (e) {
+        document.getElementById("status").textContent = "未检测到 community.cultivation-core 服务：" + (e.message || e);
+      }
+    }
+    async function takePill(power) {
+      const res = await window.tellev.call("alchemy.refineAndConsume", { power });
+      await refresh();
+      const ul = document.getElementById("logs");
+      ul.innerHTML = (res.logs || []).map((l) => `<li>${l}</li>`).join("");
+    }
+    refresh();
+  </script>
+</body>
+</html>

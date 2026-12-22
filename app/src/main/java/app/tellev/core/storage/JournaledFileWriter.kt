@@ -4,7 +4,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.Path
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption.READ
@@ -180,23 +185,28 @@ class JournaledFileWriter(
     private fun liveTargetKeys(): Set<String> {
         if (!Files.isDirectory(root)) return emptySet()
         val keys = mutableSetOf<String>()
-        Files.walk(root).use { stream ->
-            stream.filter { Files.isRegularFile(it) }
-                .filter { !it.fileName.toString().endsWith(".new") }
-                .filter { !it.isInsideJournal() }
-                .forEach { keys.add(key(it)) }
-        }
-        return keys
-    }
+        // Plugin state has its own writer and lock under the data root. Prune journals
+        // before enumerating them. Filtering a Files.walk stream is too late, since it
+        // reads attributes of short-lived payloads before giving the path to the filter.
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult =
+                if (dir != root && dir.fileName.toString() == JOURNAL_DIR_NAME) FileVisitResult.SKIP_SUBTREE
+                else FileVisitResult.CONTINUE
 
-    private fun Path.isInsideJournal(): Boolean {
-        var ancestor = parent
-        while (ancestor != null) {
-            if (ancestor.fileName?.toString() == JOURNAL_DIR_NAME) return true
-            if (ancestor == root) return false
-            ancestor = ancestor.parent
-        }
-        return false
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isRegularFile && !file.fileName.toString().endsWith(".new")) keys.add(key(file))
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+                // An atomic replacement can also retire its .new file next to the real target.
+                if (exc is NoSuchFileException && file.fileName.toString().endsWith(".new")) {
+                    return FileVisitResult.CONTINUE
+                }
+                throw exc
+            }
+        })
+        return keys
     }
 
     private fun finish(

@@ -16,7 +16,17 @@ object CompatAssets {
         }
     }
 
-    fun intercept(context: Context, url: String): WebResourceResponse? {
+    internal fun isMvuResource(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        return aliases[path] in setOf("mvu.js", "mvu-zod.js")
+    }
+
+    fun intercept(context: Context, url: String, allowNativeMvu: Boolean = true): WebResourceResponse? {
+        if (!allowNativeMvu && isMvuResource(url)) {
+            // Returning null would let Chromium fetch the remote resource instead.
+            return WebResourceResponse("application/javascript", "UTF-8", 403, "Disabled",
+                mapOf("Cache-Control" to "no-store"), byteArrayOf().inputStream())
+        }
         val file = aliases[url] ?: return null
         return WebResourceResponse("application/javascript", "UTF-8", 200, "OK",
             mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache"),

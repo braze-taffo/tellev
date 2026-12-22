@@ -18,16 +18,22 @@ import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBook
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.builtin.ChatEngineCommand
+import app.tellev.core.plugin.builtin.LiveChatStateBridge
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.provider.GenerationRuntimeResolver
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.GeneratedImageStore
 import app.tellev.core.storage.StDataStore
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -45,6 +51,9 @@ class ChatViewModel(
     private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
     /** Settings-screen media settings saves; a gate flip rescans the latest floor. */
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
+    private val pluginHub: PluginHub? = null,
+    sharedMemoryService: MemoryService? = null,
+    liveChatState: LiveChatStateBridge? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -87,14 +96,14 @@ class ChatViewModel(
         // Pinpoints the script whose write reverted the greeting (MVU init, preset scripts).
         onGreetingRebuilt = { android.util.Log.i("tellev-greeting", it) })
     private val runtimeResolver = GenerationRuntimeResolver(dataStore, providerRegistry, secretStore, extraActiveWorldBooks)
-    private val memoryService = MemoryService(dataStore, providerRegistry, secretStore)
+    private val memoryService = sharedMemoryService ?: MemoryService(dataStore, providerRegistry, secretStore)
     private val generatedImageStore = GeneratedImageStore(dataStore.layout)
     // Manual button and media auto-generation share one settings store instance.
     private val mediaSettingsStore = MediaGenSettingsStore(
         app.tellev.core.extension.ExtensionSettingsStore(dataStore.layout.extensions), secretStore,
     )
     private val imageGenCoordinator = ChatImageGenerationCoordinator(
-        dataStore, providerRegistry, secretStore, generatedImageStore, mediaSettingsStore,
+        dataStore, providerRegistry, secretStore, generatedImageStore, mediaSettingsStore, pluginHub = pluginHub,
     )
     private val mediaCoordinator = MediaGenerationCoordinator(
         dataStore = dataStore,
@@ -103,6 +112,18 @@ class ChatViewModel(
         mediaStore = MediaGenerationStore(dataStore.layout),
         settingsStore = mediaSettingsStore,
         scope = viewModelScope,
+        pluginHub = pluginHub,
+        excludedRangesProvider = { text ->
+            val hub = pluginHub
+            if (hub != null) {
+                // 当 PluginHub 活跃时完全信任通用 ContentRegionRegistry：
+                // 微信插件启用时自动声明占有 <wechat>/<moments>，禁用后自动撤销归属，无需硬编码微信解析器。
+                hub.findContentRegions(text, exclusiveOnly = true, excludingPluginId = "tellev.media")
+                    .map { it.range }
+            } else {
+                app.tellev.core.wechat.WechatReplyParser.phoneBlockRanges(text)
+            }
+        },
     )
 
     /** Media auto-generation records of the current session, for the bubble renderer. */
@@ -174,14 +195,20 @@ class ChatViewModel(
             mediaCoordinator.onStreamingText(session.id, text, isRegeneration, stream)
         },
         onStreamEnded = mediaCoordinator::endStream,
+        pluginHub = pluginHub,
     )
+
+    private val engine = ChatEngineDispatch(pluginHub, _uiState, viewModelScope, ::executeOfficialCommand)
+    internal val pendingEngineSessions get() = engine.pendingSessions
 
     private val tavern = ChatTavernBindings(
         viewModelScope, _uiState, dataStore, sessionRuntime, extensionHost, permissionManager,
         externalChatWritePort, messageActions, generationCoordinator, promptEngine,
+        pendingEngineRequest = { it in pendingEngineSessions.value },
+        stopMain = ::stopGeneration,
     )
     private val images = ChatImageActions(viewModelScope, _uiState, dataStore, sessionRuntime, imageGenCoordinator)
-    private val memory = ChatMemoryActions(viewModelScope, _uiState, sessionRuntime, memoryService)
+    private val memory = ChatMemoryActions(viewModelScope, _uiState, sessionRuntime, memoryService, pluginHub)
     private val sessions = ChatSessionController(
         viewModelScope, _uiState, dataStore, sessionRuntime, promptEngine, extensionHost, tavern, memory, images,
         deleteRelatedData = { id ->
@@ -191,6 +218,10 @@ class ChatViewModel(
     )
 
     init {
+        // Keep native endpoints alive across navigation, chat UI replacement and activity recreation.
+        if (liveChatState != null) {
+            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { engine.publish(liveChatState) }
+        }
         // Media auto-generation records follow the live session: load on switch, clear on close.
         viewModelScope.launch {
             _uiState.map { it.currentSession?.id }.distinctUntilChanged().collect { sessionId ->
@@ -211,16 +242,23 @@ class ChatViewModel(
             }
         }
 
+        if (pluginHub != null) {
+            viewModelScope.launch {
+                combine(pluginHub.profileStore.state, pluginHub.permissionStore.state, pluginHub.servicesSnapshot) { _, _, _ ->
+                    imageGenCoordinator.mediaSelection()
+                }.distinctUntilChanged().collectLatest { images.refreshImageGenAvailability() }
+            }
+        }
         tavern.bind()
         ChatDataObserver(
             viewModelScope, _uiState, dataStore, secretStore, sessionRuntime, runtimeResolver, tavern, images,
         ).start()
     }
 
-    fun selectCharacter(characterId: String) = sessions.selectCharacter(characterId)
+    fun selectCharacter(characterId: String) = engine.submit(ChatEngineCommand.SelectCharacter(characterId))
     fun deselectCharacter() = sessions.deselectCharacter()
-    fun createNewSession() = sessions.createNewSession()
-    fun switchSession(sessionId: String) = sessions.switchSession(sessionId)
+    fun createNewSession() = engine.submit(ChatEngineCommand.CreateSession)
+    fun switchSession(sessionId: String) = engine.submit(ChatEngineCommand.SwitchSession(sessionId))
     fun refreshSessions() = sessions.refreshSessions()
     fun renameSession(sessionId: String, title: String) = sessions.renameSession(sessionId, title)
     fun deleteSessions(sessionIds: Collection<String>) = sessions.deleteSessions(sessionIds)
@@ -247,42 +285,66 @@ class ChatViewModel(
         )
     }
 
-    fun sendMessage(text: String, attachments: List<Attachment> = emptyList()): Boolean {
-        // 与消息编辑/滑动删除一致的门禁：会话切换/删除进行中不接受发送。
-        if (_uiState.value.isLoading) return false
-        return sendMessageWithRole(text, attachments, MessageRole.User)
+    suspend fun sendMessage(text: String, attachments: List<Attachment> = emptyList()): Boolean =
+        engine.dispatch(ChatEngineCommand.Send(text, attachments))
+
+    suspend fun regenerateResponse(messageId: String): Boolean =
+        engine.dispatch(ChatEngineCommand.Regenerate(messageId))
+
+    fun stopGeneration() = engine.submit(ChatEngineCommand.Stop)
+
+    // This is the endpoint of Tellev's official engine. Never route back to the public UI methods.
+    private fun executeOfficialCommand(command: ChatEngineCommand): Boolean {
+        when (command) {
+            is ChatEngineCommand.Send -> {
+                if (_uiState.value.isLoading) return false
+                if (command.editMessageId != null) return editAndRegenerate(command)
+                return sendNative(command)
+            }
+            is ChatEngineCommand.Regenerate -> return generationCoordinator.regenerateResponse(
+                messageId = command.messageId,
+                uiState = _uiState,
+                scope = viewModelScope,
+                characterScriptJob = tavern.characterScriptJob,
+            )
+            ChatEngineCommand.Stop -> generationCoordinator.stopGeneration(_uiState, viewModelScope)
+            is ChatEngineCommand.SelectCharacter -> sessions.selectCharacter(command.characterId)
+            is ChatEngineCommand.SwitchSession -> sessions.switchSession(command.sessionId)
+            ChatEngineCommand.CreateSession -> sessions.createNewSession()
+        }
+        return true
     }
 
-    private fun sendMessageWithRole(
-        text: String,
-        attachments: List<Attachment>,
-        messageRole: MessageRole,
-        regenerationMessageId: String? = null,
-        regexIsEdit: Boolean = false,
-    ): Boolean {
-        return generationCoordinator.sendMessageWithRole(
-            text = text,
-            attachments = attachments,
-            messageRole = messageRole,
-            regenerationMessageId = regenerationMessageId,
-            regexIsEdit = regexIsEdit,
+    private fun sendNative(command: ChatEngineCommand.Send): Boolean =
+        generationCoordinator.sendMessageWithRole(
+            text = command.text,
+            attachments = command.attachments,
+            messageRole = command.role,
+            regexIsEdit = command.editMessageId != null,
             uiState = _uiState,
             scope = viewModelScope,
             characterScriptJob = tavern.characterScriptJob,
         )
-    }
 
-    fun regenerateResponse(messageId: String): Boolean {
-        return generationCoordinator.regenerateResponse(
-            messageId = messageId,
-            uiState = _uiState,
-            scope = viewModelScope,
-            characterScriptJob = tavern.characterScriptJob,
-        )
-    }
-
-    fun stopGeneration() {
-        generationCoordinator.stopGeneration(_uiState, viewModelScope)
+    private fun editAndRegenerate(command: ChatEngineCommand.Send): Boolean {
+        val base = _uiState.value.currentSession ?: return false
+        val index = base.messages.indexOfFirst { it.id == command.editMessageId && it.role == MessageRole.User }
+        if (index < 0 || _uiState.value.isGenerating) return false
+        val updated = editedChatMessage(base.messages[index], command.text)
+        val reportError: (String) -> Unit = { error -> _uiState.update { it.copy(error = error) } }
+        val commit = sessionRuntime.scheduleUiMutation(
+            base, base.copy(messages = base.messages.take(index)),
+            onSessionUpdated = _uiState::applySessionUpdate,
+            onError = reportError,
+        ) ?: return false
+        sessionRuntime.launchAfterCommit(viewModelScope, commit, reportError) {
+            if (_uiState.value.currentSession?.id != base.id) return@launchAfterCommit
+            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_EDITED, index)
+            ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_UPDATED, index)
+            ChatTavernAdapter.emitRenderedEventForMessage(extensionHost, index, updated, "edit")
+            sendNative(command)
+        }
+        return true
     }
 
     fun swipeMessage(messageIndex: Int, direction: Int) {
@@ -323,20 +385,8 @@ class ChatViewModel(
                     mediaCoordinator.onMessageFinalized(hookSession, updated.id)
                 }
             },
-            onUserMessageEdit = { baseSession, trimmedSession, trimmedMessages, rawContent, attachments, updatedMessage ->
-                val reportError: (String) -> Unit = { error -> _uiState.update { it.copy(error = error) } }
-                val commit = sessionRuntime.scheduleUiMutation(
-                    baseSession, trimmedSession,
-                    onSessionUpdated = _uiState::applySessionUpdate,
-                    onError = reportError,
-                )
-                if (commit != null) sessionRuntime.launchAfterCommit(viewModelScope, commit, reportError) {
-                    if (_uiState.value.currentSession?.id != baseSession.id) return@launchAfterCommit
-                    ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_EDITED, messageIndex)
-                    ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.MESSAGE_UPDATED, messageIndex)
-                    ChatTavernAdapter.emitRenderedEventForMessage(extensionHost, messageIndex, updatedMessage, "edit")
-                    sendMessageWithRole(rawContent, attachments, MessageRole.User, regexIsEdit = true)
-                }
+            onUserMessageEdit = { _, _, _, rawContent, attachments, message ->
+                engine.submit(ChatEngineCommand.Send(rawContent, attachments, editMessageId = message.id))
             },
         )
     }
@@ -411,6 +461,7 @@ class ChatViewModel(
         token: RuntimeToken?,
     ) {
         ChatTavernAdapter.handleTavernMessageRequest(
+            pluginHub = pluginHub,
             operation = operation,
             payloadJson = payloadJson,
             onSetInput = onSetInput,
@@ -423,12 +474,12 @@ class ChatViewModel(
             promptEngine = promptEngine,
             dataStore = dataStore,
             characterScriptJob = tavern.characterScriptJob,
-            loadedCharacterScriptExtensionId = tavern.loadedCharacterScriptExtensionId,
+            loadedCharacterScriptExtensionId = { tavern.loadedCharacterScriptExtensionId },
             messageActions = messageActions,
             onDeleteMessage = ::deleteMessage,
-            onSendMessage = ::sendMessage,
+            onSendMessage = { sendMessage(it) },
             onSendMessageWithRole = { text, attachments, role ->
-                sendMessageWithRole(text, attachments, role)
+                engine.dispatch(ChatEngineCommand.Send(text, attachments, role))
             },
         )
     }
@@ -449,6 +500,9 @@ class ChatViewModelFactory(
     private val externalChatWritePort: MutableExternalChatWritePort? = null,
     private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
+    private val pluginHub: PluginHub? = null,
+    private val sharedMemoryService: MemoryService? = null,
+    private val liveChatState: LiveChatStateBridge? = null,
 ) : androidx.lifecycle.ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -463,6 +517,9 @@ class ChatViewModelFactory(
                 externalChatWritePort = externalChatWritePort,
                 extraActiveWorldBooks = extraActiveWorldBooks,
                 mediaSettingsChanges = mediaSettingsChanges,
+                pluginHub = pluginHub,
+                sharedMemoryService = sharedMemoryService,
+                liveChatState = liveChatState,
             ) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")

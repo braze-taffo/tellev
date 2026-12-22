@@ -12,6 +12,20 @@ import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.media.migrateLegacyComfyImageConfig
+import app.tellev.core.memory.MemoryService
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginManager
+import app.tellev.core.plugin.PluginPackageInstaller
+import app.tellev.core.plugin.PluginPermissionStore
+import app.tellev.core.plugin.PluginProfileStore
+import app.tellev.core.plugin.PluginResourceRegistry
+import app.tellev.core.plugin.PluginStorageManager
+import app.tellev.core.plugin.PluginUiNavigator
+import app.tellev.core.plugin.QuickJsPluginRuntimeFactory
+import app.tellev.core.plugin.builtin.LiveChatStateBridge
+import app.tellev.core.plugin.builtin.OfficialBuiltinPlugins
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import kotlinx.serialization.json.JsonObject
 import app.tellev.core.wechat.WechatComms
 import app.tellev.core.wechat.WechatSettingsStore
 import app.tellev.core.wechat.WechatStore
@@ -73,6 +87,13 @@ class TellevGraph private constructor(
     val extensionSettingsStore: ExtensionSettingsStore,
     val appPreferences: AppPreferences,
     val updateChecker: UpdateChecker,
+    val liveChatState: LiveChatStateBridge,
+    val pluginHub: PluginHub,
+    val pluginManager: PluginManager,
+    val sharedMediaSettingsStore: MediaGenSettingsStore,
+    val sharedMediaRunner: MediaGenerationRunner,
+    val sharedMemoryService: MemoryService,
+    val pluginPageRequests: MutableSharedFlow<Triple<String, String, JsonObject>>,
 ) {
     val importedCardSignal = MutableStateFlow(0L)
 
@@ -92,38 +113,52 @@ class TellevGraph private constructor(
         WechatStoryBridge(
             wechatStore,
             wechatSettingsStore,
-            enabled = { appPreferences.wechatEnabled },
+            enabled = {
+                appPreferences.wechatEnabled && app.tellev.core.plugin.capabilities.canShareWechatStory(pluginHub)
+            },
         )
     }
     val wechatComms by lazy {
         WechatComms(
             dataStore = dataStore,
             providerRegistry = providerRegistry,
+            pluginHub = pluginHub,
             secretStore = secretStore,
             settingsStore = wechatSettingsStore,
             store = wechatStore,
-            mediaRunner = MediaGenerationRunner(
-                dataStore,
-                providerRegistry,
-                secretStore,
-                MediaGenSettingsStore(extensionSettingsStore, secretStore),
-                AndroidMediaPosterExtractor,
-            ),
-            mediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore, secretStore),
-            enabled = { appPreferences.wechatEnabled },
+            mediaRunner = sharedMediaRunner,
+            mediaSettingsStore = sharedMediaSettingsStore,
+            enabled = {
+                appPreferences.wechatEnabled && wechatPluginActiveFlow.value &&
+                    app.tellev.core.plugin.capabilities.nativeWechatAccessible(pluginHub)
+            },
         )
     }
 
     /**
-     * 「使用微信」总开关的运行时镜像（同 themeModeFlow 的模式）：设置页开关写
-     * [setWechatEnabled]，微信 ViewModel 与微信页面收集它即时生效。
+     * 「使用微信」用户设置总开关的运行时镜像：仅由用户在设置页修改 [setWechatEnabled]。
      */
     val wechatEnabledFlow = MutableStateFlow(appPreferences.wechatEnabled)
+
+    /**
+     * `tellev.wechat` 插件启用态镜像：仅由插件启停驱动，绝不覆盖用户原有关闭偏好。
+     */
+    val wechatPluginActiveFlow = MutableStateFlow(false)
+
+    /** 微信实际生效开关 = 用户设置开关 && 插件启用态。 */
+    val wechatEffectiveEnabledFlow = MutableStateFlow(false)
 
     /** Persist the WeChat master switch and push it to every reader. */
     fun setWechatEnabled(value: Boolean) {
         appPreferences.wechatEnabled = value
         wechatEnabledFlow.value = value
+        wechatEffectiveEnabledFlow.value = value && wechatPluginActiveFlow.value
+    }
+
+    /** 更新微信插件运行时状态，保留用户原有关闭/开启设置不被覆盖。 */
+    fun setWechatPluginActive(active: Boolean) {
+        wechatPluginActiveFlow.value = active
+        wechatEffectiveEnabledFlow.value = appPreferences.wechatEnabled && active
     }
 
     /**
@@ -168,9 +203,23 @@ class TellevGraph private constructor(
             val layout = StDirectoryLayout.fromRoot(root)
 
             val macroEngine = DefaultMacroEngine()
-            val templateEvaluator = app.tellev.core.prompt.WebViewTemplateEvaluator(context)
-            val promptEngine = DefaultPromptEngine(macroEngine,
-                app.tellev.core.prompt.DefaultPromptTemplateProcessor(javascriptEvaluator = templateEvaluator))
+            var pluginHubRef: PluginHub? = null
+            val templatePlugins = app.tellev.core.plugin.builtin.TemplateCompatPlugins(
+                app.tellev.core.prompt.WebViewTemplateEvaluator(context),
+            ) { pluginHubRef }
+            val rawPromptEngine = DefaultPromptEngine(
+                macroEngine,
+                app.tellev.core.prompt.DefaultPromptTemplateProcessor(
+                    javascriptEvaluator = templatePlugins,
+                    pluginEnabled = { templatePlugins.ejsEnabled() },
+                ),
+            )
+            val liveChatState = LiveChatStateBridge()
+            val promptEngine: PromptEngine = PluginAwarePromptEngine(
+                delegate = rawPromptEngine,
+                sessionIdProvider = { liveChatState.current().session?.id },
+                hubProvider = { pluginHubRef },
+            )
             // One shared client for every provider HTTP call (chat streaming,
             // image generation, TTS, translation) with uniform 5-minute
             // timeouts: reasoning models can stay silent between SSE bytes
@@ -299,7 +348,7 @@ class TellevGraph private constructor(
                 settingsKey = WebViewJsExtensionHost.TAVERN_HELPER_VARS_KEY,
             )
             (macroEngine as? DefaultMacroEngine)?.variableStore = variableStore
-            val extensionHost = WebViewJsExtensionHost(
+            val rawExtensionHost = WebViewJsExtensionHost(
                 context = context,
                 scope = extensionScope,
                 apiRouter = apiRouter,
@@ -309,8 +358,8 @@ class TellevGraph private constructor(
                 variableStore = variableStore,
             )
             extensionSettingsStore.compat.onApplied = { settings ->
-                (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(settings.ejs)
-                extensionHost.updateCompatModuleSettings(settings.ejs, settings.helper)
+                rawPromptEngine.updateEjsSettings(settings.ejs)
+                rawExtensionHost.updateCompatModuleSettings(settings.ejs, settings.helper)
             }
             // Load persisted extension runtime state even when the user only
             // uses native prompt templates and never loads a JavaScript module.
@@ -327,18 +376,71 @@ class TellevGraph private constructor(
                 extensionSettingsStore.compat.snapshot()
             }
 
+            // ── Tellev Next-Gen Plugin Platform (Everything is a Plugin) ──
+            val sharedMediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore, secretStore)
+            val sharedMediaRunner = MediaGenerationRunner(
+                dataStore = dataStore,
+                providerRegistry = providerRegistry,
+                secretStore = secretStore,
+                settingsStore = sharedMediaSettingsStore,
+                posterExtractor = AndroidMediaPosterExtractor,
+            )
+            val pluginPageRequests = MutableSharedFlow<Triple<String, String, JsonObject>>(extraBufferCapacity = 8)
+
+            val pluginsRoot = layout.root.resolve("plugins")
+            val pluginPermissions = PluginPermissionStore(pluginsRoot.resolve("_state"))
+            val pluginProfiles = PluginProfileStore(pluginsRoot.resolve("_state"))
+            val pluginStorage = PluginStorageManager(pluginsRoot.resolve("_data"), pluginPermissions)
+            val pluginResources = PluginResourceRegistry(pluginsRoot.resolve("_resources"), pluginPermissions)
+            val pluginHub = PluginHub(
+                permissionStore = pluginPermissions,
+                profileStore = pluginProfiles,
+                storageManager = pluginStorage,
+                resourceRegistry = pluginResources,
+                rootScope = extensionScope,
+            )
+            pluginHubRef = pluginHub
+            val extensionHost = app.tellev.core.plugin.builtin.StCompatPlugins(
+                rawExtensionHost, pluginHub, extensionScope,
+            )
+            val sharedMemoryService = MemoryService(dataStore, providerRegistry, secretStore, pluginHub)
+
+            lateinit var pluginManager: PluginManager
+            val pluginInstaller = PluginPackageInstaller(
+                installedRoot = pluginsRoot.resolve("installed"),
+                stagingRoot = pluginsRoot.resolve("_staging"),
+                permissionStore = pluginPermissions,
+                storageManager = pluginStorage,
+                officialPluginIdsProvider = { pluginManager.officialPluginIds() },
+            )
+            pluginManager = PluginManager(
+                hub = pluginHub,
+                installer = pluginInstaller,
+                jsRuntimeFactory = QuickJsPluginRuntimeFactory(),
+                uiNavigator = PluginUiNavigator { pid, page, params ->
+                    pluginPageRequests.tryEmit(Triple(pid, page, params))
+                },
+                logger = { level, pid, msg ->
+                    when (level) {
+                        "error" -> android.util.Log.e("tellev-plugin", "[$pid] $msg")
+                        "warn" -> android.util.Log.w("tellev-plugin", "[$pid] $msg")
+                        else -> android.util.Log.i("tellev-plugin", "[$pid] $msg")
+                    }
+                },
+            )
+
             // One-time: fold the legacy single-workflow ComfyUI image config into the default
             // media preset (the ComfyUI settings tab is now backed by media presets).
             extensionScope.launch {
                 runCatching {
                     migrateLegacyComfyImageConfig(
                         secretStore,
-                        MediaGenSettingsStore(extensionSettingsStore, secretStore),
+                        sharedMediaSettingsStore,
                     )
                 }
             }
 
-            return TellevGraph(
+            val graph = TellevGraph(
                 dataStore = dataStore,
                 providerRegistry = providerRegistry,
                 secretStore = secretStore,
@@ -350,7 +452,55 @@ class TellevGraph private constructor(
                 extensionSettingsStore = extensionSettingsStore,
                 appPreferences = appPreferences,
                 updateChecker = updateChecker,
+                liveChatState = liveChatState,
+                pluginHub = pluginHub,
+                pluginManager = pluginManager,
+                sharedMediaSettingsStore = sharedMediaSettingsStore,
+                sharedMediaRunner = sharedMediaRunner,
+                sharedMemoryService = sharedMemoryService,
+                pluginPageRequests = pluginPageRequests,
             )
+
+            OfficialBuiltinPlugins.registerAll(
+                manager = pluginManager,
+                dataStore = dataStore,
+                secretStore = secretStore,
+                providerRegistry = providerRegistry,
+                rawPromptEngine = rawPromptEngine,
+                extensionSettingsStore = extensionSettingsStore,
+                variableStore = variableStore,
+                liveChatState = liveChatState,
+                sharedMediaRunner = sharedMediaRunner,
+                sharedMediaSettingsStore = sharedMediaSettingsStore,
+                memoryService = sharedMemoryService,
+                wechatStore = graph.wechatStore,
+                wechatComms = graph.wechatComms,
+                onWechatPluginActiveChanged = { active -> graph.setWechatPluginActive(active) },
+                themeStateProvider = { graph.themeModeFlow.value.name to graph.themeAccentFlow.value.name },
+            )
+
+            pluginManager.registerBuiltinNative(app.tellev.feature.settings.settingsPlugin(graph))
+            app.tellev.feature.settings.registerSettingsCapabilities(graph, context.applicationContext)
+            app.tellev.core.plugin.capabilities.registerLibraryCapabilities(graph, context.applicationContext)
+            app.tellev.core.plugin.capabilities.registerSocialCapabilities(graph)
+            app.tellev.core.plugin.capabilities.NetworkCapability().register(pluginHub)
+            app.tellev.core.plugin.capabilities.registerCompatCapability(pluginHub, context.applicationContext)
+            templatePlugins.register(pluginManager)
+            extensionHost.register(pluginManager)
+
+            extensionScope.launch {
+                runCatching {
+                    pluginManager.bootstrap(OfficialBuiltinPlugins.officialDefaultProfile(pluginManager))
+                }.onFailure { err ->
+                    android.util.Log.e("tellev-plugin", "Plugin platform bootstrap failed", err)
+                    pluginProfiles.recordBootFailure(err.message ?: "插件平台启动异常")
+                    pluginManager.enterRecoveryMode("插件平台启动异常：${err.message}")
+                }.also {
+                    pluginManager.permissionReview.finish()
+                }
+            }
+
+            return graph
         }
     }
 }

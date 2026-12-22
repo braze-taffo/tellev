@@ -123,6 +123,17 @@ class WebViewTemplateEvaluator(private val context: Context) : PromptTemplateJsB
         }
     }
 
+    internal suspend fun release() = mutex.withLock {
+        withContext(Dispatchers.Main.immediate) {
+            view?.apply {
+                removeJavascriptInterface("TemplateNative")
+                stopLoading()
+                destroy()
+            }
+            view = null
+        }
+    }
+
     private inner class Bridge {
         @JavascriptInterface fun ready() { ready.complete(Unit) }
         @JavascriptInterface fun complete(id: String, ok: Boolean, value: String) {

@@ -41,6 +41,8 @@ class WechatStoryBridge(
             settings.promptText(WechatPromptSlot.STORY), data, settings.storyInjectMaxMessages, settings.storyInjectMaxMoments,
             settings.slotTier(WechatPromptSlot.STORY),
         ) ?: return null
+        // A routing or permission change may have happened while loading the phone.
+        if (!enabled()) return null
         return WorldBook(
             id = STORY_BOOK_ID,
             name = STORY_BOOK_NAME,

@@ -1,0 +1,37 @@
+{
+  "id": "community.phone",
+  "name": "青邮 · 模拟微信",
+  "description": "接管模拟微信页面。管理联系人、查看和写入会话、生成头像，也可以打开完整的手机面板。",
+  "version": "1.0.2",
+  "minHostVersion": "1.7.2",
+  "ui": "index.html",
+  "provides": [
+    "social.wechat.ui"
+  ],
+  "optional": [
+    "host.wechat",
+    "host.resources",
+    "host.panel",
+    "image.generate",
+    "llm.generate"
+  ],
+  "permissions": [
+    "ui.register",
+    "service.call",
+    "storage",
+    "service.replace",
+    "wechat.read",
+    "wechat.write",
+    "media",
+    "chat.read",
+    "prompt.modify",
+    "character.read",
+    "worldbook.read",
+    "llm.invoke",
+    "network",
+    "settings.manage",
+    "provider.manage",
+    "secrets.manage"
+  ],
+  "lifecycle": "on_demand"
+}

@@ -7,6 +7,9 @@ import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBook
 import app.tellev.core.prompt.TavernInitVariables
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.builtin.TemplateCompatPlugins
 import app.tellev.core.prompt.ChatTextProcessing
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptEngine
@@ -79,25 +82,29 @@ internal object ChatSessionInit {
         val initialized = withContext(Dispatchers.Default) { session.withTavernInitVariables(
             character = character,
             worldBooks = listOfNotNull(character.characterBook),
+            hub = (promptEngine as? PluginAwarePromptEngine)?.compatibilityHub(),
         ).withProcessedGreeting(character, personaName, promptEngine, preset, regexScripts) }
         dataStore.saveChatSession(initialized)
         return dataStore.readChatSession(initialized.id)
     }
 
-    fun ChatSession.withTavernInitVariables(
+    suspend fun ChatSession.withTavernInitVariables(
         character: CharacterCard,
         worldBooks: List<WorldBook>,
+        hub: PluginHub? = null,
     ): ChatSession {
-        if (CharacterTavernHelperScripts.extract(character).any { it.content.contains("MagVarUpdate/") }) return this
+        if (hub != null && !TemplateCompatPlugins.mvuEnabled(hub)) return this
+        if ((hub == null || TemplateCompatPlugins.shouldUseNativeMvu(hub)) &&
+            CharacterTavernHelperScripts.extract(character).any { it.content.contains("MagVarUpdate/") }
+        ) return this
         if (messages.any { message ->
                 (message.variables.getOrNull(message.swipeIndex) as? JsonObject)?.containsKey("stat_data") == true
             }
         ) {
             return this
         }
-        val initial = TavernInitVariables.extractMessageVariables(
-            if (worldBooks.isNotEmpty()) worldBooks else listOfNotNull(character.characterBook),
-        ) ?: return this
+        val source = TavernInitVariables.source(worldBooks.ifEmpty { listOfNotNull(character.characterBook) }) ?: return this
+        val initial = TemplateCompatPlugins.initializeVariables(hub, id, source) ?: return this
         if (messages.isEmpty()) return this
 
         val targetIndex = messages.indexOfFirst {

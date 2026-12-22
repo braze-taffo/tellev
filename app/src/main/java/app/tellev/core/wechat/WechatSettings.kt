@@ -119,17 +119,21 @@ data class WechatSettings(
 class WechatSettingsStore(private val settingsStore: ExtensionSettingsStore) {
 
     /** The stored settings, or the defaults when there is nothing stored or it fails to read. */
-    suspend fun load(): WechatSettings = runCatching {
+    suspend fun load(): WechatSettings = runCatching { loadStrict() }.getOrDefault(WechatSettings())
+
+    internal suspend fun loadStrict(): WechatSettings {
         val root = settingsStore.getSettings(EXTENSION_ID)
-        val element = root[SETTINGS_KEY] ?: return@runCatching WechatSettings()
-        json.decodeFromJsonElement(WechatSettings.serializer(), element.jsonObject)
-    }.getOrDefault(WechatSettings())
+        val element = root[SETTINGS_KEY] ?: return WechatSettings()
+        return json.decodeFromJsonElement(WechatSettings.serializer(), element.jsonObject)
+    }
 
     suspend fun save(settings: WechatSettings) {
         val root = settingsStore.getSettings(EXTENSION_ID)
         val merged = JsonObject(
             root.toMutableMap().apply {
-                put(SETTINGS_KEY, json.encodeToJsonElement(WechatSettings.serializer(), settings))
+                val old = root[SETTINGS_KEY]?.jsonObject.orEmpty()
+                val next = json.encodeToJsonElement(WechatSettings.serializer(), settings).jsonObject
+                put(SETTINGS_KEY, JsonObject(old + next))
             }
         )
         settingsStore.saveSettings(EXTENSION_ID, merged)

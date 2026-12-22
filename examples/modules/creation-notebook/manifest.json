@@ -1,0 +1,11 @@
+{
+  "id": "community.creation-notebook",
+  "name": "创作手记",
+  "version": "1.0.0",
+  "description": "替换创作页，用独立草稿记录构思。生成服务由用户在插件中心选择。",
+  "ui": "index.html",
+  "provides": ["creation.ui"],
+  "optional": ["creation.generate"],
+  "permissions": ["ui.register", "service.replace", "service.call", "llm.invoke", "storage", "character.read"],
+  "lifecycle": "on_demand"
+}

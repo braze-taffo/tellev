@@ -185,7 +185,11 @@ fun CreationHomeScreen(
                     title = stringResource(R.string.crs_new_character),
                     description = stringResource(R.string.crs_new_character_desc),
                     enabled = !state.busy,
-                    onClick = { viewModel.start(CreationKind.Character); onOpenEditor() },
+                    onClick = {
+                        val before = viewModel.state.value.current?.id
+                        viewModel.start(CreationKind.Character)
+                        if (viewModel.state.value.current?.id != before) onOpenEditor()
+                    },
                 )
                 CreationStartCard(
                     modifier = Modifier.weight(1f),
@@ -193,7 +197,11 @@ fun CreationHomeScreen(
                     title = stringResource(R.string.crs_new_worldbook),
                     description = stringResource(R.string.crs_new_worldbook_desc),
                     enabled = !state.busy,
-                    onClick = { viewModel.start(CreationKind.WorldBook); onOpenEditor() },
+                    onClick = {
+                        val before = viewModel.state.value.current?.id
+                        viewModel.start(CreationKind.WorldBook)
+                        if (viewModel.state.value.current?.id != before) onOpenEditor()
+                    },
                 )
             }
             }
@@ -287,6 +295,7 @@ fun CreationEditorScreen(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = false)
                     context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                         ?: error(context.getString(R.string.crs_error_write_file))
                 }
@@ -315,6 +324,7 @@ fun CreationEditorScreen(
         if (uri != null) scope.launch {
             try {
                 val source = withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = true)
                     context.contentResolver.openInputStream(uri)?.use { it.readBounded(12_000_001) }
                 } ?: error(context.getString(R.string.crs_error_read_image))
                 require(source.size <= 12_000_000) { context.getString(R.string.crs_error_image_too_large) }
@@ -1098,6 +1108,7 @@ private fun WorldDraftEditor(
         if (uri != null) scope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = true)
                     context.contentResolver.openInputStream(uri)?.use { it.readBounded(12_000_001) }
                 } ?: error(context.getString(R.string.crs_error_read_source))
                 require(bytes.size <= 12_000_000) { context.getString(R.string.crs_error_file_too_large) }

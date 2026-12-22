@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Tellev 卡片工作台主界面</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #16181d;
+      --muted: #667085;
+      --accent: #3b66f5;
+      --border: rgba(15, 23, 42, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111318;
+        --card: #1b1f27;
+        --text: #f3f5f8;
+        --muted: #98a2b3;
+        --accent: #6c92ff;
+        --border: rgba(255, 255, 255, 0.09);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+    }
+    .card h3 { margin: 0 0 4px; font-size: 15px; }
+    .card p { margin: 0; font-size: 12px; color: var(--muted); }
+    .section-title { font-size: 13px; color: var(--muted); margin: 16px 0 8px; font-weight: 600; }
+    .plugin-list { display: flex; flex-direction: column; gap: 8px; }
+    .row {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    button {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div style="font-size: 20px; font-weight: 700;">Tellev 工作台</div>
+      <div style="font-size: 12px; color: var(--muted);">由第三方主界面插件 community.alt-shell 提供</div>
+    </div>
+    <span class="badge">app.home 已替换</span>
+  </div>
+
+  <div class="grid">
+    <div class="card" onclick="openRoute('chat')">
+      <h3>正文聊天</h3>
+      <p>进入当前角色会话</p>
+    </div>
+    <div class="card" onclick="openRoute('wechat')">
+      <h3>模拟微信</h3>
+      <p>打开原生微信模块</p>
+    </div>
+    <div class="card" onclick="openRoute('characters')">
+      <h3>角色库</h3>
+      <p>管理与切换角色卡</p>
+    </div>
+    <div class="card" onclick="openRoute('world')">
+      <h3>世界书</h3>
+      <p>编辑设定与触发词</p>
+    </div>
+    <div class="card" onclick="openRoute('plugins')">
+      <h3>插件管理</h3>
+      <p>切换主界面 / 服务连接</p>
+    </div>
+    <div class="card" onclick="openRoute('settings')">
+      <h3>系统设置</h3>
+      <p>模型、外观与多语言</p>
+    </div>
+  </div>
+
+  <div class="section-title">已安装的独立应用插件</div>
+  <div id="pluginApps" class="plugin-list">
+    <div class="row"><span style="color:var(--muted);font-size:13px;">正在读取插件列表...</span></div>
+  </div>
+
+  <div class="section-title">故障恢复与切换</div>
+  <div class="row">
+    <div>
+      <div style="font-size:14px;font-weight:600;">随时可退回原生恢复页</div>
+      <div style="font-size:12px;color:var(--muted);">无需担心第三方主界面锁死应用</div>
+    </div>
+    <button onclick="openRoute('recovery')">恢复模式</button>
+  </div>
+
+  <script>
+    function openRoute(route) {
+      if (window.tellev && window.tellev.ui) {
+        window.tellev.ui.openHostRoute(route);
+      }
+    }
+    async function loadPlugins() {
+      const box = document.getElementById("pluginApps");
+      if (!window.tellev || !window.tellev.plugins) return;
+      try {
+        const list = await window.tellev.plugins.list();
+        const apps = list.filter((p) => p.enabled && p.ui && p.id !== "community.alt-shell");
+        if (!apps.length) {
+          box.innerHTML = '<div class="row"><span style="color:var(--muted);font-size:13px;">暂无其他带独立页面的已启用插件</span></div>';
+          return;
+        }
+        box.innerHTML = "";
+        for (const p of apps) {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.innerHTML = `<div><div style="font-size:14px;font-weight:600;">${p.name}</div><div style="font-size:12px;color:var(--muted);">${p.id} · v${p.version}</div></div>`;
+          const btn = document.createElement("button");
+          btn.className = "primary";
+          btn.textContent = "打开";
+          btn.onclick = () => window.tellev.ui.openPlugin(p.id, p.ui);
+          row.appendChild(btn);
+          box.appendChild(row);
+        }
+      } catch (e) {
+        box.innerHTML = `<div class="row"><span style="color:#d92d20;font-size:13px;">读取失败：${e.message || e}</span></div>`;
+      }
+    }
+    loadPlugins();
+  </script>
+</body>
+</html>

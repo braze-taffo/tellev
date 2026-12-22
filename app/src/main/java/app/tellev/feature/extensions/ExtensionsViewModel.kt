@@ -237,9 +237,12 @@ class ExtensionsViewModel(
                         return@runCatching
                     }
                     permissionManager.grantAll(id, safePermissions)
-                    extensionHost.load(manifest, script)
-                    updateRuntimeLoadedState(id, loaded = true)
-                    updateExtension(id) { it.copy(loaded = true) }
+                    val handle = extensionHost.load(manifest, script)
+                    updateRuntimeLoadedState(id, loaded = handle.loaded)
+                    updateExtension(id) { it.copy(loaded = handle.loaded) }
+                    if (!handle.loaded) {
+                        _uiState.update { it.copy(error = UiStrings.get(S.extvm_toggle_failed, "compat.st")) }
+                    }
                 }
             }.onFailure { e ->
                 recordLocalFailure(id, UiStrings.get(S.extvm_toggle_failed, e.message ?: e::class.simpleName))

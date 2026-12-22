@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>剧场视觉小说聊天界面</title>
+  <style>
+    :root {
+      --bg: #11131d;
+      --stage: linear-gradient(180deg, #1b1f33 0%, #101320 100%);
+      --card: rgba(30, 35, 56, 0.92);
+      --user-card: rgba(56, 189, 248, 0.16);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-2: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; }
+    .app { display: flex; flex-direction: column; height: 100%; background: var(--stage); }
+    .header {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(15, 18, 30, 0.9);
+    }
+    .title-wrap { min-width: 0; }
+    .char-name { font-size: 16px; font-weight: 700; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .session-meta { font-size: 11px; color: var(--muted); }
+    .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .btn-ghost {
+      border: 1px solid var(--border); background: transparent; color: var(--text);
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer;
+    }
+    .stage { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .load-more { align-self: center; margin-bottom: 4px; }
+    .vn-box {
+      border: 1px solid var(--border); border-radius: 14px; padding: 11px 14px;
+      background: var(--card); line-height: 1.6; font-size: 14px; white-space: pre-wrap; word-break: break-word;
+    }
+    .vn-box.user { background: var(--user-card); border-color: rgba(56, 189, 248, 0.35); align-self: flex-end; max-width: 92%; }
+    .vn-box.assistant { border-left: 3px solid var(--accent); align-self: stretch; }
+    .speaker { font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 4px; letter-spacing: 0.4px; }
+    .vn-box.user .speaker { color: var(--accent-2); }
+    .streaming { border-style: dashed; border-color: var(--accent); opacity: 0.96; }
+    .qr-bar {
+      display: flex; gap: 6px; overflow-x: auto; padding: 6px 12px;
+      border-top: 1px solid var(--border); background: rgba(15, 18, 30, 0.72);
+    }
+    .qr-chip {
+      flex-shrink: 0; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12);
+      color: #fde68a; border-radius: 999px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+    }
+    .dock {
+      padding: 10px 12px; border-top: 1px solid var(--border);
+      display: flex; gap: 8px; align-items: flex-end; background: rgba(15, 18, 30, 0.95);
+    }
+    textarea {
+      flex: 1; min-height: 40px; max-height: 110px; resize: none;
+      border-radius: 12px; border: 1px solid var(--border); background: #1e2438;
+      color: var(--text); padding: 9px 12px; font-size: 14px; font-family: inherit;
+    }
+    .btn-send {
+      padding: 10px 16px; border-radius: 12px; border: none;
+      background: var(--accent); color: #11131d; font-weight: 700; cursor: pointer;
+    }
+    .btn-send.stop { background: #ef4444; color: #fff; }
+    .picker { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .char-item {
+      padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--card); display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+    }
+    .banner { padding: 8px 12px; font-size: 12px; color: #fca5a5; background: rgba(239, 68, 68, 0.14); display: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title-wrap">
+        <div id="charName" class="char-name">剧场聊天界面</div>
+        <div id="sessionMeta" class="session-meta">经由 PluginHub (chat.ui) 接管</div>
+      </div>
+      <div class="header-actions">
+        <button id="switchCharBtn" class="btn-ghost">选角</button>
+        <button id="regenBtn" class="btn-ghost">重生成</button>
+      </div>
+    </div>
+    <div id="errorBanner" class="banner"></div>
+    <div id="stage" class="stage"></div>
+    <div id="qrBar" class="qr-bar" style="display:none;"></div>
+    <div class="dock">
+      <textarea id="inputBox" rows="1" placeholder="在剧场界面中输入台词或动作..."></textarea>
+      <button id="sendBtn" class="btn-send">发送</button>
+    </div>
+  </div>
+
+  <script>
+    const PAGE_SIZE = 20;
+    let currentSessionId = "";
+    let currentCharName = "";
+    let loadedMessages = [];
+    let totalMessages = 0;
+    let hasMore = false;
+    let isGenerating = false;
+    let streamingText = "";
+    let pickerVisible = false;
+
+    const stageEl = document.getElementById("stage");
+    const charNameEl = document.getElementById("charName");
+    const sessionMetaEl = document.getElementById("sessionMeta");
+    const errorEl = document.getElementById("errorBanner");
+    const qrBarEl = document.getElementById("qrBar");
+    const inputEl = document.getElementById("inputBox");
+    const sendBtn = document.getElementById("sendBtn");
+
+    function showError(msg) {
+      if (!msg) { errorEl.style.display = "none"; return; }
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+    }
+
+    function updateSendButton() {
+      sendBtn.textContent = isGenerating ? "停止" : "发送";
+      sendBtn.classList.toggle("stop", isGenerating);
+    }
+
+    function renderStage() {
+      if (pickerVisible) return;
+      stageEl.innerHTML = "";
+      if (hasMore) {
+        const moreBtn = document.createElement("button");
+        moreBtn.className = "btn-ghost load-more";
+        moreBtn.textContent = `加载更早消息（已显示 ${loadedMessages.length}/${totalMessages}）`;
+        moreBtn.onclick = loadOlder;
+        stageEl.appendChild(moreBtn);
+      }
+      if (loadedMessages.length === 0 && !isGenerating) {
+        const empty = document.createElement("div");
+        empty.className = "vn-box";
+        empty.textContent = currentSessionId
+          ? "剧场已就绪，输入台词即可开始对话。"
+          : "当前尚未选中角色，点击右上角「选角」即可开始。";
+        stageEl.appendChild(empty);
+      }
+      loadedMessages.forEach((m) => {
+        const box = document.createElement("div");
+        const isUser = m.role === "user";
+        box.className = "vn-box " + (isUser ? "user" : "assistant");
+        const sp = document.createElement("div");
+        sp.className = "speaker";
+        sp.textContent = m.name || (isUser ? "你" : (currentCharName || "角色"));
+        const body = document.createElement("div");
+        body.textContent = m.content || "";
+        box.appendChild(sp);
+        box.appendChild(body);
+        stageEl.appendChild(box);
+      });
+      if (isGenerating) {
+        const box = document.createElement("div");
+        box.className = "vn-box assistant streaming";
+        const sp = document.createElement("div");
+        sp.className = "speaker";
+        sp.textContent = (currentCharName || "角色") + " · 正在演绎...";
+        const body = document.createElement("div");
+        body.textContent = streamingText || "...";
+        box.appendChild(sp);
+        box.appendChild(body);
+        stageEl.appendChild(box);
+      }
+      stageEl.scrollTop = stageEl.scrollHeight;
+    }
+
+    async function loadQuickReplies() {
+      try {
+        const res = await window.tellev.call("quickreply.list", { sessionId: currentSessionId });
+        const list = (res && res.enabled !== false && Array.isArray(res.root)) ? res.root : [];
+        qrBarEl.innerHTML = "";
+        const leaves = list.filter((n) => !n.folder && !n.promptInput).slice(0, 8);
+        if (leaves.length === 0) { qrBarEl.style.display = "none"; return; }
+        qrBarEl.style.display = "flex";
+        leaves.forEach((node) => {
+          const btn = document.createElement("button");
+          btn.className = "qr-chip";
+          btn.textContent = node.name || node.label || "快捷回复";
+          btn.onclick = async () => {
+            const out = await window.tellev.call("quickreply.execute", {
+              nodeId: node.id,
+              fixedContent: node.fixedContent || node.content || "",
+              sessionId: currentSessionId
+            });
+            if (out && out.insertText) {
+              inputEl.value = inputEl.value ? `${inputEl.value}\n${out.insertText}` : out.insertText;
+            }
+          };
+          qrBarEl.appendChild(btn);
+        });
+      } catch (_) {
+        qrBarEl.style.display = "none";
+      }
+    }
+
+    async function loadSessionAndLatest() {
+      showError("");
+      try {
+        const cur = await window.tellev.call("chat.session.current", {});
+        isGenerating = Boolean(cur && cur.isGenerating);
+        streamingText = (cur && cur.streamingText) || "";
+        updateSendButton();
+        if (!cur || !cur.active) {
+          currentSessionId = "";
+          currentCharName = "";
+          charNameEl.textContent = "剧场聊天界面 · 未选择角色";
+          sessionMetaEl.textContent = "点击右上角「选角」进入对话";
+          await showCharacterPicker();
+          return;
+        }
+        pickerVisible = false;
+        currentSessionId = cur.id || "";
+        currentCharName = cur.characterName || "角色";
+        charNameEl.textContent = `🎭 ${currentCharName}`;
+        sessionMetaEl.textContent = `${cur.title || "当前会话"} · 共 ${cur.messageCount || 0} 楼 · 第三方 chat.ui`;
+
+        const page = await window.tellev.call("chat.history", {
+          sessionId: currentSessionId,
+          limit: PAGE_SIZE,
+          offset: 0
+        });
+        loadedMessages = (page && page.messages) || [];
+        totalMessages = (page && page.total) || loadedMessages.length;
+        hasMore = Boolean(page && page.hasMore);
+        renderStage();
+        loadQuickReplies();
+      } catch (e) {
+        showError("无法读取聊天会话，请在插件中心 → 权限页授予 chat.read / chat.write / character.read：" + e.message);
+      }
+    }
+
+    async function loadOlder() {
+      if (!currentSessionId || !hasMore) return;
+      const page = await window.tellev.call("chat.history", {
+        sessionId: currentSessionId,
+        limit: PAGE_SIZE,
+        offset: loadedMessages.length
+      });
+      const older = (page && page.messages) || [];
+      loadedMessages = older.concat(loadedMessages);
+      totalMessages = (page && page.total) || loadedMessages.length;
+      hasMore = Boolean(page && page.hasMore);
+      renderStage();
+    }
+
+    async function showCharacterPicker() {
+      pickerVisible = true;
+      stageEl.innerHTML = `<div class="picker"><div class="session-meta">正在读取角色列表...</div></div>`;
+      try {
+        const res = await window.tellev.call("character.list", {});
+        const chars = (res && res.characters) || [];
+        const wrap = document.createElement("div");
+        wrap.className = "picker";
+        if (chars.length === 0) {
+          wrap.innerHTML = `<div class="vn-box">暂无角色卡，请先在「角色」页导入或创建角色。</div>`;
+        } else {
+          chars.forEach((c) => {
+            const card = document.createElement("div");
+            card.className = "char-item";
+            card.innerHTML = `<div><strong></strong><div class="session-meta">${c.tags || c.id}</div></div><span>进入剧场 →</span>`;
+            card.querySelector("strong").textContent = c.name || c.id;
+            card.onclick = async () => {
+              try {
+                const result = await window.tellev.call("chat.engine", { action: "selectCharacter", characterId: c.id });
+                if (result.selected !== true && result.selected !== c.id) throw new Error("引擎未接受选角");
+                pickerVisible = false;
+                setTimeout(loadSessionAndLatest, 250);
+              } catch (e) {
+                showError("选角失败：" + e.message);
+              }
+            };
+            wrap.appendChild(card);
+          });
+        }
+        stageEl.innerHTML = "";
+        stageEl.appendChild(wrap);
+      } catch (e) {
+        showError("读取角色列表失败：" + e.message);
+      }
+    }
+
+    sendBtn.onclick = async () => {
+      showError("");
+      if (isGenerating) {
+        try {
+          const result = await window.tellev.call("chat.engine", { action: "stop" });
+          if (result.stopped !== true) throw new Error("引擎未停止生成");
+        } catch (e) { showError(e.message); }
+        return;
+      }
+      const text = inputEl.value.trim();
+      if (!text) return;
+      try {
+        const session = currentSessionId;
+        sendBtn.disabled = true;
+        const result = await window.tellev.call("chat.send", { text });
+        if (session !== currentSessionId) return;
+        if (result.sent !== true) throw new Error("引擎未接受消息");
+        if (inputEl.value.trim() === text) inputEl.value = "";
+        // Generation events own the running state. A quick response can finish before the RPC returns.
+      } catch (e) {
+        showError("发送失败：" + e.message);
+      } finally {
+        sendBtn.disabled = false;
+      }
+    };
+
+    document.getElementById("switchCharBtn").onclick = () => {
+      if (pickerVisible && currentSessionId) {
+        pickerVisible = false;
+        renderStage();
+      } else {
+        showCharacterPicker();
+      }
+    };
+
+    document.getElementById("regenBtn").onclick = async () => {
+      try {
+        const result = await window.tellev.call("chat.engine", { action: "regenerate" });
+        if (result.started !== true) throw new Error("引擎未接受重生成");
+      } catch (e) {
+        showError("重生成失败：" + e.message);
+      }
+    };
+
+    window.tellev.on("chat.session.changed", () => loadSessionAndLatest());
+    window.tellev.on("chat.message.saved", (ev) => {
+      const p = (ev && ev.payload) || {};
+      if (!currentSessionId || p.sessionId === currentSessionId) {
+        loadSessionAndLatest();
+      }
+    });
+    window.tellev.on("generation.started", (ev) => {
+      const p = (ev && ev.payload) || {};
+      if (!currentSessionId || p.sessionId === currentSessionId) {
+        isGenerating = true;
+        streamingText = "";
+        updateSendButton();
+        renderStage();
+      }
+    });
+    window.tellev.on("generation.delta", (ev) => {
+      const p = (ev && ev.payload) || {};
+      if (!currentSessionId || p.sessionId === currentSessionId) {
+        isGenerating = true;
+        streamingText = p.text || "";
+        updateSendButton();
+        renderStage();
+      }
+    });
+    window.tellev.on("generation.ended", () => {
+      isGenerating = false;
+      streamingText = "";
+      updateSendButton();
+      loadSessionAndLatest();
+    });
+
+    loadSessionAndLatest();
+  </script>
+</body>
+</html>

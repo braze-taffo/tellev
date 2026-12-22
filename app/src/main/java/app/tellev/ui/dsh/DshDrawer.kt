@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -164,9 +167,16 @@ fun DshDrawer(
                     }
                     Spacer(Modifier.height(4.dp))
 
+                    val repeatedNames = remember(sessions) {
+                        sessions.groupingBy { it.displayTitle }.eachCount().filterValues { it > 1 }.keys
+                    }
                     val visible = remember(sessions, query) {
-                        if (query.isBlank()) sessions
-                        else sessions.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                        val term = query.trim()
+                        if (term.isEmpty()) sessions
+                        else sessions.filter {
+                            it.displayTitle.contains(term, ignoreCase = true) ||
+                                it.title.contains(term, ignoreCase = true)
+                        }
                     }
                     if (visible.isEmpty()) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -184,6 +194,7 @@ fun DshDrawer(
                             items(shown, key = { it.id }) { session ->
                                 DshSessionRow(
                                     session = session,
+                                    showSessionTitle = session.displayTitle in repeatedNames,
                                     isCurrent = session.id == currentSessionId,
                                     onOpen = { onOpenSession(session.id) },
                                     onDelete = { onDeleteSession(session) },
@@ -261,6 +272,7 @@ fun DshDrawer(
 @Composable
 private fun DshSessionRow(
     session: ChatSessionSummary,
+    showSessionTitle: Boolean,
     isCurrent: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -274,15 +286,25 @@ private fun DshSessionRow(
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = session.displayTitle,
-            fontSize = 14.sp,
-            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-            color = Dsh.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = session.displayTitle,
+                fontSize = 14.sp,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                color = Dsh.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showSessionTitle && session.title.isNotBlank() && session.title != session.displayTitle) {
+                Text(
+                    text = session.title,
+                    fontSize = 12.sp,
+                    color = Dsh.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Spacer(Modifier.width(6.dp))
         Text(
             text = dshCompactTime(session.lastMessageAtMillis),
@@ -290,14 +312,16 @@ private fun DshSessionRow(
             color = Dsh.textTertiary,
         )
         Spacer(Modifier.width(4.dp))
-        // Deletion is confirmed by the caller.
-        Box(
-            Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
+        // Label the button itself so accessibility actions target the click handler
+        // even when the drawer is moving. The caller still confirms deletion.
+        val deleteLabel = stringResource(R.string.chat_delete_session)
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(40.dp).semantics { contentDescription = deleteLabel },
         ) {
             Icon(
                 Icons.Default.Delete,
-                contentDescription = stringResource(R.string.chat_delete_session),
+                contentDescription = null,
                 tint = Dsh.textTertiary,
                 modifier = Modifier.size(16.dp),
             )

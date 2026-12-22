@@ -1,0 +1,33 @@
+{
+  "id": "community.quick-reply",
+  "name": "动态快捷回复引擎（第三方替换示例）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第三方可替换快捷回复插件：通过 quickreply.list / save / execute 接管聊天输入栏快捷回复，支持会话轮次计数与模板参数展开。",
+  "category": "chat",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["quickreply.list", "quickreply.save", "quickreply.execute"],
+  "serviceSpecs": [
+    {
+      "name": "quickreply.list",
+      "version": "1.0.0",
+      "description": "返回第三方自定义快捷回复菜单树",
+      "replaceable": true
+    },
+    {
+      "name": "quickreply.save",
+      "version": "1.0.0",
+      "description": "保存编辑后的第三方快捷回复配置",
+      "replaceable": true
+    },
+    {
+      "name": "quickreply.execute",
+      "version": "1.0.0",
+      "description": "执行快捷回复并展开动态变量",
+      "replaceable": true
+    }
+  ],
+  "permissions": ["storage", "events", "service.call", "service.replace"],
+  "lifecycle": "on_demand"
+}

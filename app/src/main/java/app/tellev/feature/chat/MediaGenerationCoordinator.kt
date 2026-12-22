@@ -1,5 +1,7 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.capabilities.RoutedMediaGenerator
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.MediaGenSettings
@@ -38,16 +40,23 @@ internal class MediaGenerationCoordinator(
     mediaStore: MediaGenerationStore,
     private val settingsStore: MediaGenSettingsStore,
     private val scope: CoroutineScope,
+    pluginHub: PluginHub? = null,
+    private val excludedRangesProvider: (String) -> List<IntRange> = WechatReplyParser::phoneBlockRanges,
 ) {
     private val queue = MediaGenerationQueue(scope)
 
     /** Shared one-shot generation engine (also backs the settings「测试生成」tab). */
-    private val runner = MediaGenerationRunner(
+    private val nativeRunner = MediaGenerationRunner(
         dataStore = dataStore,
         providerRegistry = providerRegistry,
         secretStore = secretStore,
         settingsStore = settingsStore,
         posterExtractor = AndroidMediaPosterExtractor,
+    )
+
+    private val runner = RoutedMediaGenerator(
+        pluginHub, RoutedMediaGenerator.CHAT_CALLER, dataStore.layout, nativeRunner,
+        poster = AndroidMediaPosterExtractor,
     )
 
     private val sessions = MediaSessionRecords(dataStore, mediaStore, settingsStore, scope)
@@ -135,16 +144,16 @@ internal class MediaGenerationCoordinator(
         }
         scope.launch {
             val settings = settingsStore.load()
-            if (activeStream !== stream || !settings.enabled || !settings.comfyGenerationReady()) return@launch
+            if (activeStream !== stream || !settings.enabled || !runner.ready(settings.mediaType, settings.comfyGenerationReady())) return@launch
             val state = jobs.triggersFor(sessionId)
-            val phoneRanges = WechatReplyParser.phoneBlockRanges(text)
+            val excludedRanges = excludedRangesProvider(text)
             val tags = MediaTagScanner.scanMediaTagsMulti(
                 text,
                 settings.displayRegexes(),
                 settings.characterTags,
                 allowUnclosedBranch = false,
                 declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
-            ).filter { tag -> phoneRanges.none { tag.matchIndex in it } }
+            ).filter { tag -> excludedRanges.none { tag.matchIndex in it } }
             val now = System.currentTimeMillis()
             for (tag in tags) {
                 val tagType = settings.tagMediaType(tag.sourceIndex)
@@ -188,22 +197,21 @@ internal class MediaGenerationCoordinator(
     private suspend fun scanFinalized(session: ChatSession, messageId: String, stream: Stream?) {
         val settings = settingsStore.load()
         if (loadedSessionId == session.id) sessions.updateDisplaySettings(settings)
-        if (!settings.enabled || !settings.comfyGenerationReady() || sessions.isRetired(session.id)) return
+        if (!settings.enabled || !runner.ready(settings.mediaType, settings.comfyGenerationReady()) || sessions.isRetired(session.id)) return
         val state = jobs.triggersFor(session.id)
         val message = session.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != MessageRole.Assistant && message.role != MessageRole.Character) return
         if (message.metadata["interrupted"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true) return
         if (message.content.isBlank()) return
 
-        // Tags inside <wechat>/<moments> blocks belong to the phone (it imports the block
-        // and generates there): the story side skips them, without renumbering the rest.
-        val phoneRanges = WechatReplyParser.phoneBlockRanges(message.content)
+        // Skip content ranges exclusively claimed by other plugins (e.g. <wechat>/<moments>/<inventory>).
+        val excludedRanges = excludedRangesProvider(message.content)
         val tags = MediaTagScanner.scanMediaTagsMulti(
             message.content,
             settings.displayRegexes(),
             settings.characterTags,
             declarePattern = MediaTagScanner.declareRegexOf(settings.effectiveDeclareTags()),
-        ).filter { tag -> phoneRanges.none { tag.matchIndex in it } }
+        ).filter { tag -> excludedRanges.none { tag.matchIndex in it } }
         if (tags.isEmpty()) return
 
         val existing = sessions.rekey(session.id, messageId, tags)
@@ -340,6 +348,7 @@ internal class MediaGenerationCoordinator(
     }
 
     private fun startStreamingJob(stream: Stream, record: MediaRecord, modifiedPrompt: String) {
+        val route = runner.selection(record.mediaType)
         val job = StreamingJob(record, modifiedPrompt)
         stream.jobs[record.promptHash] = job
         _streamingRecords.update { records -> records.filterNot { it.id == record.id } + record }
@@ -356,7 +365,7 @@ internal class MediaGenerationCoordinator(
             publish(record.copy(status = MediaGenStatus.GENERATING))
             val result = runCatching {
                 check(settingsStore.load().enabled) { UiStrings.get(S.wx_avatar_media_off) }
-                runner.generate(modifiedPrompt, record.mediaType)
+                runner.generate(record.sessionId, modifiedPrompt, record.mediaType, route = route)
             }
             job.result.complete(result)
             publish(result.fold({ jobs.done(record, it) }, {

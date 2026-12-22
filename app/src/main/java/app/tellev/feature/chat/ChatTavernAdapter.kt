@@ -4,6 +4,9 @@ import app.tellev.core.extension.CharacterTavernHelperScripts
 import app.tellev.core.extension.ExtensionContextProvider
 import app.tellev.core.extension.ExtensionEvent
 import app.tellev.core.extension.ExtensionHost
+import app.tellev.core.extension.webViewRuntime
+import app.tellev.core.plugin.builtin.TemplateCompatPlugins
+import app.tellev.core.plugin.builtin.StCompatPlugins
 import app.tellev.core.extension.ExtensionManifest
 import app.tellev.core.extension.ExtensionPermission
 import app.tellev.core.extension.ExtensionPermissionManager
@@ -233,6 +236,7 @@ internal object ChatTavernAdapter {
         val manifest = ExtensionManifest(
             id = extensionId,
             name = "Character TavernHelper: ${character.name}",
+            characterScript = true,
             version = "character-card",
             author = "character-card",
             description = "Scripts embedded in the selected character card.",
@@ -251,6 +255,7 @@ internal object ChatTavernAdapter {
             permissionManager.grantAll(extensionId, safePerms)
             val handle = extensionHost.load(manifest, scriptSource)
             onLoadedIdChanged(extensionId)
+            if (!handle.loaded) return
             emitStEvent(extensionHost, StEventCatalog.APP_INITIALIZED)
             emitStEvent(extensionHost, StEventCatalog.APP_READY)
             if (handle.scriptFailures.isNotEmpty()) onError(handle.scriptFailures.joinToString("\n", limit = 3))
@@ -580,32 +585,42 @@ internal object ChatTavernAdapter {
         promptEngine: PromptEngine,
         dataStore: StDataStore,
         characterScriptJob: Job?,
-        loadedCharacterScriptExtensionId: String?,
+        loadedCharacterScriptExtensionId: () -> String?,
         messageActions: ChatMessageActions,
         onDeleteMessage: (Int) -> Unit,
-        onSendMessage: (String) -> Boolean,
-        onSendMessageWithRole: (String, List<Attachment>, MessageRole) -> Boolean,
+        onSendMessage: suspend (String) -> Boolean,
+        onSendMessageWithRole: suspend (String, List<Attachment>, MessageRole) -> Boolean,
+        pluginHub: app.tellev.core.plugin.PluginHub? = null,
     ) {
         scope.launch {
             runCatching {
                 sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
                 val payload = (Json.parseToJsonElement(payloadJson) as? JsonObject) ?: buildJsonObject { }
+                if (pluginHub != null && !StCompatPlugins.shouldUseNativeHelper(pluginHub)) {
+                    throw app.tellev.core.plugin.PluginException("SERVICE_UNAVAILABLE", "compat.tavern-helper")
+                }
                 when (operation) {
                     "compatibilityStorage" -> ChatTavernStorage.call(
                         payload["operation"]!!.jsonPrimitive.content, payload["payload"]!!.jsonObject,
                         dataStore, uiState, sessionRuntime)
                     "mvuReady", "mvuCall" -> {
-                        characterScriptJob?.join()
-                        sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
-                        val runtime = extensionHost as? app.tellev.core.extension.WebViewJsExtensionHost ?: error("MVU runtime unavailable")
-                        val owner = loadedCharacterScriptExtensionId ?: error("Character scripts are not ready")
-                        val expression = if (operation == "mvuReady") "window.__tellevReady().then(()=>{if(!window.Mvu)throw Error('MVU is not initialized');return window.Mvu.events})"
-                        else {
-                            val method = payload["method"]?.jsonPrimitive?.content ?: error("Missing MVU method")
-                            require(method in setOf("parseMessage", "parseMessages"))
-                            "window.Mvu[" + JsonPrimitive(method) + "](..." + (payload["args"] ?: JsonArray(emptyList())) + ")"
+                        val result = TemplateCompatPlugins.mvuRequest(pluginHub, uiState.value.currentSession?.id, operation, payload) {
+                            characterScriptJob?.join()
+                            sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
+                            val runtime = extensionHost.webViewRuntime() ?: error("MVU runtime unavailable")
+                            // Read the owner published by bootstrap only after the script job has finished.
+                            val owner = loadedCharacterScriptExtensionId() ?: error("Character scripts are not ready")
+                            val expression = if (operation == "mvuReady") {
+                                "window.__tellevReady().then(()=>{if(!window.Mvu)throw Error('MVU is not initialized');return window.Mvu.events})"
+                            } else {
+                                val method = payload["method"]?.jsonPrimitive?.content ?: error("Missing MVU method")
+                                require(method in setOf("parseMessage", "parseMessages"))
+                                "window.Mvu[" + JsonPrimitive(method) + "](..." + (payload["args"] as? JsonArray ?: JsonArray(emptyList())) + ")"
+                            }
+                            Json.parseToJsonElement(runtime.evaluateRuntime(owner, expression))
                         }
-                        Json.parseToJsonElement(runtime.evaluateRuntime(owner, expression))
+                        sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
+                        result
                     }
                     "setChatMessages" -> {
                         val session = uiState.value.currentSession ?: error("No chat")
@@ -613,7 +628,7 @@ internal object ChatTavernAdapter {
                         val messages = applyTavernChatMessages(session.messages, updates)
                         // MVU's init writes the greeting's swipes_data while the chat is one floor old.
                         val next = if (rebuildsGreetingSwipes(updates, session.messages.size)) {
-                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId)
+                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId())
                         } else session.copy(messages = messages)
                         sessionRuntime.persistSessionMutation(session, next) { updated ->
                             uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
@@ -750,9 +765,10 @@ internal object ChatTavernAdapter {
                         if (action.systemText != null && !handled) {
                             sessionRuntime.flushSessionWrites(uiState.value.currentSession?.id, extensionHost)
                         }
-                        if (handled) {
+                        // A rejected chat command must not run again through the script fallback.
+                        if (handled || action.systemText != null || action.sendText != null) {
                             buildJsonObject {
-                                put("handled", true)
+                                put("handled", handled)
                                 put("pipe", "")
                             }
                         } else {
@@ -770,6 +786,7 @@ internal object ChatTavernAdapter {
             }.onSuccess { result ->
                 callback(true, result.toString())
             }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 callback(
                     false,
                     buildJsonObject { put("error", error.message ?: "消息渲染操作失败") }.toString(),

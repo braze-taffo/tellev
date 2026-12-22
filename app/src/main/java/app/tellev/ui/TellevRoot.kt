@@ -1,5 +1,10 @@
 package app.tellev.ui
 
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import app.tellev.feature.plugins.ModulePage
+import app.tellev.feature.plugins.rememberModuleStores
+import app.tellev.feature.settings.NativeSettingsPage
+import app.tellev.feature.creation.NativeCreationPage
 import android.widget.Toast
 import android.app.Activity
 import android.content.Context
@@ -88,10 +93,6 @@ import app.tellev.feature.characters.CharacterDetailScreen
 import app.tellev.feature.characters.CharactersListScreen
 import app.tellev.feature.characters.CharactersViewModel
 import app.tellev.feature.characters.CharactersViewModelFactory
-import app.tellev.feature.creation.CreationEditorScreen
-import app.tellev.feature.creation.CreationHomeScreen
-import app.tellev.feature.creation.CreationViewModel
-import app.tellev.feature.creation.CreationViewModelFactory
 import app.tellev.feature.chat.ChatScreen
 import app.tellev.feature.chat.ChatViewModel
 import app.tellev.feature.chat.ChatViewModelFactory
@@ -103,9 +104,6 @@ import app.tellev.feature.wechat.WechatScreen
 import app.tellev.feature.wechat.WechatViewModel
 import app.tellev.feature.wechat.WechatViewModelFactory
 import app.tellev.feature.guide.GuideOverlay
-import app.tellev.feature.settings.SettingsScreen
-import app.tellev.feature.settings.SettingsViewModel
-import app.tellev.feature.settings.SettingsViewModelFactory
 import app.tellev.feature.update.UpdateViewModel
 import app.tellev.feature.update.UpdateViewModelFactory
 import app.tellev.feature.world.WorldBookDetailScreen
@@ -151,10 +149,15 @@ fun TellevRoot() {
             extensionHost = graph.extensionHost,
             permissionManager = graph.permissionManager,
             externalChatWritePort = graph.apiRouter.externalChatWrites,
-            // The WeChat phone's rules and state go into every story request as a world book.
-            extraActiveWorldBooks = { id -> listOfNotNull(graph.wechatStoryBridge.storyWorldBook(id)) },
+            // The WeChat phone's rules and state go into every story request as a world book (only when wechat plugin is active).
+            extraActiveWorldBooks = { id ->
+                listOfNotNull(graph.wechatStoryBridge.storyWorldBook(id))
+            },
             // 设置页媒体设置保存 → 聊天侧补扫最新楼层（错误模式自愈）。
             mediaSettingsChanges = graph.mediaSettingsChanges,
+            pluginHub = graph.pluginHub,
+            sharedMemoryService = graph.sharedMemoryService,
+            liveChatState = graph.liveChatState,
         ),
     )
 
@@ -171,29 +174,7 @@ fun TellevRoot() {
         ),
     )
 
-    val creationViewModel: CreationViewModel = viewModel(
-        factory = CreationViewModelFactory(
-            root = LocalContext.current.filesDir.resolve("ai-creation"),
-            store = graph.dataStore,
-            secrets = graph.secretStore,
-            providers = graph.providerRegistry,
-        ),
-    )
-
-    val settingsViewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModelFactory(
-            dataStore = graph.dataStore,
-            providerRegistry = graph.providerRegistry,
-            secretStore = graph.secretStore,
-            appPreferences = graph.appPreferences,
-            themeModeFlow = graph.themeModeFlow,
-            themeAccentFlow = graph.themeAccentFlow,
-            chatBubbleAlphaFlow = graph.chatBubbleAlphaFlow,
-            chatFontSizeSpFlow = graph.chatFontSizeSpFlow,
-            chatImmersiveFlow = graph.chatImmersiveFlow,
-            interfaceStyleFlow = graph.interfaceStyleFlow,
-        ),
-    )
+    val moduleStores = rememberModuleStores()
 
     val extensionsViewModel: ExtensionsViewModel = viewModel(
         factory = ExtensionsViewModelFactory(
@@ -205,7 +186,17 @@ fun TellevRoot() {
         ),
     )
 
-    val wechatViewModel: WechatViewModel = viewModel(
+    val pluginServicesSnapshot by graph.pluginHub.servicesSnapshot.collectAsState()
+    val profileStateSnapshot by graph.pluginHub.profileStore.state.collectAsState()
+    val pluginGrants by graph.pluginHub.permissionStore.state.collectAsState()
+    val wechatProvider = remember(pluginServicesSnapshot, profileStateSnapshot, pluginGrants) {
+        graph.pluginHub.resolveProviderId(Services.WECHAT_UI)
+    }
+    val wechatPluginActive = wechatProvider != null
+    val nativePhone = wechatProvider == "tellev.wechat" &&
+        app.tellev.core.plugin.capabilities.nativeWechatAccessible(graph.pluginHub)
+    val wechatViewModel: WechatViewModel? = if (!nativePhone) null else viewModel(
+        viewModelStoreOwner = moduleStores.owner("tellev.wechat:${profileStateSnapshot.activeProfileId}:${pluginGrants["tellev.wechat"]?.granted}"),
         factory = WechatViewModelFactory(
             dataStore = graph.dataStore,
             comms = graph.wechatComms,
@@ -215,7 +206,8 @@ fun TellevRoot() {
             storyBridge = graph.wechatStoryBridge,
             // The phone's injection is counted in the story's world-book budget.
             storyWorldInfoBudget = { worldInfoBudgetFor(chatViewModel.uiState.value.selectedPreset?.maxContextTokens) },
-            enabled = graph.wechatEnabledFlow,
+            enabled = graph.wechatEffectiveEnabledFlow,
+            may = { graph.pluginHub.permissionStore.isGranted("tellev.wechat", it) },
         ),
     )
 
@@ -304,15 +296,29 @@ fun TellevRoot() {
     // the session deletes its phone. The selected persona rides along so the phone's "我"
     // inherits the description of the persona this story is actually played with.
     val chatSession = chatState.currentSession
+
     // key 带上身份的名称/描述：改身份内容（id 不变）也要把新身份递给微信侧，
     // 否则「我」页的不一致询问拿到的还是改名前的旧对象，内容变更测不出来。
     LaunchedEffect(
         chatSession?.id,
+        chatState.selectedCharacter?.id,
         chatState.selectedPersona?.id,
         chatState.selectedPersona?.name,
         chatState.selectedPersona?.description,
+        wechatViewModel,
     ) {
-        wechatViewModel.bindTo(chatSession, chatState.selectedPersona)
+        wechatViewModel?.bindTo(chatSession, chatState.selectedPersona)
+        runCatching {
+            graph.pluginHub.emit(
+                sourcePluginId = app.tellev.core.plugin.PluginPermissionStore.HOST_SYSTEM_CALLER,
+                eventName = app.tellev.core.plugin.PluginPlatformConstants.Events.CHAT_SESSION_CHANGED,
+                payload = kotlinx.serialization.json.buildJsonObject {
+                    put("sessionId", kotlinx.serialization.json.JsonPrimitive(chatSession?.id.orEmpty()))
+                    put("characterId", kotlinx.serialization.json.JsonPrimitive(chatState.selectedCharacter?.id.orEmpty()))
+                },
+                sessionId = chatSession?.id,
+            )
+        }
     }
     // Floors added, regenerated or deleted in the story are read into the phone (debounced in
     // the view model: the session changes on every streamed token).
@@ -322,11 +328,54 @@ fun TellevRoot() {
         chatSession?.messages?.lastOrNull()?.id,
         // A regenerated last floor keeps its id and the count: only its text tells.
         chatSession?.messages?.lastOrNull()?.content?.hashCode(),
+        wechatViewModel,
     ) {
-        wechatViewModel.onStoryChanged(chatSession)
+        wechatViewModel?.onStoryChanged(chatSession)
     }
+    LaunchedEffect(wechatPluginActive) {
+        if (!wechatPluginActive && wechatOpen) {
+            wechatOpen = false
+        }
+    }
+    LaunchedEffect(wechatViewModel) {
+        chatViewModel.onSessionDeleted = { deletedId ->
+            if (app.tellev.core.plugin.capabilities.nativeWechatAccessible(graph.pluginHub)) {
+                wechatViewModel?.deletePhone(deletedId)
+            }
+            runCatching {
+                graph.pluginHub.emit(
+                    sourcePluginId = app.tellev.core.plugin.PluginPermissionStore.HOST_SYSTEM_CALLER,
+                    eventName = app.tellev.core.plugin.PluginPlatformConstants.Events.CHAT_SESSION_DELETED,
+                    payload = kotlinx.serialization.json.buildJsonObject {
+                        put("sessionId", kotlinx.serialization.json.JsonPrimitive(deletedId))
+                    },
+                    sessionId = deletedId,
+                )
+            }
+        }
+    }
+
+    // 独立插件页面状态 + 第三方主界面（app.home）覆盖控制
+    var activePluginPage by remember { mutableStateOf<Triple<String, String, kotlinx.serialization.json.JsonObject>?>(null) }
+    var altHomeDismissedToHostRoute by rememberSaveable { mutableStateOf(false) }
+    val recoveryRequired by graph.pluginManager.recoveryRequired.collectAsState()
+    val resolvedHomePluginId = remember(pluginServicesSnapshot, profileStateSnapshot, pluginGrants) {
+        graph.pluginManager.activeHomePluginId()
+    }
+    val resolvedChatUiPluginId = remember(pluginServicesSnapshot, profileStateSnapshot, pluginGrants) {
+        graph.pluginManager.activeChatUiPluginId()
+    }
+
+    LaunchedEffect(resolvedHomePluginId) {
+        if (resolvedHomePluginId != null && resolvedHomePluginId != "tellev.shell") {
+            altHomeDismissedToHostRoute = false
+        }
+    }
+
     LaunchedEffect(Unit) {
-        chatViewModel.onSessionDeleted = { wechatViewModel.deletePhone(it) }
+        graph.pluginPageRequests.collect { req ->
+            activePluginPage = req
+        }
     }
     var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
     val pageBackEnabled = !currentDestination?.route.isNullOrBlank() &&
@@ -403,7 +452,16 @@ fun TellevRoot() {
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             ),
                             onClick = {
-                                if (tab == TellevTab.Wechat) wechatOpen = true else navigateToTab(tab.route)
+                                if (tab == TellevTab.Wechat) {
+                                    if (wechatPluginActive) {
+                                        wechatOpen = true
+                                    } else {
+                                        Toast.makeText(activityContext, activityContext.getString(R.string.plugins_wechat_disabled_toast), Toast.LENGTH_SHORT).show()
+                                        navController.navigate("plugins")
+                                    }
+                                } else {
+                                    navigateToTab(tab.route)
+                                }
                             },
                             icon = {
                                 Icon(
@@ -453,23 +511,62 @@ fun TellevRoot() {
                 }
             }
 
-            // Chat tab - single screen
+            // Chat tab - 动态根据 chat.ui 服务连接路由至官方 ChatScreen 或第三方 WebView 聊天界面！
             appPage(TellevTab.Chat.route) {
-                val bubbleAlpha by graph.chatBubbleAlphaFlow.collectAsState()
-                val interfaceStyle by graph.interfaceStyleFlow.collectAsState()
-                val chatFontSizeSp by graph.chatFontSizeSpFlow.collectAsState()
-                ChatScreen(
-                    viewModel = chatViewModel,
-                    bottomBarReserve = innerPadding.calculateBottomPadding(),
-                    bubbleAlpha = bubbleAlpha,
-                    chatFontSizeSp = chatFontSizeSp,
-                    interfaceStyle = interfaceStyle,
-                    immersive = chatImmersive,
-                    onBarsVisibleChange = { chatBarsVisible = it },
-                    onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
-                    onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
-                    onOpenProviderSettings = { navController.navigate("settings/providers") },
-                )
+                val activeChatUi = resolvedChatUiPluginId
+                if (activeChatUi == null) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = stringResource(R.string.plugins_chat_ui_missing),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            TextButton(onClick = { navController.navigate("plugins") }) {
+                                Text(stringResource(R.string.plugins_chat_ui_goto_center))
+                            }
+                        }
+                    }
+                } else if (activeChatUi != "tellev.chat-ui") {
+                    val chatUiManifest = graph.pluginManager.getPluginManifest(activeChatUi)
+                    app.tellev.feature.plugins.PluginWebViewPage(
+                        pluginId = activeChatUi,
+                        pagePath = chatUiManifest?.ui.orEmpty(),
+                        pluginManager = graph.pluginManager,
+                        isChatUiShell = true,
+                        onClose = {},
+                        onOpenHostRoute = { route ->
+                            when (route) {
+                                "recovery" -> graph.pluginManager.enterRecoveryMode("从第三方聊天界面进入恢复模式")
+                                "wechat" -> if (wechatPluginActive) wechatOpen = true else navController.navigate("plugins")
+                                "plugins" -> navController.navigate("plugins")
+                                else -> navigateToTab(route)
+                            }
+                        },
+                        onOpenPluginPage = { pid, page ->
+                            activePluginPage = Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap()))
+                        },
+                    )
+                } else {
+                    val bubbleAlpha by graph.chatBubbleAlphaFlow.collectAsState()
+                    val interfaceStyle by graph.interfaceStyleFlow.collectAsState()
+                    val chatFontSizeSp by graph.chatFontSizeSpFlow.collectAsState()
+                    ChatScreen(
+                        viewModel = chatViewModel,
+                        bottomBarReserve = innerPadding.calculateBottomPadding(),
+                        bubbleAlpha = bubbleAlpha,
+                        chatFontSizeSp = chatFontSizeSp,
+                        interfaceStyle = interfaceStyle,
+                        immersive = chatImmersive,
+                        onBarsVisibleChange = { chatBarsVisible = it },
+                        onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
+                        onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
+                        onOpenProviderSettings = { navController.navigate("settings/providers") },
+                    )
+                }
             }
 
             // Characters tab with sub-navigation
@@ -580,123 +677,72 @@ fun TellevRoot() {
                 }
             }
 
-            // Extensions tab - single screen
-            appPage("creation/home") {
-                CreationHomeScreen(
-                    viewModel = creationViewModel,
-                    onBack = { navController.popBackStack() },
-                    onOpenEditor = { navController.navigate("creation/editor") },
-                )
-            }
-            appPage(
-                route = "creation/edit/character/{cardId}",
-                arguments = listOf(navArgument("cardId") { type = NavType.StringType }),
-            ) { backStackEntry ->
-                val cardId = backStackEntry.arguments?.getString("cardId").orEmpty()
-                LaunchedEffect(cardId) {
-                    if (cardId.isNotBlank()) creationViewModel.startFromCharacter(cardId)
+            val moduleHostRoute: (String) -> Unit = { route ->
+                when (route) {
+                    "recovery" -> graph.pluginManager.enterRecoveryMode()
+                    "plugins" -> navController.navigate("plugins")
+                    "wechat" -> if (wechatPluginActive) wechatOpen = true else navController.navigate("plugins")
+                    else -> navigateToTab(route)
                 }
-                CreationEditorScreen(
-                    viewModel = creationViewModel,
-                    onBack = { navController.popBackStack() },
-                    onSaved = { kind, _ ->
-                        if (kind == app.tellev.feature.creation.CreationKind.Character) {
-                            charactersViewModel.loadCharacters()
-                        } else {
-                            worldViewModel.loadBookSummaries()
-                        }
-                    },
-                )
             }
-            appPage(
-                route = "creation/edit/world/{bookId}",
-                arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
-            ) { backStackEntry ->
-                val bookId = backStackEntry.arguments?.getString("bookId").orEmpty()
-                LaunchedEffect(bookId) {
-                    if (bookId.isNotBlank()) creationViewModel.startFromWorldBook(bookId)
+            val modulePluginPage: (String, String) -> Unit = { id, page ->
+                activePluginPage = Triple(id, page, kotlinx.serialization.json.JsonObject(emptyMap()))
+            }
+            val closeModule: () -> Unit = { navController.popBackStack() }
+            for ((path, arg) in listOf(
+                "creation/home" to null,
+                "creation/editor" to null,
+                "creation/edit/character" to "cardId",
+                "creation/edit/world" to "bookId",
+                "creation/from-character/world" to "cardId",
+            )) {
+                appPage(
+                    route = if (arg == null) path else "$path/{$arg}",
+                    arguments = if (arg == null) emptyList() else listOf(navArgument(arg) { type = NavType.StringType }),
+                ) { entry ->
+                    val sourceId = arg?.let { entry.arguments?.getString(it) }
+                    ModulePage(Services.CREATION_UI, path, moduleStores, closeModule, moduleHostRoute, modulePluginPage, sourceId) { owner ->
+                        NativeCreationPage(
+                            owner, path, sourceId, closeModule, onOpenEditor = { navController.navigate("creation/editor") },
+                            onSaved = { character ->
+                                if (character) charactersViewModel.loadCharacters() else worldViewModel.loadBookSummaries()
+                            },
+                        )
+                    }
                 }
-                CreationEditorScreen(
-                    viewModel = creationViewModel,
-                    onBack = { navController.popBackStack() },
-                    onSaved = { kind, _ ->
-                        if (kind == app.tellev.feature.creation.CreationKind.Character) {
-                            charactersViewModel.loadCharacters()
-                        } else {
-                            worldViewModel.loadBookSummaries()
-                        }
-                    },
-                )
-            }
-            appPage(
-                route = "creation/from-character/world/{cardId}",
-                arguments = listOf(navArgument("cardId") { type = NavType.StringType }),
-            ) { backStackEntry ->
-                val cardId = backStackEntry.arguments?.getString("cardId").orEmpty()
-                LaunchedEffect(cardId) {
-                    if (cardId.isNotBlank()) creationViewModel.startWorldBookFromCharacter(cardId)
-                }
-                CreationEditorScreen(
-                    viewModel = creationViewModel,
-                    onBack = { navController.popBackStack() },
-                    onSaved = { kind, _ ->
-                        if (kind == app.tellev.feature.creation.CreationKind.WorldBook) {
-                            worldViewModel.loadBookSummaries()
-                        }
-                    },
-                )
-            }
-            appPage("creation/editor") {
-                CreationEditorScreen(
-                    viewModel = creationViewModel,
-                    onBack = { navController.popBackStack() },
-                    onSaved = { kind, _ ->
-                        if (kind == app.tellev.feature.creation.CreationKind.Character) {
-                            charactersViewModel.loadCharacters()
-                        } else {
-                            worldViewModel.loadBookSummaries()
-                        }
-                    },
-                )
             }
 
             // Extensions tab - single screen
             appPage(TellevTab.Extensions.route) {
-                ExtensionsScreen(viewModel = extensionsViewModel)
+                ExtensionsScreen(
+                    viewModel = extensionsViewModel,
+                    onOpenPluginCenter = { navController.navigate("plugins") },
+                )
             }
 
-            // Settings tab - single screen
-            appPage(TellevTab.Settings.route) {
-                SettingsScreen(
-                    viewModel = settingsViewModel,
-                    updateViewModel = updateViewModel,
-                    presetFocusRequest = presetFocusRequest,
-                    onOpenGuide = { manualGuide = it },
-                    onOpenProviderSettings = {
-                        navController.navigate("settings/providers")
+            // Next-Gen Plugin Center
+            appPage("plugins") {
+                app.tellev.feature.plugins.PluginManagerScreen(
+                    pluginManager = graph.pluginManager,
+                    onBack = { navController.popBackStack() },
+                    onOpenPluginPage = { pid, page ->
+                        activePluginPage = Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap()))
                     },
-                    onOpenImageGenSettings = {
-                        navController.navigate("settings/imagegen")
+                    onEnterRecovery = {
+                        graph.pluginManager.enterRecoveryMode("用户从插件中心主动进入安全恢复模式")
                     },
                 )
             }
-            appPage("settings/imagegen") {
-                SettingsScreen(
-                    viewModel = settingsViewModel,
-                    updateViewModel = updateViewModel,
-                    onOpenProviderSettings = {},
-                    imageGenDetailsOnly = true,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            appPage("settings/providers") {
-                SettingsScreen(
-                    viewModel = settingsViewModel,
-                    updateViewModel = updateViewModel,
-                    onOpenProviderSettings = {},
-                    providerDetailsOnly = true,
-                    onBack = { navController.popBackStack() },
-                )
+
+            for (path in listOf(TellevTab.Settings.route, "settings/imagegen", "settings/providers")) {
+                appPage(path) {
+                    ModulePage(Services.SETTINGS_UI, path, moduleStores, closeModule, moduleHostRoute, modulePluginPage) { owner ->
+                        NativeSettingsPage(
+                            owner, path, updateViewModel, presetFocusRequest, onOpenGuide = { manualGuide = it },
+                            onNavigate = { navController.navigate(it) }, onBack = closeModule,
+                        )
+                    }
+                }
             }
         }
     }
@@ -708,25 +754,44 @@ fun TellevRoot() {
         BackHandler { wechatOpen = false }
     }
     androidx.compose.animation.AnimatedVisibility(
-        visible = wechatOpen,
+        visible = wechatOpen && wechatPluginActive,
         enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
         exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
     ) {
-        val wechatThemeAccent by graph.themeAccentFlow.collectAsState()
-        // 在微信期间新消息走页内横幅；离开后才走全局横幅。
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            wechatViewModel.setTabActive(true)
-            onDispose { wechatViewModel.setTabActive(false) }
-        }
-        WechatScreen(
-            viewModel = wechatViewModel,
-            themeAccent = wechatThemeAccent,
-            onExit = { wechatOpen = false },
-            onOpenAppSettings = {
+        ModulePage(
+            service = Services.WECHAT_UI, route = "wechat", stores = moduleStores,
+            onClose = { wechatOpen = false },
+            onHost = { route ->
                 wechatOpen = false
-                navigateToTab(TellevTab.Settings.route)
+                when (route) {
+                    "plugins" -> navController.navigate("plugins")
+                    "recovery" -> graph.pluginManager.enterRecoveryMode()
+                    else -> navigateToTab(route)
+                }
             },
-        )
+            onPlugin = { id, path ->
+                wechatOpen = false
+                activePluginPage = Triple(id, path, kotlinx.serialization.json.JsonObject(emptyMap()))
+            },
+        ) {
+            if (wechatViewModel != null) {
+                val wechatThemeAccent by graph.themeAccentFlow.collectAsState()
+                // 在微信期间新消息走页内横幅；离开后才走全局横幅。
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    wechatViewModel.setTabActive(true)
+                    onDispose { wechatViewModel.setTabActive(false) }
+                }
+                WechatScreen(
+                    viewModel = wechatViewModel,
+                    themeAccent = wechatThemeAccent,
+                    onExit = { wechatOpen = false },
+                    onOpenAppSettings = {
+                        wechatOpen = false
+                        navigateToTab(TellevTab.Settings.route)
+                    },
+                )
+            }
+        }
     }
 
     // 首次打开指引排在所有启动弹窗最前面：它是本版本发布的主角。看到它时
@@ -757,12 +822,108 @@ fun TellevRoot() {
 
     // 微信的全局顶部横幅（新单聊/群聊消息、朋友圈生成成功）：只在用户不在微信 tab
     // 时排队显示（队列由 ViewModel 控制），点横幅跳进微信对应位置。
-    val wechatData by wechatViewModel.data.collectAsState()
-    WxGlobalBannerHost(
+    if (wechatViewModel != null) WxGlobalBannerHost(
         viewModel = wechatViewModel,
-        data = wechatData,
+        data = wechatViewModel.data.collectAsState().value,
         onNavigateToWechat = { wechatOpen = true },
     )
+
+    // 第三方主界面替换层（当 app.home 被切换为非 tellev.shell 插件且用户未切去宿主子路由时显示）
+    val showThirdPartyHome = !recoveryRequired &&
+        resolvedHomePluginId != null &&
+        resolvedHomePluginId != "tellev.shell" &&
+        !altHomeDismissedToHostRoute &&
+        !wechatOpen &&
+        activePluginPage == null
+    if (showThirdPartyHome) {
+        val homeId = resolvedHomePluginId!!
+        val homeManifest = graph.pluginManager.getPluginManifest(homeId)
+        app.tellev.feature.plugins.PluginWebViewPage(
+            pluginId = homeId,
+            pagePath = homeManifest?.ui.orEmpty(),
+            pluginManager = graph.pluginManager,
+            isHomeShell = true,
+            onClose = {},
+            onOpenHostRoute = { route ->
+                when (route) {
+                    "recovery" -> graph.pluginManager.enterRecoveryMode("从第三方主界面进入恢复模式")
+                    "wechat" -> if (wechatPluginActive) wechatOpen = true else {
+                        altHomeDismissedToHostRoute = true
+                        navController.navigate("plugins")
+                    }
+                    "plugins" -> {
+                        altHomeDismissedToHostRoute = true
+                        navController.navigate("plugins")
+                    }
+                    else -> {
+                        altHomeDismissedToHostRoute = true
+                        navigateToTab(route)
+                    }
+                }
+            },
+            onOpenPluginPage = { pid, page ->
+                activePluginPage = Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap()))
+            },
+        )
+    }
+
+    // 独立按需 WebView 插件页面覆盖层（离开即销毁释放 WebView，QuickJS 后台逻辑保持运行）
+    activePluginPage?.let { (pid, page, params) ->
+        app.tellev.feature.plugins.PluginWebViewPage(
+            pluginId = pid,
+            pagePath = page,
+            params = params,
+            pluginManager = graph.pluginManager,
+            isHomeShell = false,
+            onClose = { activePluginPage = null },
+            onOpenHostRoute = { route ->
+                activePluginPage = null
+                when (route) {
+                    "recovery" -> graph.pluginManager.enterRecoveryMode("从插件页面进入恢复模式")
+                    "wechat" -> if (wechatPluginActive) wechatOpen = true else {
+                        altHomeDismissedToHostRoute = true
+                        navController.navigate("plugins")
+                    }
+                    "plugins" -> navController.navigate("plugins")
+                    else -> navigateToTab(route)
+                }
+            },
+            onOpenPluginPage = { targetPid, targetPage ->
+                activePluginPage = Triple(targetPid, targetPage, kotlinx.serialization.json.JsonObject(emptyMap()))
+            },
+        )
+    }
+
+    // 全局插件应用内通知横幅（用于后台 QuickJS 插件触发通知并一键跳转独立页）
+    app.tellev.feature.plugins.PluginGlobalNotificationHost(
+        hub = graph.pluginHub,
+        onOpenPluginPage = { pid, page ->
+            activePluginPage = Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap()))
+        },
+    )
+
+    app.tellev.feature.plugins.PluginWindowHost(
+        updateViewModel, chatState, recoveryRequired,
+        onNavigate = { route ->
+            activePluginPage = null
+            wechatOpen = false
+            if (route == "plugins") navController.navigate(route) else navigateToTab(route)
+        },
+        onOpenGuide = { manualGuide = it },
+        onSaved = { character ->
+            if (character) charactersViewModel.loadCharacters() else worldViewModel.loadBookSummaries()
+        },
+    )
+
+    // 极简原生安全恢复界面（最高优先级覆盖层，零业务插件依赖）
+    if (recoveryRequired) {
+        app.tellev.feature.plugins.RecoveryScreen(
+            pluginManager = graph.pluginManager,
+            onRecovered = {
+                altHomeDismissedToHostRoute = false
+            },
+        )
+    }
     }
 
     if (showExitConfirmation) {

@@ -13,7 +13,12 @@ import app.tellev.core.model.Persona
 import app.tellev.core.model.TellevError
 import app.tellev.core.model.reasoningParts
 import app.tellev.core.media.ComfyWorkflowSurgery
+import app.tellev.core.media.MEDIA_TYPE_IMAGE
 import app.tellev.core.media.MediaGenSettingsStore
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPermission
+import app.tellev.core.plugin.builtin.PluginAwareLlmBridge
+import app.tellev.core.plugin.capabilities.RoutedMediaGenerator
 import app.tellev.core.media.MediaPromptPipeline
 import app.tellev.core.media.toComfyUiSettings
 import app.tellev.core.prompt.PromptBuildResult
@@ -56,7 +61,12 @@ internal class ChatImageGenerationCoordinator(
     private val secretStore: SecretStore,
     private val generatedImageStore: GeneratedImageStore,
     private val mediaSettingsStore: MediaGenSettingsStore,
+    private val pluginHub: PluginHub? = null,
 ) {
+    private val media = RoutedMediaGenerator(pluginHub, RoutedMediaGenerator.CHAT_CALLER, dataStore.layout)
+
+    fun mediaSelection() = media.selection()
+
     private var imageGenerationJob: Job? = null
 
     val isJobActive: Boolean
@@ -76,7 +86,8 @@ internal class ChatImageGenerationCoordinator(
         onAvailabilityUpdated: (available: Boolean, configured: Set<String>, engine: String?) -> Unit,
     ) {
         val configured = configuredImageEngines()
-        val engine = ProviderConfigPersistence.availableImageEngine(secretStore, configured)
+        val engine = configured.singleOrNull()?.takeIf { it.startsWith("plugin:") }
+            ?: ProviderConfigPersistence.availableImageEngine(secretStore, configured)
         onAvailabilityUpdated(configured.isNotEmpty(), configured, engine)
     }
 
@@ -85,6 +96,11 @@ internal class ChatImageGenerationCoordinator(
      * merged settings surface backs the manual button with the media preset system.
      */
     private suspend fun configuredImageEngines(): Set<String> = buildSet {
+        val selected = mediaSelection() ?: return@buildSet
+        if (!selected.builtIn) {
+            add("plugin:${selected.provider}")
+            return@buildSet
+        }
         if (mediaSettingsStore.load().comfyGenerationReady()) add(ProviderCatalog.COMFYUI)
         if (ProviderConfigPersistence.isNovelAiImageConfigured(secretStore)) add(ProviderCatalog.NOVELAI_IMAGE)
     }
@@ -147,6 +163,7 @@ internal class ChatImageGenerationCoordinator(
 
         // 在 launch 外同步登记（含令牌）：协程体内的赋值可能晚于上一个 job 的
         // finally 清理；令牌保证旧 job 永远不会抹掉新登记。
+        val route = mediaSelection()
         val jobSessionId = session.id
         val jobToken = imageGenToken.incrementAndGet()
         activeImageSessionId = jobSessionId
@@ -154,13 +171,22 @@ internal class ChatImageGenerationCoordinator(
             try {
                 onStatusUpdated(true, UiStrings.get(S.chatimgco_status_preparing), null, null)
 
-                val engine = (selectedEngine ?: state.imageEngine)?.let(ChatImageEngine::fromProviderId)
-                    ?: error(UiStrings.get(S.chatimgco_select_engine))
-                val engineId = engine.providerId
+                val engineId = selectedEngine ?: state.imageEngine ?: error(UiStrings.get(S.chatimgco_select_engine))
+                // Reject obsolete engine ids before a configuration lookup or any scene summary.
+                // External providers use the plain-language summary and keep the user's native choice.
+                val engine = when {
+                    route == null -> error(UiStrings.get(S.chatimgco_engine_not_configured))
+                    route.builtIn -> ChatImageEngine.fromProviderId(engineId)
+                        ?: error(UiStrings.get(S.chatimgco_select_engine))
+                    engineId == "plugin:${route.provider}" -> ChatImageEngine.ComfyUi
+                    else -> error(UiStrings.get(S.chatimgco_select_engine))
+                }
                 val configured = configuredImageEngines()
-                check(engine.providerId in configured) { UiStrings.get(S.chatimgco_engine_unconfigured_detail, engine.label) }
-                ProviderConfigPersistence.saveImageEngine(secretStore, engine.providerId)
-                onEngineUpdated(engine.providerId, configured)
+                check(route == mediaSelection() && engineId in configured) {
+                    UiStrings.get(S.chatimgco_engine_unconfigured_detail, if (route.builtIn) engine.label else route.provider)
+                }
+                if (route.builtIn) ProviderConfigPersistence.saveImageEngine(secretStore, engineId)
+                onEngineUpdated(engineId, configured)
 
                 val useNovelAiEngine = engine == ChatImageEngine.NovelAi
 
@@ -186,6 +212,31 @@ internal class ChatImageGenerationCoordinator(
                     null,
                 )
 
+                if (!route.builtIn) {
+                    val result = media.generate(
+                        session.id, finalPrompt, MEDIA_TYPE_IMAGE, negativePrompt = negativePrompt.trim(), route = route,
+                    )
+                    currentCoroutineContext().ensureActive()
+                    val imageId = UUID.randomUUID().toString().take(8)
+                    val record = GeneratedImage(
+                        id = imageId,
+                        createdAtMillis = System.currentTimeMillis(),
+                        attachments = listOf(Attachment(
+                            id = "img-$imageId",
+                            name = result.relativePath.substringAfterLast('/'),
+                            mimeType = if (result.format == "jpg") "image/jpeg" else "image/${result.format}",
+                            relativePath = result.relativePath,
+                            source = AttachmentSource.Chat,
+                        )),
+                        prompt = finalPrompt,
+                        negativePrompt = negativePrompt.trim(),
+                        engine = engineId,
+                    )
+                    withContext(Dispatchers.IO) { generatedImageStore.append(session.id, listOf(record)) }
+                    refreshGeneratedImages(session.id, onImagesLoaded)
+                    onStatusUpdated(false, null, null, null)
+                    return@launch
+                }
                 val adapter: ProviderAdapter = providerRegistry.require(engineId)
                 var config: ProviderConfig
                 val metadata: kotlinx.serialization.json.JsonObject
@@ -259,11 +310,13 @@ internal class ChatImageGenerationCoordinator(
 
                 var imageBase64: String? = null
                 var failure: TellevError? = null
-                adapter.streamGenerate(config, imageRequest).collect { chunk ->
-                    when (chunk) {
-                        is GenerateChunk.Delta -> Unit
-                        is GenerateChunk.Completed -> imageBase64 = chunk.text
-                        is GenerateChunk.Failed -> failure = chunk.error
+                media.whileSelected(route, MEDIA_TYPE_IMAGE) {
+                    adapter.streamGenerate(config, imageRequest).collect { chunk ->
+                        when (chunk) {
+                            is GenerateChunk.Delta -> Unit
+                            is GenerateChunk.Completed -> imageBase64 = chunk.text
+                            is GenerateChunk.Failed -> failure = chunk.error
+                        }
                     }
                 }
 
@@ -335,6 +388,11 @@ internal class ChatImageGenerationCoordinator(
     ): String {
         val diagnostic = StringBuilder()
         try {
+            pluginHub?.permissionStore?.let { grants ->
+                grants.requirePermission(RoutedMediaGenerator.CHAT_CALLER, PluginPermission.CHAT_READ)
+                grants.requirePermission(RoutedMediaGenerator.CHAT_CALLER, PluginPermission.CHARACTER_READ)
+                grants.requirePermission(RoutedMediaGenerator.CHAT_CALLER, PluginPermission.LLM_INVOKE)
+            }
             val config = ProviderConfigPersistence.loadProviderConfig(secretStore, selectedProvider)
             diagnostic.appendLine("对话服务商：${config.providerType}；模型：${config.model.orEmpty()}")
             val adapter = providerRegistry.find(config.providerType)
@@ -363,7 +421,10 @@ internal class ChatImageGenerationCoordinator(
                 var failed: TellevError? = null
                 var finishReason: String? = null
                 var reasoningLength = 0
-                adapter.streamGenerate(config, generateRequest).collect { chunk ->
+                val chunks = PluginAwareLlmBridge.maybeStreamViaPluginHub(
+                    pluginHub, config, generateRequest, session.id, RoutedMediaGenerator.CHAT_CALLER,
+                ) ?: adapter.streamGenerate(config, generateRequest)
+                chunks.collect { chunk ->
                     when (chunk) {
                         is GenerateChunk.Delta -> { accumulated.append(chunk.text); reasoningLength += chunk.reasoning.length }
                         is GenerateChunk.Completed -> {

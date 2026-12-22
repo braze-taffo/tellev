@@ -3,6 +3,7 @@ package app.tellev.feature.wechat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.model.ChatMessage
@@ -74,6 +75,7 @@ class WechatViewModel(
      * 正文里产生的楼层解析进来。
      */
     val enabled: StateFlow<Boolean> = MutableStateFlow(true),
+    private val may: (app.tellev.core.plugin.PluginPermission) -> Boolean = { true },
 ) : ViewModel() {
 
     private val _data = MutableStateFlow(WechatData())
@@ -635,7 +637,7 @@ class WechatViewModel(
      */
     private suspend fun updatePhone(transform: (WechatData) -> WechatData): Boolean {
         val id = _sessionId.value ?: return false
-        val updated = runCatching { store.update(id, transform) }.getOrElse {
+        val updated = runCatching { store.patch(id, transform) }.getOrElse {
             reportError(UiStrings.get(S.wx_error_data_unreadable))
             return false
         }
@@ -1093,7 +1095,7 @@ class WechatViewModel(
             if (failure == null) {
                 removedOld = readPhone(id).contacts.filter { it.source == "ai" }
                 stored = runCatching {
-                    store.update(id) { WechatContactMerge.replaceAiContacts(it, result.contacts) }
+                    store.patch(id) { WechatContactMerge.replaceAiContacts(it, result.contacts) }
                 }.isSuccess
                 if (stored) {
                     count = result.contacts.size
@@ -1137,7 +1139,7 @@ class WechatViewModel(
     private suspend fun applyAvatarPrompts(sessionId: String, prompts: Map<String, String>): Boolean {
         if (prompts.isEmpty()) return true
         return runCatching {
-            store.update(sessionId) { current ->
+            store.patch(sessionId) { current ->
                 current.copy(contacts = current.contacts.map { c ->
                     prompts[c.id]?.let { c.copy(avatarPrompt = it) } ?: c
                 })
@@ -1158,7 +1160,7 @@ class WechatViewModel(
     ): Boolean {
         val previous = runCatching { readPhone(sessionId).contact(contactId) }.getOrNull()
         val ok = runCatching {
-            store.update(sessionId) { current ->
+            store.patch(sessionId) { current ->
                 current.copy(contacts = current.contacts.map { c ->
                     if (c.id != contactId) c else c.copy(
                         avatarPath = avatarPath,
@@ -1391,6 +1393,13 @@ class WechatViewModel(
 
     fun saveSettings(settings: WechatSettings) {
         viewModelScope.launch {
+            if (!may(PluginPermission.SETTINGS_MANAGE)) return@launch
+            val old = settingsStore.loadStrict()
+            if ((old.apiMode != settings.apiMode || old.customBaseUrl != settings.customBaseUrl ||
+                    old.customModel != settings.customModel || old.customChatPath != settings.customChatPath ||
+                    old.customModelsPath != settings.customModelsPath) &&
+                (!may(PluginPermission.PROVIDER_MANAGE) || !may(PluginPermission.SECRETS_MANAGE) ||
+                    !may(PluginPermission.NETWORK))) return@launch
             settingsStore.save(settings)
             _settings.value = settings
         }
@@ -1402,6 +1411,7 @@ class WechatViewModel(
     /** World book options for the settings picker, entries included. */
     fun listWorldBookOptions(onLoaded: (List<WorldBookOption>) -> Unit) {
         viewModelScope.launch {
+            if (!may(PluginPermission.WORLDBOOK_READ)) { onLoaded(emptyList()); return@launch }
             val options = runCatching {
                 dataStore.listWorldBooks().map { book ->
                     WorldBookOption(id = book.id, name = book.name, entries = book.entries)
@@ -1473,12 +1483,17 @@ class WechatViewModel(
     /** 独立 API 的密钥（SecretStore，不进设置 json）。 */
     fun loadCustomApiKey(onLoaded: (String) -> Unit) {
         viewModelScope.launch {
+            if (!may(PluginPermission.SECRETS_MANAGE) || !may(PluginPermission.PROVIDER_MANAGE)) {
+                onLoaded("")
+                return@launch
+            }
             onLoaded(runCatching { secretStore.readSecret(WX_CUSTOM_API_KEY_SECRET_ID) }.getOrNull().orEmpty())
         }
     }
 
     fun saveCustomApiKey(key: String) {
         viewModelScope.launch {
+            if (!may(PluginPermission.SECRETS_MANAGE) || !may(PluginPermission.PROVIDER_MANAGE)) return@launch
             runCatching {
                 val trimmed = key.trim()
                 if (trimmed.isEmpty()) {
@@ -1500,7 +1515,8 @@ class WechatViewModel(
         onResult: (app.tellev.core.provider.ProviderStatus) -> Unit,
     ) {
         viewModelScope.launch {
-            if (baseUrl.isBlank()) {
+            if (baseUrl.isBlank() || !may(PluginPermission.PROVIDER_MANAGE) ||
+                !may(PluginPermission.NETWORK) || !may(PluginPermission.SECRETS_MANAGE)) {
                 onResult(app.tellev.core.provider.ProviderStatus(false, UiStrings.get(S.wx_api_need_baseurl)))
                 return@launch
             }
@@ -1517,7 +1533,8 @@ class WechatViewModel(
         onModels: (Result<List<String>>) -> Unit,
     ) {
         viewModelScope.launch {
-            if (baseUrl.isBlank()) {
+            if (baseUrl.isBlank() || !may(PluginPermission.PROVIDER_MANAGE) ||
+                !may(PluginPermission.NETWORK) || !may(PluginPermission.SECRETS_MANAGE)) {
                 onModels(Result.failure(IllegalStateException(UiStrings.get(S.wx_api_need_baseurl))))
                 return@launch
             }
@@ -1552,8 +1569,9 @@ class WechatViewModelFactory(
     private val storyBridge: WechatStoryBridge? = null,
     private val storyWorldInfoBudget: () -> Int? = { null },
     private val enabled: StateFlow<Boolean> = MutableStateFlow(true),
+    private val may: (app.tellev.core.plugin.PluginPermission) -> Boolean = { true },
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        WechatViewModel(dataStore, comms, settingsStore, store, secretStore, storyBridge, storyWorldInfoBudget, enabled) as T
+        WechatViewModel(dataStore, comms, settingsStore, store, secretStore, storyBridge, storyWorldInfoBudget, enabled, may) as T
 }

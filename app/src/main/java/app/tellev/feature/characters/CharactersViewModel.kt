@@ -55,6 +55,10 @@ class CharactersViewModel(
         viewModelScope.launch {
             importedCardSignal.drop(1).collect { loadCharacters() }
         }
+        // The same store also receives writes from creation, scripts and external plugin pages.
+        viewModelScope.launch {
+            dataStore.characterChanges.collect { loadCharacters() }
+        }
     }
 
     fun loadCharacters() {

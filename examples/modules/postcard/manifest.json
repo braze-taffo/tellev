@@ -1,0 +1,16 @@
+{
+  "id": "community.postcard",
+  "name": "山色 · 离线头像",
+  "version": "1.0.0",
+  "minHostVersion": "1.7.2",
+  "description": "从输入文字生成一张本地山景图，供其他插件用作头像。没有网络请求，也不调用模型。",
+  "main": "main.js",
+  "provides": [
+    "image.generate"
+  ],
+  "permissions": [
+    "service.replace",
+    "media"
+  ],
+  "lifecycle": "on_demand"
+}

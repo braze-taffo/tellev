@@ -2,6 +2,7 @@ package app.tellev.feature.chat
 
 import app.tellev.core.extension.CommitReceipt
 import app.tellev.core.extension.ExtensionHost
+import app.tellev.core.plugin.builtin.StCompatPlugins
 import app.tellev.core.extension.MutationRequest
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.extension.RuntimeWriteCoordinator
@@ -252,7 +253,9 @@ internal class ChatSessionRuntime(
     fun onCleared(
         extensionHost: ExtensionHost,
         loadedCharacterScriptExtensionId: String?,
-        expectedScriptCapability: String? = loadedCharacterScriptExtensionId?.let { extensionHost.capabilityToken(it) },
+        expectedScriptCapability: String? = loadedCharacterScriptExtensionId?.let {
+            if (extensionHost is StCompatPlugins) extensionHost.owner(it) else extensionHost.capabilityToken(it)
+        },
         onError: (String) -> Unit,
     ) {
         val token = runtimeToken
@@ -261,8 +264,9 @@ internal class ChatSessionRuntime(
         token?.let { sessionWrites.revoke(it) }
         sessionWriteScope.launch {
             try {
-                if (scriptOwner != null && scriptCapability != null && extensionHost.capabilityToken(scriptOwner) == scriptCapability) {
-                    extensionHost.unload(scriptOwner)
+                if (scriptOwner != null && scriptCapability != null) {
+                    if (extensionHost is StCompatPlugins) extensionHost.release(scriptOwner, scriptCapability)
+                    else if (extensionHost.capabilityToken(scriptOwner) == scriptCapability) extensionHost.unload(scriptOwner)
                 }
                 token?.let {
                     try {

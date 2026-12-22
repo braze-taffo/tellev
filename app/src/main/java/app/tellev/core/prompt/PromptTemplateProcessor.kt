@@ -69,10 +69,11 @@ interface PromptTemplateJsBridge {
 class DefaultPromptTemplateProcessor(
     @Volatile var ejsSettings: EjsTemplateSettings = EjsTemplateSettings.DEFAULT,
     private val javascriptEvaluator: PromptTemplateJsBridge? = null,
+    internal val pluginEnabled: () -> Boolean = { true },
 ) : PromptTemplateProcessor {
 
     override val isGenerateActive: Boolean
-        get() = ejsSettings.let { it.enabled && it.generateEnabled }
+        get() = ejsSettings.let { it.enabled && it.generateEnabled } && pluginEnabled()
 
     override fun process(request: PromptTemplateRequest): PromptTemplateResult {
         if (!isGenerateActive) {
@@ -288,7 +289,7 @@ class DefaultPromptTemplateProcessor(
     }
 
     override fun systemPromptContentFor(entry: PromptTemplateWorldEntry): String =
-        if (!ejsSettings.enabled || !ejsSettings.generateLoaderEnabled) {
+        if (!pluginEnabled() || !ejsSettings.enabled || !ejsSettings.generateLoaderEnabled) {
             // When disabled, return the raw content unchanged so world
             // book entries are still included as plain text.
             entry.content

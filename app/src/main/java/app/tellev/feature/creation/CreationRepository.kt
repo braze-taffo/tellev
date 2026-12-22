@@ -14,7 +14,18 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /** Drafts and source manuscripts live in app-private storage, outside ST card directories. */
-class CreationRepository(private val root: File) {
+class CreationRepository private constructor(
+    private val root: File,
+    private val checkAccess: ((writing: Boolean) -> Unit)?,
+) {
+    constructor(root: File) : this(root, null)
+
+    // Use a separate edit session for each native editor. A stale delayed save cannot
+    // overwrite a plugin edit (or recreate a draft that has since been deleted).
+    internal fun forEditor(check: (Boolean) -> Unit): CreationRepository = CreationRepository(root, check)
+    private val editRevisions = mutableMapOf<String, String>()
+    internal data class Snapshot(val session: CreationSession, val revision: String)
+    internal class RevisionConflict : IllegalStateException(UiStrings.get(S.crvm_draft_conflict))
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     // Windows readers can prevent an atomic replacement; also serialize the shared temp path.
     private val sessionLock = sessionLocks.computeIfAbsent(root.absoluteFile.normalize().path) { Any() }
@@ -41,6 +52,7 @@ class CreationRepository(private val root: File) {
 
     suspend fun list(): List<CreationSessionSummary> = withContext(Dispatchers.IO) {
         synchronized(sessionLock) {
+            checkAccess?.invoke(false)
             root.listFiles { file -> file.isFile && file.name.endsWith(".json") }
                 ?.mapNotNull { file ->
                     // ignoreUnknownKeys makes unknown fields (including whole lore
@@ -65,15 +77,56 @@ class CreationRepository(private val root: File) {
     }
 
     suspend fun load(id: String): CreationSession = withContext(Dispatchers.IO) {
-        synchronized(sessionLock) { json.decodeFromString<CreationSession>(sessionFile(id).readText()) }
+        synchronized(sessionLock) {
+            checkAccess?.invoke(false)
+            val bytes = sessionFile(id).readBytes()
+            val draft = json.decodeFromString<CreationSession>(bytes.decodeToString())
+            check(draft.id == id)
+            if (checkAccess != null) editRevisions[id] = sha256(bytes)
+            draft
+        }
+    }
+
+    internal suspend fun snapshot(id: String): Snapshot = withContext(Dispatchers.IO) {
+        synchronized(sessionLock) {
+            checkAccess?.invoke(false)
+            val bytes = sessionFile(id).readBytes()
+            val session = json.decodeFromString<CreationSession>(bytes.decodeToString())
+            check(session.id == id)
+            Snapshot(session, sha256(bytes))
+        }
     }
 
     suspend fun save(session: CreationSession) = withContext(Dispatchers.IO) {
         synchronized(sessionLock) {
-            root.mkdirs()
-            val destination = sessionFile(session.id)
-            val temporary = File(root, "${safeId(session.id)}.json.tmp")
-            temporary.writeText(json.encodeToString(session))
+            val revision = saveLocked(session, editRevisions[session.id], checkVersion = checkAccess != null)
+            if (checkAccess != null) editRevisions[session.id] = revision
+            Unit
+        }
+    }
+
+    /** A null expected revision is a create-only operation. */
+    internal suspend fun saveCurrent(session: CreationSession, expectedRevision: String?): String =
+        withContext(Dispatchers.IO) {
+            synchronized(sessionLock) { saveLocked(session, expectedRevision, checkVersion = true) }
+        }
+
+    private fun checkVersion(id: String, expectedRevision: String?) {
+        val file = sessionFile(id)
+        val current = if (file.exists()) sha256(file.readBytes()) else null
+        if (current != expectedRevision) throw RevisionConflict()
+    }
+
+    private fun saveLocked(session: CreationSession, expected: String?, checkVersion: Boolean): String {
+        checkAccess?.invoke(true)
+        if (checkVersion) this.checkVersion(session.id, expected)
+        root.mkdirs()
+        val destination = sessionFile(session.id)
+        val temporary = File(root, "${safeId(session.id)}.json.tmp")
+        val bytes = json.encodeToString(session).toByteArray()
+        temporary.writeBytes(bytes)
+        try {
+            checkAccess?.invoke(true)
             try {
                 Files.move(
                     temporary.toPath(), destination.toPath(),
@@ -82,15 +135,22 @@ class CreationRepository(private val root: File) {
             } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
                 Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+        } finally {
+            temporary.delete()
         }
+        return if (checkVersion) sha256(bytes) else ""
     }
 
     suspend fun saveSource(id: String, text: String): Pair<String, Int> =
         withContext(Dispatchers.IO) {
+            checkAccess?.invoke(true)
             root.mkdirs()
             val bytes = text.toByteArray(Charsets.UTF_8)
             val hash = sha256(bytes)
-            sourceFile(id, hash).writeBytes(bytes)
+            synchronized(sessionLock) {
+                checkAccess?.invoke(true)
+                sourceFile(id, hash).writeBytes(bytes)
+            }
             hash to text.length
         }
 
@@ -98,44 +158,69 @@ class CreationRepository(private val root: File) {
         require(pngBytes.size in 1..10_000_000 && pngBytes.take(8).toByteArray().contentEquals(
             byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
         )) { UiStrings.get(S.crrepo_error_invalid_cover) }
-        root.mkdirs()
-        val hash = sha256(pngBytes)
-        val destination = coverFile(id, hash)
-        if (!destination.isFile) {
-            val temporary = File(root, "${safeId(id)}.$hash.cover.png.tmp")
-            temporary.writeBytes(pngBytes)
-            try {
-                Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(temporary.toPath(), destination.toPath())
+        synchronized(sessionLock) {
+            checkAccess?.invoke(true)
+            root.mkdirs()
+            val hash = sha256(pngBytes)
+            val destination = coverFile(id, hash)
+            if (!destination.isFile) {
+                val temporary = File(root, "${safeId(id)}.$hash.cover.png.tmp")
+                temporary.writeBytes(pngBytes)
+                try {
+                    Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temporary.toPath(), destination.toPath())
+                }
             }
+            hash
         }
-        hash
     }
 
     suspend fun readCover(id: String, expectedSha256: String): ByteArray = withContext(Dispatchers.IO) {
+        checkAccess?.invoke(false)
         val bytes = coverFile(id, expectedSha256).readBytes()
         require(sha256(bytes) == expectedSha256) { UiStrings.get(S.crrepo_error_cover_checksum) }
         bytes
     }
 
     suspend fun pruneCovers(id: String, keepSha256: String) = withContext(Dispatchers.IO) {
+        synchronized(sessionLock) {
+            checkAccess?.invoke(true)
+            // A later successful edit may already own a new cover.
+            editRevisions[id]?.let { checkVersion(id, it) }
+            pruneCoversLocked(id, keepSha256)
+        }
+    }
+
+    private fun pruneCoversLocked(id: String, keepSha256: String) {
         val prefix = "${safeId(id)}."
         root.listFiles { file -> file.name.startsWith(prefix) && file.name.endsWith(".cover.png") &&
             file.name != "$id.$keepSha256.cover.png" }?.forEach(File::delete)
     }
 
     suspend fun readSource(id: String, expectedSha256: String): String = withContext(Dispatchers.IO) {
+        checkAccess?.invoke(false)
         val bytes = sourceFile(id, expectedSha256).readBytes()
         require(sha256(bytes) == expectedSha256) { UiStrings.get(S.crrepo_error_source_checksum) }
         bytes.decodeToString()
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
-        synchronized(sessionLock) { sessionFile(id).delete() }
+        synchronized(sessionLock) { deleteLocked(id, editRevisions[id]) }
+    }
+
+    internal suspend fun deleteCurrent(id: String, expectedRevision: String) = withContext(Dispatchers.IO) {
+        synchronized(sessionLock) { deleteLocked(id, expectedRevision) }
+    }
+
+    private fun deleteLocked(id: String, expectedRevision: String?) {
+        checkAccess?.invoke(true)
+        if (expectedRevision != null) checkVersion(id, expectedRevision)
+        Files.deleteIfExists(sessionFile(id).toPath())
+        editRevisions.remove(id)
         root.listFiles { file -> file.name.startsWith("${safeId(id)}.") && file.name.endsWith(".source.txt") }
             ?.forEach(File::delete)
-        pruneCovers(id, "")
+        pruneCoversLocked(id, "")
     }
 
     private fun sessionFile(id: String): File = File(root, "${safeId(id)}.json")

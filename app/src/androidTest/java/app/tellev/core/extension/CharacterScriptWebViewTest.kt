@@ -40,7 +40,8 @@ class CharacterScriptWebViewTest {
     @Test
     fun customCommandsSurviveSiblingFailureAndRetireWithRuntime() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val id = "commands-${UUID.randomUUID()}"
         val manifest = ExtensionManifest(id = id, version = "character-card")
         val scripts = buildJsonArray {
@@ -74,7 +75,7 @@ class CharacterScriptWebViewTest {
         try {
             val result = host.load(manifest, "export {}; await window.__tellevLoadScripts($scripts);")
             org.junit.Assert.assertTrue(result.scriptFailures.toString(), result.scriptFailures.single().contains("broken fixture"))
-            assertEquals("true", host.evaluateRuntime(id, "window.bootResult === 'TEST:HI'"))
+            assertEquals("true", runtime.evaluateRuntime(id, "window.bootResult === 'TEST:HI'"))
             assertEquals("A B:VALUE", host.executeStScript("""/echo value | /prefix label="a b" | /upper""").output)
             assertEquals("after", host.executeStScript("/last-command").output)
             assertEquals(false, host.executeStScript("/retired").handled)
@@ -82,7 +83,7 @@ class CharacterScriptWebViewTest {
             assertEquals(false, failed.handled)
             org.junit.Assert.assertTrue(failed.metadata.toString().contains("fixture rejection"))
             host.emit(ExtensionEvent(name = "probe"))
-            assertEquals("1", host.evaluateRuntime(id, "window.hits"))
+            assertEquals("1", runtime.evaluateRuntime(id, "window.hits"))
             val timeout = host.executeStScript("/never-resolves | /echo ignored")
             assertEquals(false, timeout.handled)
             org.junit.Assert.assertTrue(timeout.metadata.toString().contains("timed out"))
@@ -103,7 +104,8 @@ class CharacterScriptWebViewTest {
     @Test
     fun nativeMutableGenerationEventsReturnEditsAcrossChildFramesAndRuntimes() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val ids = listOf("mutable-a-${UUID.randomUUID()}", "mutable-b-${UUID.randomUUID()}")
         try {
             for ((index, id) in ids.withIndex()) {
@@ -136,20 +138,21 @@ class CharacterScriptWebViewTest {
     @Test
     fun cancelledBootstrapDestroysRuntimeAndAllowsReload() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val id = "cancelled-bootstrap-${UUID.randomUUID()}"
         try {
             val loading = async {
                 host.load(ExtensionManifest(id = id), "export {}; await new Promise(() => {});")
             }
             withTimeout(10_000) {
-                while (withContext(Dispatchers.Main) { host.webViewForUi(id) == null }) delay(10)
+                while (withContext(Dispatchers.Main) { runtime.webViewForUi(id) == null }) delay(10)
             }
             loading.cancelAndJoin()
             org.junit.Assert.assertNull(host.capabilityToken(id))
-            withContext(Dispatchers.Main) { org.junit.Assert.assertNull(host.webViewForUi(id)) }
+            withContext(Dispatchers.Main) { org.junit.Assert.assertNull(runtime.webViewForUi(id)) }
             host.load(ExtensionManifest(id = id), "export {}; window.reloaded = true;")
-            assertEquals("true", host.evaluateRuntime(id, "window.reloaded"))
+            assertEquals("true", runtime.evaluateRuntime(id, "window.reloaded"))
         } finally {
             host.unload(id)
         }
@@ -157,7 +160,8 @@ class CharacterScriptWebViewTest {
 
     @Test fun settingsApiUpdatesAlreadyLoadedRuntime() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val id = "settings-test-${UUID.randomUUID()}"
         val original = graph.extensionSettingsStore.readEjsTemplateSettings()
         try {
@@ -166,15 +170,15 @@ class CharacterScriptWebViewTest {
                 body = """{"EjsTemplate":{"enabled":${!original.enabled}}}""")
             assertEquals(200, graph.apiRouter.route(request).status)
             withTimeout(5_000) {
-                while (host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled") != (!original.enabled).toString()) {
+                while (runtime.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled") != (!original.enabled).toString()) {
                     delay(30)
                 }
             }
-            assertEquals("true", host.evaluateRuntime(id, "window.testInstance === 'same'"))
+            assertEquals("true", runtime.evaluateRuntime(id, "window.testInstance === 'same'"))
             assertEquals(!original.enabled, graph.extensionSettingsStore.readEjsTemplateSettings().enabled)
             host.unload(id)
             host.load(ExtensionManifest(id = id), "export {};")
-            assertEquals((!original.enabled).toString(), host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled"))
+            assertEquals((!original.enabled).toString(), runtime.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled"))
         } finally {
             host.unload(id)
             graph.applyEjsTemplateSettings(original)
@@ -184,7 +188,8 @@ class CharacterScriptWebViewTest {
     @Test
     fun scriptsUseOwnFramesAndOriginScopedStorage() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val id = "character-webview-test-${UUID.randomUUID()}"
         val otherId = "character-webview-test-${UUID.randomUUID()}"
         val scripts = buildJsonArray {
@@ -205,22 +210,22 @@ class CharacterScriptWebViewTest {
         }
         try {
             host.load(ExtensionManifest(id = id), "export {}; await window.__tellevLoadScripts($scripts);")
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "document.querySelector('#card-ui')?.textContent === 'visible'"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "document.querySelector('#TH-script--Storage--storage')?.contentWindow.probeId === 'storage'"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "document.querySelector('#TH-script--Listener--listener')?.contentWindow.probeId === 'listener'"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "localStorage.getItem('card.sound') === 'on'"))
 
             host.unload(id)
             host.load(ExtensionManifest(id = id), "export {};")
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "localStorage.getItem('card.sound') === 'on'"))
 
             host.load(ExtensionManifest(id = otherId), "export {};")
-            assertEquals("true", host.evaluateRuntime(otherId,
+            assertEquals("true", runtime.evaluateRuntime(otherId,
                 "localStorage.getItem('card.sound') === null"))
         } finally {
             host.unload(id)
@@ -231,7 +236,8 @@ class CharacterScriptWebViewTest {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
         graph.dataStore.bootstrap()
         val store = graph.dataStore
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val name = "compat-preset-${UUID.randomUUID()}"
         val id = "preset-bridge-${UUID.randomUUID()}"
         val raw = kotlinx.serialization.json.Json.parseToJsonElement("""{"temperature":0.8,"openai_max_tokens":200,"reasoning_effort":"high","unknown":{"keep":true},"prompts":[{"identifier":"main","name":"Main","role":"system","content":"original","system_prompt":true}],"prompt_order":[{"character_id":100001,"order":[{"identifier":"main","enabled":true}]}]}""").jsonObject
@@ -249,20 +255,20 @@ class CharacterScriptWebViewTest {
         try {
             graph.permissionManager.grantAll(id, setOf(ExtensionPermission.Storage, ExtensionPermission.ProviderRequest))
             host.load(ExtensionManifest(id = id, permissions = setOf(ExtensionPermission.Storage, ExtensionPermission.ProviderRequest)), "export {};")
-            assertEquals("true", host.evaluateRuntime(id, "Array.isArray(getPresetNames()) && getPresetNames().includes('$name')"))
-            assertEquals("true", host.evaluateRuntime(id, "getPreset('$name').settings.temperature === 0.8 && getPreset('$name').prompts[0].id === 'main'"))
-            host.evaluateRuntime(id, "updatePresetWith('$name',async p=>{await Promise.resolve();p.settings.temperature=0.25;p.settings.max_completion_tokens=345;p.prompts.push({id:'depth',name:'Depth',enabled:true,position:{type:'in_chat',depth:2,order:70},role:'assistant',content:'injected'});return p})")
+            assertEquals("true", runtime.evaluateRuntime(id, "Array.isArray(getPresetNames()) && getPresetNames().includes('$name')"))
+            assertEquals("true", runtime.evaluateRuntime(id, "getPreset('$name').settings.temperature === 0.8 && getPreset('$name').prompts[0].id === 'main'"))
+            runtime.evaluateRuntime(id, "updatePresetWith('$name',async p=>{await Promise.resolve();p.settings.temperature=0.25;p.settings.max_completion_tokens=345;p.prompts.push({id:'depth',name:'Depth',enabled:true,position:{type:'in_chat',depth:2,order:70},role:'assistant',content:'injected'});return p})")
             val saved = store.readPreset(app.tellev.core.model.PresetCategory.OpenAi, name)!!
             assertEquals(0.25, saved.temperature!!, 0.0)
             assertEquals(345, saved.maxCompletionTokens)
             val depth = saved.prompts.first { it.identifier == "depth" }
             org.junit.Assert.assertTrue(depth.relative); assertEquals(2, depth.depth); assertEquals(70, depth.injectionOrder)
-            host.evaluateRuntime(id, "updatePresetWith('$name',async p=>{p.prompts.find(x=>x.id==='depth').position={type:'relative'};return p})")
+            runtime.evaluateRuntime(id, "updatePresetWith('$name',async p=>{p.prompts.find(x=>x.id==='depth').position={type:'relative'};return p})")
             org.junit.Assert.assertFalse(store.readPreset(app.tellev.core.model.PresetCategory.OpenAi, name)!!.prompts.first { it.identifier == "depth" }.relative)
             assertEquals(raw["unknown"], saved.raw["unknown"])
             assertEquals("high", saved.raw["reasoning_effort"]!!.jsonPrimitive.content)
-            assertEquals("false", host.evaluateRuntime(id, "loadPreset('missing-${UUID.randomUUID()}')"))
-            val generated = host.evaluateRuntime(id, "generateRaw({ordered_prompts:[{role:'user',content:'raw input'}]})")
+            assertEquals("false", runtime.evaluateRuntime(id, "loadPreset('missing-${UUID.randomUUID()}')"))
+            val generated = runtime.evaluateRuntime(id, "generateRaw({ordered_prompts:[{role:'user',content:'raw input'}]})")
             assertEquals("generated", kotlinx.serialization.json.Json.parseToJsonElement(generated).jsonPrimitive.content)
             assertEquals(JsonPrimitive(false), nativeOptions.get()["__tellev_use_preset"])
             assertEquals("raw input", nativeOptions.get()["ordered_prompts"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content)

@@ -1,0 +1,21 @@
+{
+  "id": "community.alt-shell",
+  "name": "卡片工作台主界面（可替换主界面）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第二套应用主界面插件：在服务连接中将 app.home 切换为本插件后，将整体替换应用主界面，并可一键进入聊天、插件与任意独立应用。",
+  "category": "shell",
+  "minHostVersion": "1.7.0",
+  "ui": "ui/index.html",
+  "provides": ["app.home"],
+  "serviceSpecs": [
+    {
+      "name": "app.home",
+      "version": "1.0.0",
+      "description": "卡片式工作台替代主界面",
+      "replaceable": true
+    }
+  ],
+  "permissions": ["ui.register", "service.call", "service.replace", "storage"],
+  "lifecycle": "on_demand"
+}

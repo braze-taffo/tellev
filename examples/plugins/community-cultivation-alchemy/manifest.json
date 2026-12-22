@@ -1,0 +1,29 @@
+{
+  "id": "community.cultivation-alchemy",
+  "name": "修仙炼丹坊（自定义服务消费者）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "演示第三方插件消费另一第三方插件定义的 cultivation.* 服务，并监听 cultivation.onBreakthrough 事件，全程零修改宿主。",
+  "category": "rpg",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "provides": ["alchemy.refineAndConsume"],
+  "requires": ["cultivation.getRealm", "cultivation.addExperience"],
+  "listens": ["cultivation.onBreakthrough"],
+  "uiContributions": [
+    {
+      "id": "alchemy.open",
+      "slot": "chat.input.tools",
+      "type": "button",
+      "label": "炼丹坊",
+      "icon": "science",
+      "order": 70,
+      "action": "open_ui",
+      "target": "ui/index.html",
+      "description": "打开修仙炼丹坊独立界面"
+    }
+  ],
+  "permissions": ["storage", "events", "ui.register", "service.call"],
+  "lifecycle": "on_demand"
+}
