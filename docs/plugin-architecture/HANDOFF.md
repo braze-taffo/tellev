@@ -2,6 +2,10 @@
 
 在分支 `codex/plugin-architecture` 上继续开发。它基于 `ebc7c2e`，保留原仓库的提交历史。
 
+## 第七轮进展
+
+[第七轮验收](ROUND7-FIX-REPORT.md) 覆盖 11 个公共插槽、9 个处理阶段与 15 个事件。开发入口见 [SDK](PLUGIN-SDK.md) 和 [Skill](../../skills/tellev-plugin-developer/SKILL.md)。后续更改事件、处理阶段或插槽时请同步宿主、SDK、Skill 和示例，并运行 `node --test plugin-sdk/tools/contract.test.mjs`。原生发送和重新生成统一在最终回复保存后发出一次消息事件。直接编辑历史请保留原消息 ID。
+
 ## 第六轮进展
 
 [本轮验收记录](ROUND6-FIX-REPORT.md) 对照了主线至 `3537761` 的角色卡显示修复。保留 `ChatTavernAdapter` 等待脚本加载后再获取运行实例的逻辑，以及 `CompatAssets` 对已停用 MVU 的拦截。长期记忆回归重点见 `MemoryRoutingTest`、`MemoryDialogAndroidTest` 和 [SDK 的记忆接口](PLUGIN-SDK.md#8-长期记忆)。

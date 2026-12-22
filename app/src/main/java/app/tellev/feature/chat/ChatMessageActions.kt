@@ -2,6 +2,10 @@ package app.tellev.feature.chat
 
 import app.tellev.core.model.Attachment
 import app.tellev.core.model.ChatMessage
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.processMessageText
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.preserveReasoningSwipe
@@ -36,6 +40,7 @@ internal class ChatMessageActions(
     private val sessionRuntime: ChatSessionRuntime,
     private val promptEngine: PromptEngine = DefaultPromptEngine(),
     private val getCurrentState: (() -> ChatUiState)? = null,
+    private val pluginHub: PluginHub? = null,
     /** Diagnostic sink for the greeting a script's write had reverted; null in tests. */
     private val onGreetingRebuilt: ((String) -> Unit)? = null,
 ) {
@@ -190,8 +195,12 @@ internal class ChatMessageActions(
                             localVariables = base.metadata["variables"] as? JsonObject, globalRegexScripts = current.globalRegexScripts),
                     depth = visibleRegexDepth(base.messages, index), isEdit = true)
             val processed = if (needsWorker(current, newContent)) withContext(Dispatchers.Default) { processEdit() } else processEdit()
+            val text = pluginHub.processMessageText(
+                PipelineStages.REGEX_APPLY, processed.text, base.id, selected.id,
+                PluginAwarePromptEngine.roleToWire(selected.role), isEdit = true,
+            )
             sessionRuntime.requireMessageRuntime(token, base.id)
-            val updatedMessage = editedChatMessage(selected, processed.text)
+            val updatedMessage = editedChatMessage(selected, text)
             val originalVariables = base.metadata["variables"] as? JsonObject ?: JsonObject(emptyMap())
             val updated = base.copy(messages = base.messages.toMutableList().also { it[index] = updatedMessage },
                 metadata = if (processed.localVariables == originalVariables) base.metadata

@@ -43,6 +43,8 @@ class PluginStorageManager(
         prettyPrint = true
     }
 
+    internal var onConfigChanged: ((String) -> Unit)? = null
+
     private val locks = ConcurrentHashMap<String, Any>()
 
     private fun lockFor(pluginId: String): Any = locks.computeIfAbsent(pluginId) { Any() }
@@ -118,8 +120,11 @@ class PluginStorageManager(
     fun setConfig(pluginId: String, config: JsonObject, checkPermission: Boolean = true) {
         if (checkPermission) permissionStore.requirePermission(pluginId, PluginPermission.STORAGE)
         synchronized(lockFor(pluginId)) {
-            writeBag(pluginId, pluginDir(pluginId).resolve("config.json"), config)
+            val file = pluginDir(pluginId).resolve("config.json")
+            if (readBag(pluginId, file) == config) return
+            writeBag(pluginId, file, config)
         }
+        onConfigChanged?.invoke(pluginId)
     }
 
     fun getSessionValue(

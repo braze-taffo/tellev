@@ -656,7 +656,11 @@ object OfficialBuiltinPlugins {
                         hub.emit(
                             sourcePluginId = manifest.id,
                             eventName = PluginPlatformConstants.Events.CONFIG_CHANGED,
-                            payload = buildJsonObject { put("domain", "quickreply") },
+                            payload = buildJsonObject {
+                                put("pluginId", manifest.id)
+                                put("key", "quickreply")
+                                put("domain", "quickreply")
+                            },
                         )
                         buildJsonObject {
                             put("saved", true)

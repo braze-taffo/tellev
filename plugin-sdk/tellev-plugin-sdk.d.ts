@@ -1,5 +1,5 @@
 /**
- * Tellev Plugin SDK Type Definitions (Host Protocol v1, Host >= 1.7.2)
+ * Tellev Plugin SDK Type Definitions (Host Protocol v1, plugin architecture round 7)
  * 官方插件与第三方插件完全使用同一套公开接口与公共数据类型契约。
  */
 
@@ -227,9 +227,111 @@ export interface StreamHandle {
   cancel(): void;
 }
 
+/** Standard host facts. Named custom events keep their own payload types. */
+export interface ChatMessageEvent {
+  sessionId: string;
+  messageId: string;
+  role: Message["role"];
+  name: string;
+  content: string;
+  isRegeneration: boolean;
+  previousMessageId?: string;
+}
+
+export interface PluginEventPayloads {
+  "chat.message.saved": ChatMessageEvent;
+  "chat.message.edited": ChatMessageEvent;
+  "chat.message.deleted": { sessionId: string; messageId: string };
+  "chat.session.changed": { sessionId: string; characterId: string };
+  "chat.session.deleted": { sessionId: string };
+  "character.changed": { characterId: string; previousCharacterId: string };
+  "generation.started": { sessionId: string; characterId: string; isRegeneration: boolean };
+  /** Throttled cumulative snapshots. */
+  "generation.delta": { sessionId: string; text: string; reasoning: string };
+  "generation.ended": {
+    sessionId: string; status: "completed" | "error" | "cancelled";
+    messageId?: string; messageCount?: number; error?: string;
+  };
+  "plugin.enabled": { pluginId: string };
+  "plugin.disabled": { pluginId: string };
+  "plugin.installed": { pluginId: string; version: string };
+  "plugin.uninstalled": { pluginId: string; keepData: boolean };
+  "config.changed": { pluginId?: string; key?: string; domain?: string };
+  "ui.notification": { pluginId: string; id: string };
+}
+
+/** Reserved platform facts can be subscribed to. Plugins may publish config.changed and custom names. */
+type Publishable<K extends string> = K extends Exclude<keyof PluginEventPayloads, "config.changed"> ? never : K;
+
+export type UiSlot =
+  | "app.navigation" | "app.settings" | "app.overlay" | "character.detail"
+  | "chat.header" | "chat.message.before" | "chat.message.after" | "chat.message.menu"
+  | "chat.input.top" | "chat.input.tools" | "chat.background";
+
+export interface UiActionPayload extends Record<string, unknown> {
+  slot?: UiSlot;
+  contributionId?: string;
+  /** Only available with character.read. */
+  characterId?: string;
+  /** Chat context and message fields require chat.read. */
+  sessionId?: string;
+  messageId?: string;
+  role?: Message["role"];
+  content?: string;
+}
+
+export interface PluginPageParams extends Record<string, unknown> {
+  slot?: UiSlot;
+  contributionId?: string;
+  notificationId?: string;
+  sessionId?: string;
+  characterId?: string;
+  messageId?: string;
+  role?: Message["role"];
+}
+
+/** All four text stages require both chat.read and chat.write. Only text is replaceable. */
+export interface MessageTextPayload {
+  text: string;
+  readonly sessionId: string;
+  readonly messageId: string;
+  readonly role: Message["role"];
+  readonly isRegeneration: boolean;
+  readonly isEdit: boolean;
+}
+
+export interface PromptStageContext {
+  sessionId?: string;
+  characterId: string;
+  characterName: string;
+}
+
+export interface PluginPipelineStages {
+  "message.before_send": MessageTextPayload;
+  "message.after_receive": MessageTextPayload;
+  "message.render": MessageTextPayload;
+  "regex.apply": MessageTextPayload & { readonly placement: Message["role"] };
+  "prompt.before_build": PromptStageContext & { userInput: string; providerType: string };
+  "prompt.worldbook": PromptStageContext & { userInput: string; injections: Prompt["messages"] };
+  "prompt.memory": PromptStageContext & { userInput: string; injections: Prompt["messages"] };
+  "prompt.after_build": PromptStageContext & {
+    messages: Array<Prompt["messages"][number] & {
+      _tellevIndex?: number; channel?: string; attachments?: unknown[];
+      wireFields?: Record<string, unknown>; chatMessageId?: number;
+    }>;
+  };
+  "prompt.tail": { sessionId?: string; characterId: string; tailPrompt: string };
+}
+
+export type PipelineStageHandler<S extends keyof PluginPipelineStages> = (
+  input: PluginPipelineStages[S]
+) => PipelineResult<S> | Promise<PipelineResult<S>>;
+type PipelineResult<S extends keyof PluginPipelineStages> =
+  PluginPipelineStages[S] extends MessageTextPayload ? { text: string } : PluginPipelineStages[S];
+
 export interface UiSlotContribution {
   id: string;
-  slot: string;
+  slot: UiSlot;
   type?: "button" | "menu_item" | "nav_item" | "setting" | "status_bar" | "banner" | "page_entry";
   label: string;
   icon?: string;
@@ -238,6 +340,7 @@ export interface UiSlotContribution {
   target?: string;
   description?: string;
   badge?: string;
+  metadata?: { color?: string; endColor?: string; [key: string]: unknown };
 }
 
 export interface UiActionResult {
@@ -308,20 +411,28 @@ export interface TellevPluginContext {
     },
     options?: { sessionId?: string; callCtx?: PluginCallContext }
   ): StreamHandle;
+  on<K extends keyof PluginEventPayloads>(
+    eventName: K,
+    handler: (event: PluginEvent<PluginEventPayloads[K]>) => void | Promise<void>
+  ): () => void;
   on<T = Record<string, unknown>>(
     eventName: string,
     handler: (event: PluginEvent<T>) => void | Promise<void>
   ): () => void;
-  emit(
-    eventName: string,
+  emit<K extends string>(
+    eventName: Publishable<K>,
     payload?: Record<string, unknown>,
     options?: { sessionId?: string }
   ): Promise<void>;
   pipeline: {
-    register<T = Record<string, unknown>>(
-      stage: string,
-      priorityOrHandler: number | { priority?: number } | ((payload: T) => T | Promise<T>),
-      maybeHandler?: (payload: T) => T | Promise<T>
+    register<S extends keyof PluginPipelineStages>(stage: S, handler: PipelineStageHandler<S>): void;
+    register<S extends keyof PluginPipelineStages>(
+      stage: S, priority: number | { priority?: number }, handler: PipelineStageHandler<S>
+    ): void;
+    /** Support explicit payload type arguments used by existing plugins. */
+    register<T>(stage: keyof PluginPipelineStages, handler: (payload: T) => T | Promise<T>): void;
+    register<T>(
+      stage: keyof PluginPipelineStages, priority: number | { priority?: number }, handler: (payload: T) => T | Promise<T>
     ): void;
   };
   storage: {
@@ -342,7 +453,7 @@ export interface TellevPluginContext {
     register(descriptor: UiSlotContribution): void;
     onAction(
       actionId: string,
-      handler: (payload: Record<string, unknown>, actionId: string) => UiActionResult | void | Promise<UiActionResult | void>
+      handler: (payload: UiActionPayload, actionId: string) => UiActionResult | void | Promise<UiActionResult | void>
     ): void;
     open(pagePath?: string, params?: Record<string, unknown>): void;
     notify(title: string, body: string, opts?: { actionPage?: string; sessionId?: string }): void;
@@ -377,7 +488,7 @@ export interface TellevWebUiBridge {
     id: string;
     name: string;
     version: string;
-    params: Record<string, unknown>;
+    params: PluginPageParams;
   };
   call<S extends HostCapability>(serviceName: S, params: HostRequestMap[S]): Promise<Record<string, unknown>>;
   call<R = unknown>(serviceName: string, params?: Record<string, unknown>, options?: MemoryProgressOptions): Promise<R>;
@@ -390,7 +501,11 @@ export interface TellevWebUiBridge {
       onError?: (err: Error) => void;
     }
   ): StreamHandle;
-  emit(eventName: string, payload?: Record<string, unknown>): Promise<void>;
+  emit<K extends string>(eventName: Publishable<K>, payload?: Record<string, unknown>): Promise<void>;
+  on<K extends keyof PluginEventPayloads>(
+    eventName: K,
+    handler: (event: PluginEvent<PluginEventPayloads[K]>) => void | Promise<void>
+  ): () => void;
   on<T = Record<string, unknown>>(eventName: string, handler: (event: PluginEvent<T>) => void): () => void;
   storage: {
     get<T = unknown>(key: string): Promise<T | null>;

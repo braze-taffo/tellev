@@ -14,6 +14,8 @@ import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.media.migrateLegacyComfyImageConfig
 import app.tellev.core.memory.MemoryService
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.postMessageChanges
+import app.tellev.core.plugin.postSessionsDeleted
 import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginPackageInstaller
 import app.tellev.core.plugin.PluginPermissionStore
@@ -312,7 +314,9 @@ class TellevGraph private constructor(
                 ),
             )
 
-            val dataStore = FileStDataStore(layout)
+            val dataStore = FileStDataStore(layout, onCharacterChatsDeleted = { ids ->
+                pluginHubRef?.postSessionsDeleted(ids)
+            })
             val secretStore = AndroidKeystoreSecretStore(context)
 
             // Update checker: short timeouts so a dead mirror is abandoned
@@ -341,7 +345,9 @@ class TellevGraph private constructor(
             val permissionManager = ExtensionPermissionManager(
                 persistenceDir = layout.extensions.resolve("_permissions"),
             )
-            val apiRouter = VirtualApiRouter(dataStore, providerRegistry, secretStore, extensionSettingsStore)
+            val apiRouter = VirtualApiRouter(dataStore, providerRegistry, secretStore, extensionSettingsStore,
+                onMessagesCommitted = { id, before, after -> pluginHubRef?.postMessageChanges(id, before, after) },
+            )
             val variableStore = VariableStore(
                 scope = extensionScope,
                 settingsStore = extensionSettingsStore,

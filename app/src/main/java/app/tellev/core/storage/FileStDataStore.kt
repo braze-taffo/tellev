@@ -37,6 +37,7 @@ class FileStDataStore(
     override val layout: StDirectoryLayout,
     private val json: Json = defaultJson,
     private val durableFiles: JournaledFileWriter = JournaledFileWriter(layout.root),
+    private val onCharacterChatsDeleted: ((List<String>) -> Unit)? = null,
 ) : StDataStore {
 
     private val mutableGlobalRegexChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 32)
@@ -189,10 +190,12 @@ class FileStDataStore(
         } else {
             emptyList()
         }
-        sessionIds.forEach {
-            // 逐会话尽力而为：单个删除失败不阻断其余（中途失败只留孤儿，不损坏数据）。
-            runCatching { chatRepository.deleteChatSession(it) }
+        val deleted = sessionIds.filter { sessionId ->
+            // An exception may follow a committed journal deletion. Count only absent sessions.
+            runCatching { chatRepository.deleteChatSession(sessionId) }.isSuccess ||
+                runCatching { !chatRepository.chatSessionExists(sessionId) }.getOrDefault(false)
         }
+        if (deleted.isNotEmpty()) onCharacterChatsDeleted?.invoke(deleted)
     }
 
     override suspend fun replaceCharacterAvatar(id: String, pngBytes: ByteArray) =

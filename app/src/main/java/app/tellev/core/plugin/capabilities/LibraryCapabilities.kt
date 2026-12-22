@@ -5,6 +5,7 @@ import app.tellev.TellevGraph
 import app.tellev.core.extension.VariableStore
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.postChatCommit
 import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.builtin.LiveChatStateBridge
 import app.tellev.core.prompt.DefaultMacroEngine
@@ -41,14 +42,14 @@ internal class LibraryCapabilities(
 ) {
     private val library = ContentLibrary(store)
     private val creation = DraftLibrary(store, drafts, library)
-    private val conversation = ConversationLibrary(store, live, variables, port)
+    private val conversation = { hub: PluginHub -> ConversationLibrary(store, live, variables, port, hub::postChatCommit) }
     private val edits = Mutex()
 
     fun register(hub: PluginHub) {
         for ((name, capability) in listOf(
             "host.library" to library,
             "host.creation" to creation,
-            "host.conversation" to conversation,
+            "host.conversation" to conversation(hub),
         )) {
             hub.registerHostCapability(name, permissions = capability::permissions) { ctx, params ->
                 // A draft may publish into the same library another call is editing.

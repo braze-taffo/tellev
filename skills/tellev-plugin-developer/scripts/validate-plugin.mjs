@@ -15,6 +15,17 @@ const VALID_PERMS = new Set([
   "network", "files", "media", "clipboard", "microphone",
   "storage", "events", "service.call", "ui.register", "settings.read", "settings.write", "character.write", "worldbook.read", "worldbook.write", "preset.read", "preset.write", "creation.read", "creation.write", "wechat.read", "wechat.write", "settings.manage", "provider.manage", "media.manage", "persona.manage", "secrets.manage", "backup.manage", "compat.invoke", "service.replace",
 ]);
+const VALID_SLOTS = new Set([
+  "app.navigation", "app.settings", "app.overlay", "chat.header",
+  "chat.message.before", "chat.message.after", "chat.message.menu", "chat.input.top",
+  "chat.input.tools", "chat.background", "character.detail",
+]);
+const CHAT_EVENTS = new Set([
+  "chat.message.saved", "chat.message.edited", "chat.message.deleted", "chat.session.changed",
+  "chat.session.deleted", "generation.started", "generation.delta", "generation.ended",
+]);
+const HOST_EVENTS = new Set([...CHAT_EVENTS, "character.changed", "plugin.enabled", "plugin.disabled",
+  "plugin.installed", "plugin.uninstalled", "ui.notification"]);
 const VALID_UI_TYPES = new Set([
   "button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry",
 ]);
@@ -63,13 +74,16 @@ export function validatePluginDir(pluginDir) {
     return { valid: false, diagnostics: [{ pointer: "/", severity: "error", message: `manifest.json 解析失败: ${err.message}` }] };
   }
 
-  if (!ID_RE.test(String(manifest.id || ""))) {
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+    return { valid: false, diagnostics: [{ pointer: "/", severity: "error", message: "清单需要一个对象" }] };
+  }
+  if (typeof manifest.id !== "string" || !ID_RE.test(manifest.id) || manifest.id.startsWith("tellev.")) {
     diagnostics.push({ pointer: "/id", severity: "error", message: `插件 ID '${manifest.id}' 格式不合法` });
   }
   if (manifest.official === true) {
     diagnostics.push({ pointer: "/official", severity: "warning", message: "第三方插件安装时宿主会强制忽略 official=true" });
   }
-  if (!manifest.name || String(manifest.name).length > 64) {
+  if (typeof manifest.name !== "string" || !manifest.name.trim() || manifest.name.length > 64) {
     diagnostics.push({ pointer: "/name", severity: "error", message: "插件名称不能为空且不超过 64 字" });
   }
   if (!SEMVER_RE.test(String(manifest.version || ""))) {
@@ -82,7 +96,10 @@ export function validatePluginDir(pluginDir) {
   checkRelPath(absDir, manifest.main, "/main", diagnostics);
   checkRelPath(absDir, manifest.ui, "/ui", diagnostics);
 
-  if (manifest.main) {
+  if (manifest.lifecycle !== undefined && !["on_demand", "eager", "background_events"].includes(manifest.lifecycle)) {
+    diagnostics.push({ pointer: "/lifecycle", severity: "error", message: "未知的插件加载策略" });
+  }
+  if (typeof manifest.main === "string" && manifest.main) {
     const mainFull = path.resolve(absDir, manifest.main);
     if (fs.existsSync(mainFull)) {
       try {
@@ -129,21 +146,71 @@ export function validatePluginDir(pluginDir) {
     });
   }
 
+  const { listens = [], publishes = [] } = manifest;
+  if (!Array.isArray(publishes) || publishes.some(name =>
+    typeof name !== "string" || !name.trim() || HOST_EVENTS.has(name) || name === "*")) {
+    diagnostics.push({ pointer: "/publishes", severity: "error", message: "请声明可发布的自定义事件" });
+  } else if (publishes.length && !perms.includes("events")) {
+    diagnostics.push({ pointer: "/permissions", severity: "error", message: "发布事件需要声明 events" });
+  }
+  if (!Array.isArray(listens) || listens.some(name => typeof name !== "string" || !name.trim())) {
+    diagnostics.push({ pointer: "/listens", severity: "error", message: "listens 需要事件名称数组" });
+  } else {
+    const requireSubscription = permission => {
+      if (!perms.includes(permission)) diagnostics.push({
+        pointer: "/permissions", severity: "error", message: "订阅所列事件需要声明 " + permission
+      });
+    };
+    if (listens.length) requireSubscription("events");
+    if (listens.some(name => CHAT_EVENTS.has(name))) requireSubscription("chat.read");
+    if (listens.includes("character.changed")) requireSubscription("character.read");
+  }
   const seenUiIds = new Set();
-  (manifest.uiContributions || []).forEach((ui, i) => {
-    if (!ui.id || seenUiIds.has(ui.id)) {
-      diagnostics.push({ pointer: `/uiContributions/${i}/id`, severity: "error", message: `UI 贡献 ID 重复或为空: '${ui.id}'` });
+  const { uiContributions: entries = [] } = manifest;
+  if (!Array.isArray(entries)) {
+    diagnostics.push({ pointer: "/uiContributions", severity: "error", message: "uiContributions 需要数组" });
+  } else entries.forEach((ui, i) => {
+    const pointer = "/uiContributions/" + i;
+    const error = (field, message) => diagnostics.push({ pointer: pointer + "/" + field, severity: "error", message });
+    if (!ui || typeof ui !== "object" || Array.isArray(ui)) {
+      diagnostics.push({ pointer, severity: "error", message: "每项 UI 声明需要一个对象" });
+      return;
     }
+    if (typeof ui.id !== "string" || !ui.id.trim() || seenUiIds.has(ui.id)) error("id", "请指定唯一的插槽贡献 ID");
     seenUiIds.add(ui.id);
-    if (!ui.slot) diagnostics.push({ pointer: `/uiContributions/${i}/slot`, severity: "error", message: "slot 不能为空" });
-    if (!ui.label) diagnostics.push({ pointer: `/uiContributions/${i}/label`, severity: "error", message: "label 不能为空" });
+    if (!VALID_SLOTS.has(ui.slot)) error("slot", "宿主没有此插槽 " + ui.slot);
+    if (typeof ui.label !== "string" || !ui.label.trim()) error("label", "请输入显示文字");
     if (ui.type && !VALID_UI_TYPES.has(ui.type)) {
-      diagnostics.push({ pointer: `/uiContributions/${i}/type`, severity: "warning", message: `未知 UI 类型 '${ui.type}'` });
+      diagnostics.push({ pointer: pointer + "/type", severity: "warning", message: "未知 UI 类型 " + ui.type });
+    }
+    for (const key of ["type", "icon", "badge", "description", "action", "target"]) {
+      if (ui[key] !== undefined && typeof ui[key] !== "string") error(key, "需要字符串");
+    }
+    if (ui.order !== undefined && (!Number.isInteger(ui.order) || ui.order < -2147483648 || ui.order > 2147483647)) {
+      error("order", "顺序需要 32 位整数");
+    }
+    if (ui.metadata !== undefined && (!ui.metadata || typeof ui.metadata !== "object" || Array.isArray(ui.metadata))) {
+      error("metadata", "插槽 metadata 需要对象");
+    }
+    const target = ui.target ?? "";
+    if (typeof target !== "string") return;
+    switch (ui.action ?? "") {
+      case "open_ui":
+        if (!target && !manifest.ui) error("target", "请指定插件页面路径或声明 ui");
+        if (target) checkRelPath(absDir, target, pointer + "/target", diagnostics);
+        break;
+      case "emit_event":
+        if (!target.trim() || target === "*" || HOST_EVENTS.has(target)) error("target", "请选择可发布的自定义事件");
+        if (!perms.includes("events")) error("action", "发布事件需要声明 events");
+        break;
+      case "invoke_action": case "":
+        if (!manifest.main) error("action", "注册点击动作需要 main 脚本");
+        break;
+      default: error("action", "未知插槽动作 " + ui.action);
     }
   });
-
-  if ((manifest.uiContributions || []).length > 0 && !perms.includes("ui.register")) {
-    diagnostics.push({ pointer: "/permissions", severity: "warning", message: "声明了 uiContributions，建议同时声明 ui.register 权限" });
+  if (Array.isArray(entries) && entries.length > 0 && !perms.includes("ui.register")) {
+    diagnostics.push({ pointer: "/permissions", severity: "error", message: "使用插槽需要声明 ui.register" });
   }
 
   // 检查包内不允许符号链接
@@ -166,7 +233,7 @@ export function validatePluginDir(pluginDir) {
   };
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, "/")}` || process.argv[1]?.endsWith("validate-plugin.mjs")) {
+if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, "/")}` || process.argv[1]?.endsWith("validate-plugin.mjs")) {
   const target = process.argv[2];
   const asJson = process.argv.includes("--json");
   if (!target) {

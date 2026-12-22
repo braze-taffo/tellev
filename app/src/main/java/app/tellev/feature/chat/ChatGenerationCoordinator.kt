@@ -16,7 +16,11 @@ import app.tellev.core.prompt.PromptBuildRequest
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.prompt.TokenBudget
 import app.tellev.core.plugin.PluginHub
-import app.tellev.core.plugin.PluginPermissionStore
+import app.tellev.core.plugin.PluginPlatformConstants.Events
+import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.postMessageEvent
+import app.tellev.core.plugin.processMessageText
 import app.tellev.core.plugin.PluginPlatformConstants
 import app.tellev.core.plugin.builtin.PluginAwareLlmBridge
 import app.tellev.core.prompt.DEFAULT_MAX_CONTEXT_TOKENS
@@ -112,6 +116,7 @@ internal class ChatGenerationCoordinator(
         messageRole: MessageRole,
         regenerationMessageId: String? = null,
         regexIsEdit: Boolean = false,
+        editedMessageId: String? = null,
         uiState: MutableStateFlow<ChatUiState>,
         scope: CoroutineScope,
         characterScriptJob: Job?,
@@ -154,6 +159,7 @@ internal class ChatGenerationCoordinator(
 
         scope.launch(start = CoroutineStart.LAZY) {
             val streamToken = Any()
+            val pluginEvents = ChatGenerationEvents(pluginHub, session.id)
             try {
                 awaitMessagePreparations()
                 characterScriptJob?.join()
@@ -198,21 +204,32 @@ internal class ChatGenerationCoordinator(
                     }
                 }
 
-                val processedInput = if (regenerationInput == null) withContext(Dispatchers.Default) { promptEngine.processChatText(
-                    messageText, messageRole, character, preset,
-                    ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
-                        worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, state.currentSession)),
-                    isEdit = regexIsEdit,
-                ) } else null
+                val owner = sessionRuntime.currentRuntimeToken(session.id)
+                val inputId = regenerationInput?.id ?: generateMessageId()
+                val role = PluginAwarePromptEngine.roleToWire(messageRole)
+                val processedInput = if (regenerationInput == null) withContext(Dispatchers.Default) {
+                    val prepared = pluginHub.processMessageText(
+                        PipelineStages.MESSAGE_BEFORE_SEND, messageText, session.id, inputId, role, isEdit = regexIsEdit,
+                    )
+                    promptEngine.processChatText(
+                        prepared, messageRole, character, preset,
+                        ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
+                            worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, state.currentSession)),
+                        isEdit = regexIsEdit,
+                    )
+                } else null
                 val inputMessage = regenerationInput ?: CharacterRegexApplier.markNormalProcessed(ChatMessage(
-                    id = generateMessageId(),
+                    id = inputId,
                     role = messageRole,
                     name = if (messageRole == MessageRole.System) "System" else runtime.persona?.name ?: "你",
-                    content = requireNotNull(processedInput).text,
+                    content = pluginHub.processMessageText(
+                        PipelineStages.REGEX_APPLY, requireNotNull(processedInput).text, session.id, inputId, role, isEdit = regexIsEdit,
+                    ),
                     createdAtMillis = System.currentTimeMillis(),
                     attachments = attachments,
                 ))
 
+                sessionRuntime.requireMessageRuntime(owner, uiState.value.currentSession?.id)
                 val isRegeneration = regenerationMessageId != null
                 val baseSessionMessages = initializedSession.messages
                 val updatedMessages = if (isRegeneration) baseSessionMessages else baseSessionMessages + inputMessage
@@ -220,7 +237,7 @@ internal class ChatGenerationCoordinator(
                     metadata = processedInput?.let { JsonObject(initializedSession.metadata + ("variables" to it.localVariables)) } ?: initializedSession.metadata)
 
                 if (!isRegeneration) {
-                    sessionRuntime.persistSessionMutation(initializedSession, updatedSession) { updated ->
+                    sessionRuntime.persistGeneration(initializedSession, updatedSession) { updated ->
                         uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
                     }
                 }
@@ -240,42 +257,12 @@ internal class ChatGenerationCoordinator(
                     if (messageRole == MessageRole.User) {
                         ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.USER_MESSAGE_RENDERED, inputMessageIndex)
                     }
-                    pluginHub?.let { hub ->
-                        scope.launch {
-                            runCatching {
-                                hub.emit(
-                                    sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                    eventName = PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED,
-                                    payload = buildJsonObject {
-                                        put("sessionId", updatedSession.id)
-                                        put("messageId", inputMessage.id)
-                                        put("role", app.tellev.core.plugin.builtin.PluginAwarePromptEngine.roleToWire(inputMessage.role))
-                                        put("name", inputMessage.name)
-                                        put("content", inputMessage.content)
-                                        put("isRegeneration", false)
-                                    },
-                                    sessionId = updatedSession.id,
-                                )
-                            }
-                        }
+                    if (editedMessageId != null) {
+                        pluginHub?.postMessageEvent(Events.CHAT_MESSAGE_EDITED, updatedSession.id, inputMessage, previousMessageId = editedMessageId)
                     }
+                    pluginHub?.postMessageEvent(Events.CHAT_MESSAGE_SAVED, updatedSession.id, inputMessage)
                 }
-                pluginHub?.let { hub ->
-                    scope.launch {
-                        runCatching {
-                            hub.emit(
-                                sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                eventName = PluginPlatformConstants.Events.GENERATION_STARTED,
-                                payload = buildJsonObject {
-                                    put("sessionId", updatedSession.id)
-                                    put("characterId", character.id)
-                                    put("isRegeneration", isRegeneration)
-                                },
-                                sessionId = updatedSession.id,
-                            )
-                        }
-                    }
-                }
+                pluginEvents.start(character.id, isRegeneration)
                 ChatTavernAdapter.emitStEvent(
                     extensionHost,
                     StEventCatalog.GENERATION_STARTED,
@@ -479,22 +466,7 @@ internal class ChatGenerationCoordinator(
                             val now = System.currentTimeMillis()
                             if (pluginHub != null && now - lastDeltaEmitAt >= 120L) {
                                 lastDeltaEmitAt = now
-                                val textSnap = streamScanText.toString()
-                                val reasoningSnap = streamReasoningText.toString()
-                                scope.launch {
-                                    runCatching {
-                                        pluginHub.emit(
-                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                            eventName = PluginPlatformConstants.Events.GENERATION_DELTA,
-                                            payload = buildJsonObject {
-                                                put("sessionId", session.id)
-                                                put("text", textSnap)
-                                                put("reasoning", reasoningSnap)
-                                            },
-                                            sessionId = session.id,
-                                        )
-                                    }
-                                }
+                                pluginEvents.delta(streamScanText.toString(), streamReasoningText.toString())
                             }
                             val streamHook = onStreamingText
                             if (streamHook != null) {
@@ -517,8 +489,13 @@ internal class ChatGenerationCoordinator(
                                 ChatTextProcessing.context(character, finalBase, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
                                     worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, finalBase)),
                                 expandMacros = false) }
-                            val finalText = processedFinal.text
-                            if (finalText.isBlank()) {
+                            val generatedMessageId = regenerationMessageId ?: generateMessageId()
+                            val replyText = if (processedFinal.text.isBlank()) processedFinal.text else pluginHub.processMessageText(
+                                PipelineStages.REGEX_APPLY, processedFinal.text, session.id, generatedMessageId, "assistant", isRegeneration,
+                            )
+                            sessionRuntime.requireMessageRuntime(owner, uiState.value.currentSession?.id)
+                            if (replyText.isBlank()) {
+                                pluginEvents.end("error", error = "EMPTY_REPLY")
                                 activeRegeneration = null
                                 uiState.update {
                                     it.copy(
@@ -542,15 +519,11 @@ internal class ChatGenerationCoordinator(
                             val regeneratedIndex = regeneration?.let { active ->
                                 baseMessages.indexOfFirst { it.id == active.messageId }
                             } ?: -1
-                            val generatedMessageId = if (regeneration != null && regeneratedIndex >= 0) {
-                                regeneration.messageId
-                            } else {
-                                generateMessageId()
-                            }
+                            check(regenerationMessageId == null || regeneratedIndex >= 0) { "Regenerated message was removed" }
                             val finalMessages = if (regeneration != null && regeneratedIndex >= 0) {
                                 baseMessages.toMutableList().also { messages ->
                                     messages[regeneratedIndex] = CharacterRegexApplier.markNormalProcessed(
-                                        messages[regeneratedIndex].withRegeneratedSwipe(finalText).withGenerationReasoning(
+                                        messages[regeneratedIndex].withRegeneratedSwipe(replyText).withGenerationReasoning(
                                             parts, rawFinalText, chunk.reasoning, chunk.finishReason, true,
                                         ),
                                     )
@@ -560,9 +533,9 @@ internal class ChatGenerationCoordinator(
                                     id = generatedMessageId,
                                     role = MessageRole.Character,
                                     name = character.name,
-                                    content = finalText,
+                                    content = replyText,
                                     createdAtMillis = System.currentTimeMillis(),
-                                    swipes = listOf(finalText),
+                                    swipes = listOf(replyText),
                                     swipeIndex = 0,
                                     // ST clones the generated floor's variables from the
                                     // previous message; message-scope writes performed by
@@ -589,22 +562,26 @@ internal class ChatGenerationCoordinator(
                                     metadata = JsonObject(finalBase.metadata + ("variables" to processedFinal.localVariables)))
 
                             var committedSession = finalSession
-                            sessionRuntime.persistSessionMutation(
+                            sessionRuntime.persistGeneration(
                                 latestSession?.takeIf { it.id == updatedSession.id } ?: updatedSession,
                                 finalSession,
                             ) { updated ->
                                 committedSession = updated
-                                uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }
+                                uiState.update { if (it.currentSession?.id == updated.id) it.copy(
+                                    currentSession = updated, messages = updated.messages, streamingText = "", streamingReasoning = "",
+                                ) else it }
                             }
                             activeRegeneration = null
-
-                            uiState.update {
-                                it.copy(
-                                    isGenerating = true,
-                                    streamingText = "",
-                                    streamingReasoning = "",
+                            try {
+                                committedSession = sessionRuntime.processCommittedReply(
+                                    pluginHub, committedSession, generatedMessageId, regeneratedIndex >= 0, uiState,
                                 )
+                            } finally {
+                                committedSession.messages.firstOrNull { it.id == generatedMessageId }?.let { saved ->
+                                    pluginHub?.postMessageEvent(Events.CHAT_MESSAGE_SAVED, committedSession.id, saved, regeneratedIndex >= 0)
+                                }
                             }
+                            sessionRuntime.requireMessageRuntime(owner, uiState.value.currentSession?.id)
                             // Resolve the emitted index from the post-merge session: an extension may
                             // have inserted or deleted floors concurrently while generating.
                             val assistantMessageIndex = committedSession.messages.indexOfFirst { it.id == generatedMessageId }
@@ -620,25 +597,7 @@ internal class ChatGenerationCoordinator(
                             onMessageFinalized?.let { hook ->
                                 hook(committedSession, generatedMessageId, streamToken)
                             }
-                            pluginHub?.let { hub ->
-                                scope.launch {
-                                    runCatching {
-                                        hub.emit(
-                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                            eventName = PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED,
-                                            payload = buildJsonObject {
-                                                put("sessionId", committedSession.id)
-                                                put("messageId", generatedMessageId)
-                                                put("role", "assistant")
-                                                put("name", character.name)
-                                                put("content", finalText)
-                                                put("isRegeneration", regeneratedIndex >= 0)
-                                            },
-                                            sessionId = committedSession.id,
-                                        )
-                                    }
-                                }
-                            }
+                            val finalText = committedSession.messages.getOrNull(assistantMessageIndex)?.content ?: replyText
                             if (pluginHub != null) {
                                 if (pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_RECORD)) {
                                     scope.launch {
@@ -720,22 +679,7 @@ internal class ChatGenerationCoordinator(
                             }
                             uiState.update { it.copy(isGenerating = false) }
                             ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_ENDED, committedSession.messages.size)
-                            pluginHub?.let { hub ->
-                                scope.launch {
-                                    runCatching {
-                                        hub.emit(
-                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                            eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
-                                            payload = buildJsonObject {
-                                                put("sessionId", committedSession.id)
-                                                put("messageId", generatedMessageId)
-                                                put("messageCount", committedSession.messages.size)
-                                            },
-                                            sessionId = committedSession.id,
-                                        )
-                                    }
-                                }
-                            }
+                            pluginEvents.end("completed", committedSession, generatedMessageId)
                         }
                         is GenerateChunk.Failed -> {
                             publisher.close()
@@ -749,24 +693,11 @@ internal class ChatGenerationCoordinator(
                                 )
                             }
                             ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
-                            pluginHub?.let { hub ->
-                                scope.launch {
-                                    runCatching {
-                                        hub.emit(
-                                            sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                            eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
-                                            payload = buildJsonObject {
-                                                put("sessionId", session.id)
-                                                put("error", chunk.error.message)
-                                            },
-                                            sessionId = session.id,
-                                        )
-                                    }
-                                }
-                            }
+                            pluginEvents.end("error", error = "PROVIDER_FAILED")
                         }
                     }
                 }
+                pluginEvents.end("error", error = "STREAM_ENDED_WITHOUT_RESULT")
             } catch (_: CancellationException) {
                 // stopGeneration owns the interrupted-message state update.
             } catch (e: Exception) {
@@ -780,22 +711,9 @@ internal class ChatGenerationCoordinator(
                     )
                 }
                 ChatTavernAdapter.emitStEvent(extensionHost, StEventCatalog.GENERATION_STOPPED)
-                pluginHub?.let { hub ->
-                    scope.launch {
-                        runCatching {
-                            hub.emit(
-                                sourcePluginId = PluginPermissionStore.HOST_SYSTEM_CALLER,
-                                eventName = PluginPlatformConstants.Events.GENERATION_ENDED,
-                                payload = buildJsonObject {
-                                    put("sessionId", session.id)
-                                    put("error", e.message.orEmpty())
-                                },
-                                sessionId = session.id,
-                            )
-                        }
-                    }
-                }
+                pluginEvents.end("error", error = "GENERATION_FAILED")
             } finally {
+                pluginEvents.end("cancelled")
                 onStreamEnded?.invoke(streamToken)
                 // A cancelled request may finish after a new request has started.
                 // Only the job that still owns generation may clear its state.

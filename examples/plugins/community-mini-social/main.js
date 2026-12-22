@@ -19,7 +19,7 @@ module.exports = {
       const sid = String(event.sessionId || payload.sessionId || "default");
       const content = String(payload.content || "");
       const role = String(payload.role || "");
-      if (!content || role === "user") return;
+      if (!content || role === "user" || !ctx.permissions.check("storage")) return;
 
       const state = loadState(sid);
       const preview = content.replace(/\s+/g, " ").slice(0, 48);
@@ -33,6 +33,7 @@ module.exports = {
       saveState(sid, state);
 
       // 后台推送应用内全局通知横幅（点击可直接回到独立页面）
+      if (!ctx.permissions.check("ui.register")) return;
       ctx.ui.notify(
         "轻聊社交 · 新动态",
         `${state.contacts[0].name} 同步了一条剧情动态`,
@@ -41,20 +42,19 @@ module.exports = {
     });
 
     // 2. 通过标准 prompt.worldbook 管线向正文贡献社交摘要提示词（若未授予 prompt.modify 权限则优雅跳过，不影响社交独立运行）
-    if (ctx.permissions.check("prompt.modify")) {
-      ctx.pipeline.register("prompt.worldbook", 120, (payload) => {
-        const injections = Array.isArray(payload.injections) ? payload.injections.slice() : [];
-        const state = loadState(payload.sessionId || "default");
-        const recent = state.messages.slice(-4).map((m) => `${m.sender}: ${m.text}`).join("\n");
-        if (recent) {
-          injections.push({
-            role: "system",
-            content: `[轻聊社交插件注入背景]\n最近私聊摘录：\n${recent}`
-          });
-        }
-        return Object.assign({}, payload, { injections });
-      });
-    }
+    ctx.pipeline.register("prompt.worldbook", 120, (payload) => {
+      if (!ctx.permissions.check("storage")) return payload;
+      const injections = Array.isArray(payload.injections) ? payload.injections.slice() : [];
+      const state = loadState(payload.sessionId || "default");
+      const recent = state.messages.slice(-4).map((m) => `${m.sender}: ${m.text}`).join("\n");
+      if (recent) {
+        injections.push({
+          role: "system",
+          content: `[轻聊社交插件注入背景]\n最近私聊摘录：\n${recent}`
+        });
+      }
+      return Object.assign({}, payload, { injections });
+    });
 
     // 3. 对外提供状态查询与独立调用模型生成社交回复服务
     ctx.provide("minisocial.state", (params) => {

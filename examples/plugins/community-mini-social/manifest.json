@@ -9,9 +9,9 @@
   "main": "main.js",
   "ui": "ui/index.html",
   "provides": ["minisocial.state", "minisocial.reply"],
-  "requires": ["chat.history", "character.current", "llm.generate"],
-  "optional": ["image.generate"],
-  "listens": ["chat.message.saved", "chat.session.changed"],
+  "requires": ["llm.generate"],
+  "optional": ["chat.session.current", "character.current"],
+  "listens": ["chat.message.saved"],
   "uiContributions": [
     {
       "id": "mini-social.open",

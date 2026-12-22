@@ -5,6 +5,7 @@ module.exports = {
     }
 
     ctx.on("chat.message.saved", (event) => {
+      if (!ctx.permissions.check("storage")) return;
       const payload = event.payload || {};
       const content = String(payload.content || "");
       const sid = String(event.sessionId || payload.sessionId || "default");
@@ -31,6 +32,9 @@ module.exports = {
     }, "查询全局与单会话消息统计");
 
     ctx.ui.onAction("show-stats", (payload) => {
+      if (!["storage", "chat.read", "events"].every(p => ctx.permissions.check(p))) {
+        return { toast: "统计需要插件存储、事件和聊天读取权限" };
+      }
       const totals = getTotals();
       const sid = payload && payload.sessionId ? String(payload.sessionId) : "";
       const sess = sid ? (ctx.storage.session(sid).get("stats") || { messages: 0, chars: 0 }) : null;

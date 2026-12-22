@@ -18,6 +18,18 @@ val localProps = Properties().apply {
     }
 }
 
+// Only instrumented tests package the two public examples. The application never ships test plugins.
+val pluginTestAssets = layout.buildDirectory.dir("generated/plugin-test-examples")
+val pluginTestExamples = tasks.register<Sync>("preparePluginTestExamples") {
+    from(rootProject.file("examples/plugins")) {
+        for (id in listOf("community-story-markers", "community-mini-social")) {
+            include("$id/manifest.json", "$id/main.js", "$id/ui/index.html")
+        }
+    }
+    into(pluginTestAssets)
+}
+tasks.matching { it.name == "mergeMvuValidationAndroidTestAssets" }.configureEach { dependsOn(pluginTestExamples) }
+
 android {
     namespace = "app.tellev"
     compileSdk = 36
@@ -94,6 +106,7 @@ android {
     }
     testBuildType = "mvuValidation"
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("mvu-fixtures"))
+    sourceSets.getByName("androidTest").assets.srcDir(pluginTestAssets)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

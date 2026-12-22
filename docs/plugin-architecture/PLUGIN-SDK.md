@@ -34,6 +34,10 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 | `community-mini-social` | `community.mini-social` | 第三方微信类复杂应用验证（多 Tab 独立 WebView + QuickJS 后台同步 + 提示词注入 + 全局通知） |
 | `community-cultivation-core` | `community.cultivation-core` | 声明官方未预料的自定义服务与事件 (`cultivation.*`) |
 | `community-cultivation-alchemy` | `community.cultivation-alchemy` | 消费另一第三方插件自定义服务 + 监听突破事件 + 独立页面 |
+| `community-story-markers` | `community.story-markers` | 11 个插槽，消息保存与展示，自定义事件和横幅跳转 |
+| `community-keyword-memory` | `community.keyword-memory` | 关键词记忆 |
+| `community-quick-reply` | `community.quick-reply` | 快捷回复 |
+| `community-vn-chat-ui` | `community.vn-chat-ui` | 替换聊天界面 |
 
 ## 4. 替换聊天引擎
 
@@ -94,3 +98,20 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 - 普通 RPC 仍默认 30 秒。后台脚本显式指定的 `timeoutMs` 限制整次调用。取消、撤销权限及模型请求本身的超时仍然生效。
 
 同一套规则适用于内置服务和第三方服务。可安装的例子见 [第三方关键词记忆插件](../../examples/plugins/community-keyword-memory/)。
+
+## 9. 第七轮的聊天插件
+
+本版对应插件架构分支第七轮。主程序版本号沿用现有工程，无法单靠版本号区分旧的试验包。详见 [11 个界面插槽和跳转条件](../../skills/tellev-plugin-developer/references/ui.md)、[15 个事件与 9 个管线阶段](../../skills/tellev-plugin-developer/references/events.md) 和 [权限组合](../../skills/tellev-plugin-developer/references/permissions.md)。
+
+```bash
+node plugin-sdk/tools/validate-plugin.mjs examples/plugins/community-story-markers
+node plugin-sdk/tools/package-plugin.mjs examples/plugins/community-story-markers app/build/plugin-packages/community.story-markers.tvplugin
+node --test plugin-sdk/tools/contract.test.mjs
+```
+
+1. 安装「故事标记」，启用后在聊天页点「插入场记」。检查光标位置与选区，草稿由用户确认发送。
+2. 允许聊天读取、写入后，输入 `[[scene]] A[[pause]][[star]]`。保存内容应为 `【场景】 A……[[star]]`，原生聊天界面显示 `【场景】 A……★`。收到的回复中如有 `[[cut]]`，保存后转换成「（转场）」。
+3. 用消息菜单标记本楼。点「下一幕」触发自定义事件，点击横幅打开插件页。切换「暂停转换」检查原文，再撤回权限检查数据和入口是否按授权收起。
+4. 自定义引擎和独立页面负责内部业务处理。通过 `host.conversation` 写入既有历史只发出提交成功后的消息事件。应用内横幅需应用进程运行。
+
+普通用户无需安装示例即可使用原有功能。此示例覆盖所有位置以方便验收，实际插件宜只选择必要入口。

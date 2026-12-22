@@ -441,6 +441,7 @@ fun CharacterDetailScreen(
     modifier: Modifier = Modifier,
     isCreating: Boolean = false,
     onCreated: (String) -> Unit = {},
+    detailActions: @Composable (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     val draft = remember { CharacterCard(id = "char_${UUID.randomUUID()}", name = "") }
@@ -631,6 +632,7 @@ fun CharacterDetailScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (!isCreating) detailActions(character.id)
                 // Cover and avatar are presentation only; the picked image stays
                 // in the existing draft until Create is pressed.
                 Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(24.dp))) {

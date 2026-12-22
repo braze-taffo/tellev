@@ -77,7 +77,7 @@ class PluginPackageInstaller(
                 val manifestFile = dir.resolve("manifest.json")
                 if (!Files.isRegularFile(manifestFile)) continue
                 val raw = runCatching { manifestFile.readText() }.getOrNull() ?: continue
-                val (manifest, validation) = PluginManifestValidator.parseAndValidate(raw, hostVersion)
+                val (manifest, validation) = PluginManifestValidator.parseAndValidate(raw, hostVersion, installed = true)
                 if (manifest != null && validation.valid && manifest.id == dir.fileName.toString() &&
                     !manifest.id.startsWith("tellev.") && manifest.id !in officialPluginIdsProvider()
                 ) {
@@ -133,6 +133,14 @@ class PluginPackageInstaller(
             val file = resolveSafeInside(packageRoot, rel)
             if (!Files.isRegularFile(file)) {
                 throw PluginException("MISSING_ENTRY", "清单声明的 UI 入口不存在: $rel")
+            }
+        }
+
+        for (slot in manifest.uiContributions) {
+            if (slot.action != "open_ui") continue
+            val path = slot.target.ifBlank { manifest.ui.orEmpty() }
+            if (!Files.isRegularFile(resolveSafeInside(packageRoot, path))) {
+                throw PluginException("MISSING_ENTRY", "清单声明的 UI 入口不存在: $path")
             }
         }
 

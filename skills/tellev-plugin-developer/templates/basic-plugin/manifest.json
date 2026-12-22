@@ -18,6 +18,6 @@
       "target": "basic-btn"
     }
   ],
-  "permissions": ["storage", "events", "ui.register", "service.call"],
+  "permissions": ["storage", "events", "ui.register", "chat.read"],
   "lifecycle": "background_events"
 }

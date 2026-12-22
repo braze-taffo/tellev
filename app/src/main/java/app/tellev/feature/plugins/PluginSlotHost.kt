@@ -33,18 +33,18 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.tellev.core.model.ChatMessage
+import app.tellev.core.plugin.PluginPermission
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import app.tellev.core.plugin.PluginHub
 import app.tellev.core.plugin.PluginNotification
-import app.tellev.core.plugin.PluginUiActionResult
-import app.tellev.core.plugin.RegisteredUiContribution
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -52,59 +52,32 @@ import kotlinx.serialization.json.JsonObject
  * 避免不同插件在共享页面内直接注入任意脚本互相污染）。
  */
 @Composable
-fun PluginSlotChipsRow(
+internal fun PluginSlots.Chips(
     slot: String,
-    hub: PluginHub,
-    modifier: Modifier = Modifier,
-    contextPayload: JsonObject = JsonObject(emptyMap()),
+    message: ChatMessage? = null,
+    trailingSlot: String? = null,
     excludePluginIds: Set<String> = emptySet(),
-    onActionResult: (PluginUiActionResult) -> Unit = {},
-    onOpenPluginPage: (pluginId: String, pagePath: String) -> Unit = { _, _ -> },
 ) {
-    val allContributions by hub.uiContributionsSnapshot.collectAsState()
-    val items = remember(allContributions, slot, excludePluginIds) {
-        allContributions
-            .filter { it.contribution.slot == slot && it.pluginId !in excludePluginIds }
-            .sortedWith(compareBy<RegisteredUiContribution> { it.contribution.order }.thenBy { it.pluginId })
-    }
+    // Keep both input groups in a single scrollable row. Each action retains its
+    // own slot and priority, including when the soft keyboard reduces chat height.
+    val rows = if (trailingSlot == null) items(slot) else items(slot) + items(trailingSlot)
+    val items = if (excludePluginIds.isEmpty()) rows else rows.filterNot { it.pluginId in excludePluginIds }
     if (items.isEmpty()) return
-
-    val scope = rememberCoroutineScope()
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (entry in items) {
             val contrib = entry.contribution
             AssistChip(
-                onClick = {
-                    scope.launch {
-                        when (contrib.action) {
-                            "open_ui" -> onOpenPluginPage(entry.pluginId, contrib.target)
-                            "emit_event" -> {
-                                hub.emit(entry.pluginId, contrib.target, contextPayload)
-                            }
-                            else -> {
-                                val res = hub.invokeUiContribution(
-                                    entry.pluginId,
-                                    contrib.target.ifBlank { contrib.id },
-                                    contextPayload,
-                                )
-                                if (!res.openPluginId.isNullOrBlank()) {
-                                    onOpenPluginPage(res.openPluginId, res.openPage.orEmpty())
-                                }
-                                onActionResult(res)
-                            }
-                        }
-                    }
-                },
+                onClick = { invoke(entry, message) },
                 label = {
                     Text(
-                        text = contrib.label,
+                        text = if (contrib.badge.isBlank()) contrib.label else contrib.label + " · " + contrib.badge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -129,10 +102,20 @@ fun PluginSlotChipsRow(
 @Composable
 fun PluginGlobalNotificationHost(
     hub: PluginHub,
-    onOpenPluginPage: (pluginId: String, pagePath: String) -> Unit,
+    onOpenPluginPage: (pluginId: String, pagePath: String, params: JsonObject) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var active by remember { mutableStateOf<PluginNotification?>(null) }
+
+    val grants by hub.permissionStore.state.collectAsState()
+    val profile by hub.profileStore.state.collectAsState()
+    LaunchedEffect(grants, profile, active?.id) {
+        active?.let {
+            if (!hub.isPluginEnabled(it.pluginId) ||
+                !hub.permissionStore.isGranted(it.pluginId, PluginPermission.UI_REGISTER)
+            ) active = null
+        }
+    }
 
     LaunchedEffect(hub) {
         hub.notifications.collect { notification ->
@@ -166,8 +149,16 @@ fun PluginGlobalNotificationHost(
                 .fillMaxWidth()
                 .clickable {
                     active = null
-                    if (!note.actionPage.isNullOrBlank()) {
-                        onOpenPluginPage(note.pluginId, note.actionPage)
+                    if (!note.actionPage.isNullOrBlank() && hub.isPluginEnabled(note.pluginId) &&
+                        hub.permissionStore.isGranted(note.pluginId, PluginPermission.UI_REGISTER)
+                    ) {
+                        val params = buildJsonObject {
+                            put("notificationId", note.id)
+                            if (hub.permissionStore.isGranted(note.pluginId, PluginPermission.CHAT_READ)) {
+                                note.sessionId?.let { put("sessionId", it) }
+                            }
+                        }
+                        onOpenPluginPage(note.pluginId, note.actionPage, params)
                     }
                 },
         ) {

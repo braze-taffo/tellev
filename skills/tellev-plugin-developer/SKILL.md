@@ -1,11 +1,13 @@
 ---
 name: tellev-plugin-developer
-description: 开发、校验、打包并测试 Tellev 插件（Everything is a Plugin，适用宿主版本 >= 1.7.0）。用于帮助普通用户或开发者从零创建功能插件、自定义服务插件、可替换核心引擎插件（提示词/模型/聊天/主界面）或独立多页面应用插件。
+description: 开发、校验、打包并测试 Tellev 插件（插件架构分支，含第七轮插槽、事件和消息处理管线）。用于帮助普通用户或开发者从零创建功能插件、自定义服务插件、可替换核心引擎插件（提示词/模型/聊天/主界面）或独立多页面应用插件。
 ---
 
-# Tellev 官方插件开发 Skill（Host >= 1.7.0）
+# Tellev 官方插件开发 Skill（插件架构分支）
 
 本 Skill 面向 AI Coding Agent（Codex / Claude Code / Antigravity 等）与开发者，用于在不修改 Tellev 主程序、不重新编译 APK 的前提下，独立开发可安装的 Tellev 插件包（`.tvplugin` / `.zip`）。
+
+本版以插件分支第七轮为准。清单的 `minHostVersion` 只比较版本号，同版本的旧构建可能缺少入口。请在目标构建安装验证。需要接入聊天时先读 [事件与管线](references/events.md) 和 [11 个界面插槽](references/ui.md)。
 
 ## 一、核心原则
 
@@ -39,7 +41,14 @@ description: 开发、校验、打包并测试 Tellev 插件（Everything is a P
    ```
 10. **安装与验收指引**：告知用户在 Tellev「扩展 → 插件中心 → 安装插件包」选择生成的 `.tvplugin` 文件，并说明需要开启的高风险权限、界面入口及服务连接切换位置。
 
-## 三、参考文档索引
+## 三、交付前的运行检查
+
+- 在实际使用的界面点击入口，检查草稿、返回页面或横幅。需要动态入口或管线时在 `activate` 注册。不要按首次启动的授权状态永久跳过注册。
+- 在未授权、已授权、撤权后三种状态分别验证。把 `chat.read`、`chat.write`、`character.read`、`prompt.modify` 的用途列清楚，未获授权时仍保留可用功能。
+- 同时看保存后的原文和屏幕上的文字。流式更新是累计快照。订阅事件要处理重复启用、页面关闭与取消，不要用 `message.render` 持久化或发通知。
+- 仓库中 `examples/plugins/community-story-markers` 覆盖全部插槽和四个文本阶段，`community-mini-social` 演示页面关闭后的通知、会话定位与提示词注入。只有 Skill 时可从 `templates/basic-plugin` 直接开始。
+
+## 四、参考文档索引
 
 - [架构与运行环境](references/architecture.md)
 - [Manifest 清单规范](references/manifest.md)

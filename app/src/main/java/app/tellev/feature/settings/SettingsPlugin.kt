@@ -113,5 +113,6 @@ internal fun settingsPlugin(graph: TellevGraph): SettingsPlugin {
             "chatFontSizeSp" -> controller.setChatFontSizeSp(settings.chatFontSizeSp)
             "chatImmersive" -> controller.setChatImmersive(settings.chatImmersive)
         }
+        graph.pluginHub.postConfigChange(SettingsPlugin.ID, key)
     })
 }

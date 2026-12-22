@@ -3,6 +3,9 @@ package app.tellev.feature.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import app.tellev.feature.plugins.Chips
+import app.tellev.feature.plugins.rememberPluginSlots
+import app.tellev.core.plugin.PluginPlatformConstants.Slots
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -266,6 +269,7 @@ internal fun SettingsScreen(
         } else {
             Column(Modifier.fillMaxSize().padding(padding)) {
             if (!providerDetailsOnly && !imageGenDetailsOnly) {
+                rememberPluginSlots().Chips(Slots.APP_SETTINGS)
                 val categories = listOf(R.string.ui_settings_models, R.string.ui_settings_identity,
                     R.string.ui_settings_appearance, R.string.ui_settings_data)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),

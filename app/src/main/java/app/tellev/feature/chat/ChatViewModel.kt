@@ -19,6 +19,8 @@ import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBook
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.postSessionsDeleted
+import app.tellev.core.plugin.postChatCommit
 import app.tellev.core.plugin.builtin.ChatEngineCommand
 import app.tellev.core.plugin.builtin.LiveChatStateBridge
 import app.tellev.core.prompt.PromptEngine
@@ -92,7 +94,7 @@ class ChatViewModel(
             }
         },
     )
-    private val messageActions = ChatMessageActions(sessionRuntime, promptEngine, { _uiState.value },
+    private val messageActions = ChatMessageActions(sessionRuntime, promptEngine, { _uiState.value }, pluginHub = pluginHub,
         // Pinpoints the script whose write reverted the greeting (MVU init, preset scripts).
         onGreetingRebuilt = { android.util.Log.i("tellev-greeting", it) })
     private val runtimeResolver = GenerationRuntimeResolver(dataStore, providerRegistry, secretStore, extraActiveWorldBooks)
@@ -212,6 +214,7 @@ class ChatViewModel(
     private val sessions = ChatSessionController(
         viewModelScope, _uiState, dataStore, sessionRuntime, promptEngine, extensionHost, tavern, memory, images,
         deleteRelatedData = { id ->
+            pluginHub?.postSessionsDeleted(listOf(id))
             mediaCoordinator.deleteSessionMedia(id)
             onSessionDeleted?.invoke(id)
         },
@@ -243,6 +246,8 @@ class ChatViewModel(
         }
 
         if (pluginHub != null) {
+            sessionRuntime.onMessagesCommitted = pluginHub::postChatCommit
+            viewModelScope.launch { pluginHub.observeActiveChat(uiState) }
             viewModelScope.launch {
                 combine(pluginHub.profileStore.state, pluginHub.permissionStore.state, pluginHub.servicesSnapshot) { _, _, _ ->
                     imageGenCoordinator.mediaSelection()
@@ -321,6 +326,7 @@ class ChatViewModel(
             attachments = command.attachments,
             messageRole = command.role,
             regexIsEdit = command.editMessageId != null,
+            editedMessageId = command.editMessageId,
             uiState = _uiState,
             scope = viewModelScope,
             characterScriptJob = tavern.characterScriptJob,

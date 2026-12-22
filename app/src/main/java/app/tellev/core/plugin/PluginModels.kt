@@ -82,6 +82,13 @@ object PluginPlatformConstants {
         const val PLUGIN_UNINSTALLED = "plugin.uninstalled"
         const val CONFIG_CHANGED = "config.changed"
         const val UI_NOTIFICATION = "ui.notification"
+
+        internal val chat = setOf(
+            CHAT_MESSAGE_SAVED, CHAT_MESSAGE_EDITED, CHAT_MESSAGE_DELETED, CHAT_SESSION_CHANGED, CHAT_SESSION_DELETED,
+            GENERATION_STARTED, GENERATION_DELTA, GENERATION_ENDED,
+        )
+        internal val hostOnly = chat + setOf(CHARACTER_CHANGED, PLUGIN_ENABLED, PLUGIN_DISABLED,
+            PLUGIN_INSTALLED, PLUGIN_UNINSTALLED, UI_NOTIFICATION)
     }
 
     /** 标准 UI 插槽约定 */
@@ -97,6 +104,11 @@ object PluginPlatformConstants {
         const val CHAT_INPUT_TOOLS = "chat.input.tools"
         const val CHAT_BACKGROUND = "chat.background"
         const val CHARACTER_DETAIL = "character.detail"
+
+        internal val all = setOf(
+            APP_NAVIGATION, APP_SETTINGS, APP_OVERLAY, CHAT_HEADER, CHAT_MESSAGE_BEFORE, CHAT_MESSAGE_AFTER,
+            CHAT_MESSAGE_MENU, CHAT_INPUT_TOP, CHAT_INPUT_TOOLS, CHAT_BACKGROUND, CHARACTER_DETAIL,
+        )
     }
 
     /** 标准处理管线阶段约定 */
@@ -110,6 +122,11 @@ object PluginPlatformConstants {
         const val MESSAGE_AFTER_RECEIVE = "message.after_receive"
         const val MESSAGE_RENDER = "message.render"
         const val REGEX_APPLY = "regex.apply"
+
+        internal val all = setOf(
+            PROMPT_BEFORE_BUILD, PROMPT_WORLDBOOK, PROMPT_MEMORY, PROMPT_AFTER_BUILD, PROMPT_TAIL,
+            MESSAGE_BEFORE_SEND, MESSAGE_AFTER_RECEIVE, MESSAGE_RENDER, REGEX_APPLY,
+        )
     }
 }
 

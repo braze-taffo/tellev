@@ -23,6 +23,7 @@ internal class ConversationLibrary(
     private val live: LiveChatStateBridge,
     private val variables: VariableStore?,
     private val port: ExternalChatWritePort?,
+    private val onCommitted: (ChatSession, ChatSession) -> Unit = { _, _ -> },
 ) : LibraryOperation {
     private val writes = setOf("message.edit", "message.append", "message.delete", "variable.set", "variable.delete", "rename")
 
@@ -32,7 +33,15 @@ internal class ConversationLibrary(
         else -> invalid("action")
     }
 
-    private fun ChatSession.revision() = versionOf(asRecord())
+    // A JSONL round-trip populates raw header/message fields that aren't present in
+    // the commit result. The journal receipt identifies the same write on both sides.
+    private fun ChatSession.revision(): String {
+        if (storageRevision == 0L) return versionOf(asRecord())
+        return versionOf(buildJsonObject {
+            put("sessionId", id)
+            put("revision", storageRevision)
+        })
+    }
     private fun ChatMessage.publicMessage() = buildJsonObject {
         put("id", id); put("role", role.name.lowercase()); put("name", name)
         put("content", content); put("createdAtMillis", createdAtMillis); put("swipeIndex", swipeIndex)
@@ -118,6 +127,7 @@ internal class ConversationLibrary(
         }
         currentCoroutineContext().ensureActive()
         val committed = store.commitChatMutation(base, desired, expectedRevision = base.storageRevision)
+        if (action.startsWith("message.")) onCommitted(base, committed)
         withContext(NonCancellable) { port?.notifyWritten(id) }
         return buildJsonObject { put("sessionId", id); put("revision", committed.revision()) }
     }

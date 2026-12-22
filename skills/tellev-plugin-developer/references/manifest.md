@@ -20,3 +20,10 @@ JSON Schema 权威定义：`plugin-sdk/schemas/manifest.schema.json`。
 - `lifecycle`：`on_demand` | `eager` | `background_events`
 
 声明 `host.*` 时放入 `requires` 或 `optional`。禁止在 `provides` 或 `serviceSpecs` 中占用该前缀。 详见 [宿主接口速查](host-api.md)。
+
+### 让声明实际生效
+
+- `uiContributions` 中每项都要填写独立的 `id`、已支持的 `slot` 和 `label`，清单声明 `ui.register`。位置和示例见 [界面插槽](ui.md)。
+- `invoke_action` 需要 `main` 中匹配的 `ctx.ui.onAction`，省略 `target` 时使用 `id`。选择 `open_ui` 必须有实际存在的页面。选择 `emit_event` 需要 `events` 和自定义事件名。
+- `listens` 影响加载时机，必须实际调用 `ctx.on`。事件、权限和处理管线见 [事件与管线](events.md)。`publishes` 描述自定义事件，不能冒用宿主事件名。
+- 动态按钮和管线请在脚本启用时注册。没有静态入口且需要自启动时指定 `"lifecycle": "eager"`。插件声明权限后仍需用户授权。

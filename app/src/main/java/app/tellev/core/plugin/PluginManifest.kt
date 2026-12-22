@@ -258,6 +258,7 @@ object PluginManifestValidator {
     fun parseAndValidate(
         rawJson: String,
         hostVersion: String = PluginPlatformConstants.HOST_VERSION,
+        installed: Boolean = false,
     ): Pair<PluginManifest?, ManifestValidationResult> {
         val manifest = try {
             json.decodeFromString(PluginManifest.serializer(), rawJson)
@@ -269,12 +270,13 @@ object PluginManifestValidator {
                 ),
             )
         }
-        return manifest to validate(manifest, hostVersion)
+        return manifest to validate(manifest, hostVersion, installed)
     }
 
     fun validate(
         manifest: PluginManifest,
         hostVersion: String = PluginPlatformConstants.HOST_VERSION,
+        installed: Boolean = false,
     ): ManifestValidationResult {
         val diagnostics = mutableListOf<ManifestDiagnostic>()
 
@@ -332,12 +334,13 @@ object PluginManifestValidator {
             if (ui.id.isBlank() || !seenUiIds.add(ui.id)) {
                 diagnostics += ManifestDiagnostic("/uiContributions/$idx/id", "error", "UI 贡献 ID 不能为空或重复: '${ui.id}'")
             }
-            if (ui.slot.isBlank()) {
-                diagnostics += ManifestDiagnostic("/uiContributions/$idx/slot", "error", "UI 插槽名不能为空")
+            // A previously installed plugin must stay visible for update/removal. Keep the old
+            // structural checks and report newly diagnosed declaration mistakes as warnings there.
+            if (installed && (ui.slot.isBlank() || ui.label.isBlank())) {
+                diagnostics += ManifestDiagnostic("/uiContributions/$idx", "error", "UI 插槽和标签不能为空")
             }
-            if (ui.label.isBlank()) {
-                diagnostics += ManifestDiagnostic("/uiContributions/$idx/label", "error", "UI 标签不能为空")
-            }
+            val issues = validateSlot(ui, manifest, "/uiContributions/$idx")
+            diagnostics += if (installed) issues.map { it.copy(severity = "warning") } else issues
             if (ui.type !in VALID_UI_TYPES) {
                 diagnostics += ManifestDiagnostic("/uiContributions/$idx/type", "warning", "未知 UI 贡献类型 '${ui.type}'，将按 button 降级")
             }
@@ -353,19 +356,53 @@ object PluginManifestValidator {
             }
         }
 
-        if (manifest.uiContributions.isNotEmpty() && PluginPermission.UI_REGISTER !in manifest.permissions) {
-            diagnostics += ManifestDiagnostic(
-                "/permissions",
-                "warning",
-                "声明了 uiContributions，建议同时声明 ui.register 权限",
-            )
+        val subscriptionSeverity = if (installed) "warning" else "error"
+        if (manifest.listens.any { it.isBlank() }) {
+            diagnostics += ManifestDiagnostic("/listens", subscriptionSeverity, "事件名称不能为空")
         }
+        fun checkSubscription(required: PluginPermission) {
+            if (required !in manifest.permissions) {
+                diagnostics += ManifestDiagnostic("/permissions", subscriptionSeverity, "使用所列事件需要声明 " + required.wireName)
+            }
+        }
+        if (manifest.publishes.any { it.isBlank() || it == "*" || it in PluginPlatformConstants.Events.hostOnly }) {
+            diagnostics += ManifestDiagnostic("/publishes", subscriptionSeverity, "请声明可发布的自定义事件")
+        }
+        if (manifest.listens.isNotEmpty() || manifest.publishes.isNotEmpty()) checkSubscription(PluginPermission.EVENTS)
+        if (manifest.listens.any { it in PluginPlatformConstants.Events.chat }) checkSubscription(PluginPermission.CHAT_READ)
+        if (PluginPlatformConstants.Events.CHARACTER_CHANGED in manifest.listens) checkSubscription(PluginPermission.CHARACTER_READ)
 
         return ManifestValidationResult(
             valid = diagnostics.none { it.severity == "error" },
             diagnostics = diagnostics,
         )
     }
+
+    internal fun validateSlot(ui: UiSlotContribution, manifest: PluginManifest, path: String): List<ManifestDiagnostic> =
+        buildList {
+            fun invalid(field: String, reason: String) {
+                add(ManifestDiagnostic(path + "/" + field, "error", reason))
+            }
+            if (ui.slot !in PluginPlatformConstants.Slots.all) invalid("slot", "宿主没有此插槽 " + ui.slot)
+            if (ui.label.isBlank()) invalid("label", "请输入显示文字")
+            if (PluginPermission.UI_REGISTER !in manifest.permissions) {
+                add(ManifestDiagnostic("/permissions", "error", "使用插槽需要声明 ui.register"))
+            }
+            when (ui.action) {
+                "open_ui" -> {
+                    val target = ui.target.ifBlank { manifest.ui.orEmpty() }
+                    validateRelativePath(target, path + "/target", this)
+                }
+                "emit_event" -> {
+                    if (ui.target.isBlank() || ui.target == "*" || ui.target in PluginPlatformConstants.Events.hostOnly) {
+                        invalid("target", "请选择可发布的自定义事件")
+                    }
+                    if (PluginPermission.EVENTS !in manifest.permissions) invalid("action", "发布事件需要声明 events")
+                }
+                "", "invoke_action" -> if (manifest.main == null) invalid("action", "注册点击动作需要 main 脚本")
+                else -> invalid("action", "未知插槽动作 " + ui.action)
+            }
+        }
 
     private fun validateRelativePath(path: String?, pointer: String, out: MutableList<ManifestDiagnostic>) {
         if (path == null) return

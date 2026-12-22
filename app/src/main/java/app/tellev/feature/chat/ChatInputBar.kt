@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import android.net.Uri
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -58,8 +59,8 @@ import kotlinx.serialization.json.jsonPrimitive
 
 @Composable
 internal fun ChatInputBar(
-    text: String,
-    onTextChange: (String) -> Unit,
+    text: TextFieldValue,
+    onTextChange: (TextFieldValue) -> Unit,
     isGenerating: Boolean,
     attachments: List<Attachment>,
     bubbleAlpha: Float,
@@ -81,7 +82,7 @@ internal fun ChatInputBar(
     onQuickReplyTap: (app.tellev.core.quickreply.QuickReplyNode) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val canSend = text.isNotBlank() || attachments.isNotEmpty()
+    val canSend = text.text.isNotBlank() || attachments.isNotEmpty()
 
     // 沉浸模式的紧凑尺寸：只减内外留白，输入框/按钮本体尺寸不动，保证好按。
     val outerVertical = if (compact) 6.dp else 10.dp

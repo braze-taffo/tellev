@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
-    private val graph: TellevGraph by lazy { TellevGraph.create(this) }
+    internal val graph: TellevGraph by lazy { TellevGraph.create(this) }
     private val characterImporter = CharacterImporter()
 
     override fun attachBaseContext(newBase: Context) {

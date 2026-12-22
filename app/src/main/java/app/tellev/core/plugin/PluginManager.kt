@@ -74,10 +74,7 @@ class PluginManager(
         hub.onEnsurePluginActivated = { pid ->
             ensureActivated(pid)
         }
-        hub.permissionStore.addChangeListener { id, perm, granted ->
-            if (granted && perm == PluginPermission.UI_REGISTER && hub.isPluginEnabled(id)) {
-                registry[id]?.manifest?.uiContributions?.forEach { ui -> hub.registerUiContribution(id, ui) }
-            }
+        hub.permissionStore.addChangeListener { _, perm, _ ->
             if (perm == PluginPermission.SERVICE_REPLACE || perm == PluginPermission.UI_REGISTER) {
                 evaluateRecoveryConditionLocked()
                 publishSnapshotsLocked()
@@ -174,7 +171,12 @@ class PluginManager(
     private suspend fun registerInstalledResultLocked(result: PluginInstallResult, autoEnable: Boolean) {
         val id = result.manifest.id
         // 如果是升级，先干净停用旧实例
-        registry[id]?.let { deactivatePluginLocked(it) }
+        registry[id]?.let { previous ->
+            val active = previous.isActive()
+            deactivatePluginLocked(previous)
+            if (active) publishEnabled(id, false)
+            if (!autoEnable) hub.profileStore.setPluginEnabled(id, false)
+        }
         hub.registerManifest(result.manifest)
         val entry = RegisteredPlugin(
             manifest = result.manifest,
@@ -183,8 +185,7 @@ class PluginManager(
             state = PluginState.INSTALLED,
         )
         registry[id] = entry
-        hub.emit(
-            PluginPermissionStore.HOST_SYSTEM_CALLER,
+        hub.postHostEvent(
             PluginPlatformConstants.Events.PLUGIN_INSTALLED,
             buildJsonObject {
                 put("pluginId", id)
@@ -201,25 +202,27 @@ class PluginManager(
 
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean) = mutex.withLock {
         val entry = registry[pluginId] ?: throw PluginException("PLUGIN_NOT_FOUND", "插件不存在: $pluginId")
+        val wasEnabled = entry.isActive()
         hub.profileStore.setPluginEnabled(pluginId, enabled)
         if (enabled) {
             hub.resetDegraded(pluginId)
-            enableEntryAccordingToLifecycleLocked(entry)
-            hub.emit(
-                PluginPermissionStore.HOST_SYSTEM_CALLER,
-                PluginPlatformConstants.Events.PLUGIN_ENABLED,
-                buildJsonObject { put("pluginId", pluginId) },
-            )
-        } else {
+            if (!wasEnabled) enableEntryAccordingToLifecycleLocked(entry)
+        } else if (entry.state != PluginState.DISABLED) {
             deactivatePluginLocked(entry)
-            hub.emit(
-                PluginPermissionStore.HOST_SYSTEM_CALLER,
-                PluginPlatformConstants.Events.PLUGIN_DISABLED,
-                buildJsonObject { put("pluginId", pluginId) },
-            )
+            if (wasEnabled) publishEnabled(pluginId, false)
         }
         evaluateRecoveryConditionLocked()
         publishSnapshotsLocked()
+    }
+
+    private fun RegisteredPlugin.isActive(): Boolean =
+        state == PluginState.ENABLED || state == PluginState.RUNNING || state == PluginState.UI_VISIBLE
+
+    private fun publishEnabled(id: String, enabled: Boolean) {
+        hub.postHostEvent(
+            if (enabled) PluginPlatformConstants.Events.PLUGIN_ENABLED else PluginPlatformConstants.Events.PLUGIN_DISABLED,
+            buildJsonObject { put("pluginId", id) },
+        )
     }
 
     /**
@@ -240,13 +243,14 @@ class PluginManager(
         if (entry.sourceType == PluginSourceType.BUILTIN_NATIVE) {
             throw PluginException("CANNOT_UNINSTALL_BUILTIN", "内置官方插件不可卸载，可通过开关禁用或使用其他插件替换")
         }
+        val active = entry.isActive()
         deactivatePluginLocked(entry)
+        if (active) publishEnabled(pluginId, false)
         hub.profileStore.setPluginEnabled(pluginId, false)
         registry.remove(pluginId)
         hub.unregisterManifest(pluginId)
         val removed = installer.uninstall(pluginId, keepData)
-        hub.emit(
-            PluginPermissionStore.HOST_SYSTEM_CALLER,
+        hub.postHostEvent(
             PluginPlatformConstants.Events.PLUGIN_UNINSTALLED,
             buildJsonObject {
                 put("pluginId", pluginId)
@@ -355,7 +359,9 @@ class PluginManager(
                 entry.state != PluginState.DISABLED &&
                 entry.state != PluginState.INSTALLED
             ) {
+                val active = entry.isActive()
                 deactivatePluginLocked(entry)
+                if (active) publishEnabled(entry.manifest.id, false)
             }
         }
         // 按依赖拓扑优先顺序启用（基础无依赖先启，业务依赖后启）
@@ -404,6 +410,7 @@ class PluginManager(
         } else {
             prepareOnDemandLocked(entry)
         }
+        if (entry.isActive()) publishEnabled(entry.manifest.id, true)
     }
 
     private fun prepareOnDemandLocked(entry: RegisteredPlugin) {
@@ -413,7 +420,7 @@ class PluginManager(
         entry.loadDurationMs = 0L
 
         if (manifest.uiContributions.isNotEmpty() &&
-            hub.permissionStore.isGranted(manifest.id, PluginPermission.UI_REGISTER)
+            PluginPermission.UI_REGISTER in manifest.permissions
         ) {
             for (ui in manifest.uiContributions) {
                 hub.registerUiContribution(manifest.id, ui)
@@ -442,7 +449,7 @@ class PluginManager(
         try {
             // 1. 注册清单静态声明的 UI 贡献与内容归属区（遵守权限检查）
             if (manifest.uiContributions.isNotEmpty() &&
-                hub.permissionStore.isGranted(manifest.id, PluginPermission.UI_REGISTER)
+                PluginPermission.UI_REGISTER in manifest.permissions
             ) {
                 for (ui in manifest.uiContributions) {
                     hub.registerUiContribution(manifest.id, ui)

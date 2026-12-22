@@ -32,6 +32,6 @@
       "description": "统计选中消息的字符与段落数量"
     }
   ],
-  "permissions": ["ui.register", "storage", "service.call"],
+  "permissions": ["ui.register", "storage", "service.call", "chat.read"],
   "lifecycle": "on_demand"
 }

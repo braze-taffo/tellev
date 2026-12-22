@@ -167,6 +167,7 @@ private class QuickJsPluginInstance(
         Thread(r, "tellev-qjs-$pluginId").apply { isDaemon = true }
     }
     private val jsDispatcher = jsExecutor.asCoroutineDispatcher()
+    private val subscriptions = ConcurrentHashMap<String, PluginDisposable>()
     private val pendingJsCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
     // Context supplied by JavaScript is advisory. A JS handler may omit options or
     // overlap another async handler, so the host retains all active upstream identities.
@@ -257,6 +258,8 @@ private class QuickJsPluginInstance(
         activeProvidedStreams.values.forEach { it.close() }
         activeProvidedStreams.clear()
         delegations.clear()
+        subscriptions.values.forEach { it.dispose() }
+        subscriptions.clear()
 
         val engine = quickJs
         if (engine != null) {
@@ -550,7 +553,7 @@ private class QuickJsPluginInstance(
         engine.bindFn("__host_on_event") { args ->
             val eventName = args.getOrNull(0)?.toString().orEmpty()
             val listenerId = args.getOrNull(1)?.toString().orEmpty()
-            hub.on(pluginId, eventName, listenerId) { event ->
+            subscriptions[listenerId] = hub.on(pluginId, eventName, listenerId) { event ->
                 val envelope = buildJsonObject {
                     put("listenerId", listenerId)
                     put("event", json.parseToJsonElement(json.encodeToString(PluginEvent.serializer(), event)))
@@ -564,6 +567,10 @@ private class QuickJsPluginInstance(
             Unit
         }
 
+        engine.bindFn("__host_off_event") { args ->
+            subscriptions.remove(args.getOrNull(0)?.toString().orEmpty())?.dispose()
+            Unit
+        }
         engine.bindFn("__host_emit_event_start") { args ->
             val reqId = args.getOrNull(0)?.toString().orEmpty()
             val eventName = args.getOrNull(1)?.toString().orEmpty()
@@ -587,6 +594,7 @@ private class QuickJsPluginInstance(
         // 7. 处理管线 Pipeline 注册
         engine.bindFn("__host_register_pipeline") { args ->
             val stage = args.getOrNull(0)?.toString().orEmpty()
+            if (stage !in PluginPlatformConstants.PipelineStages.all) throw PluginException("UNKNOWN_STAGE", stage)
             val priority = (args.getOrNull(1) as? Number)?.toInt() ?: 100
             val handlerId = args.getOrNull(2)?.toString().orEmpty()
             hub.registerPipeline(pluginId, stage, priority, handlerId) { payload ->
@@ -653,6 +661,15 @@ private class QuickJsPluginInstance(
         engine.bindFn("__host_ui_register") { args ->
             val raw = args.getOrNull(0)?.toString().orEmpty()
             val contribution = json.decodeFromString(UiSlotContribution.serializer(), raw)
+            val issues = PluginManifestValidator.validateSlot(contribution, manifest, "/ui")
+            if (issues.isNotEmpty() || contribution.id.isBlank()) {
+                throw PluginException("INVALID_SLOT", issues.firstOrNull()?.message ?: "id")
+            }
+            if (contribution.action == "open_ui") {
+                val rel = contribution.target.ifBlank { manifest.ui.orEmpty() }
+                val target = installDir.resolve(rel).normalize()
+                if (!target.startsWith(installDir.normalize()) || !Files.isRegularFile(target)) throw PluginException("MISSING_ENTRY", rel)
+            }
             hub.registerUiContribution(pluginId, contribution)
             Unit
         }
@@ -783,7 +800,7 @@ private class QuickJsPluginInstance(
         if (ctx != null) delegations[callId] = ctx
         try {
             withContext(jsDispatcher) {
-                if (closed) throw PluginException("PLUGIN_DISPOSED", "插件 $pluginId 已停用")
+                if (closed && callName != "__tellev_run_deactivate") throw PluginException("PLUGIN_DISPOSED", "插件 $pluginId 已停用")
                 val escapedArgs = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(argsJson))
                 evalAndDrain(engine, "globalThis.$callName('$callId', $escapedArgs);")
             }
@@ -1113,7 +1130,10 @@ private class QuickJsPluginInstance(
               const lid = 'ev-' + (++seq);
               eventHandlers[lid] = handler;
               __host_on_event(eventName, lid);
-              return () => { delete eventHandlers[lid]; };
+              return () => {
+                delete eventHandlers[lid];
+                __host_off_event(lid);
+              };
             },
             emit(eventName, payload, options) {
               const opts = options || {};
@@ -1134,6 +1154,7 @@ private class QuickJsPluginInstance(
                 } else if (priorityOrHandler && typeof priorityOrHandler.priority === 'number') {
                   priority = priorityOrHandler.priority;
                 }
+                if (typeof handler !== 'function') throw new TypeError('Expected a pipeline handler');
                 const hid = 'pl-' + (++seq);
                 pipelineHandlers[hid] = handler;
                 __host_register_pipeline(stage, priority, hid);

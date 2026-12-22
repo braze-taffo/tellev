@@ -5,6 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +16,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import app.tellev.core.i18n.S
+import app.tellev.core.i18n.UiStrings
+import app.tellev.core.plugin.PluginPlatformConstants.Events
+import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
@@ -44,6 +54,9 @@ class PluginScope(
     val pluginId: String,
     parentScope: CoroutineScope,
 ) {
+    internal val hostEvents by lazy { PluginEventQueue(coroutineScope) }
+    @Volatile internal var handlingNotification = false
+
     private val disposables = CopyOnWriteArrayList<PluginDisposable>()
     val coroutineScope: CoroutineScope = CoroutineScope(
         parentScope.coroutineContext + SupervisorJob(),
@@ -196,17 +209,8 @@ class PluginHub(
     )
 
     /** 敏感事件在 EVENTS 之外还必须满足的内容访问权限，防止仅凭 EVENTS 权限读取完整正文聊天内容。 */
-    private val eventRequiredPermissions: Map<String, PluginPermission> = mapOf(
-        PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.CHAT_MESSAGE_EDITED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.CHAT_MESSAGE_DELETED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.CHAT_SESSION_CHANGED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.CHAT_SESSION_DELETED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.GENERATION_STARTED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.GENERATION_ENDED to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.GENERATION_DELTA to PluginPermission.CHAT_READ,
-        PluginPlatformConstants.Events.CHARACTER_CHANGED to PluginPermission.CHARACTER_READ,
-    )
+    private val eventRequiredPermissions = Events.chat.associateWith { PluginPermission.CHAT_READ } +
+        (Events.CHARACTER_CHANGED to PluginPermission.CHARACTER_READ)
 
     private val _servicesSnapshot = MutableStateFlow<List<RegisteredServiceInfo>>(emptyList())
     val servicesSnapshot: StateFlow<List<RegisteredServiceInfo>> = _servicesSnapshot.asStateFlow()
@@ -214,19 +218,28 @@ class PluginHub(
     private val _uiContributionsSnapshot = MutableStateFlow<List<RegisteredUiContribution>>(emptyList())
     val uiContributionsSnapshot: StateFlow<List<RegisteredUiContribution>> = _uiContributionsSnapshot.asStateFlow()
 
-    private val _events = MutableSharedFlow<PluginEvent>(extraBufferCapacity = 128)
+    private val _events = MutableSharedFlow<PluginEvent>(extraBufferCapacity = 128, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events: SharedFlow<PluginEvent> = _events.asSharedFlow()
 
-    private val _notifications = MutableSharedFlow<PluginNotification>(extraBufferCapacity = 32)
+    private val _notifications = MutableSharedFlow<PluginNotification>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val notifications: SharedFlow<PluginNotification> = _notifications.asSharedFlow()
 
     init {
         app.tellev.core.plugin.capabilities.registerResourceCapability(this)
+        storageManager.onConfigChanged = { id ->
+            if (pipelinesByStage[PipelineStages.MESSAGE_RENDER].orEmpty().any { it.pluginId == id }) invalidateRender()
+            postConfigChange(id, "config")
+        }
         profileStore.onChange = { old, new ->
             calls.profileChanged(old.id != new.id, old.enabledPlugins - new.enabledPlugins)
+            if (old.id != new.id || old.pipelineOrderOverrides != new.pipelineOrderOverrides) invalidateRender()
+            if (old.globalConnections != new.globalConnections || old.consumerConnections != new.consumerConnections ||
+                old.pipelineOrderOverrides != new.pipelineOrderOverrides || old.id != new.id
+            ) postConfigChange(PluginPermissionStore.HOST_SYSTEM_CALLER, "connections")
         }
         permissionStore.addChangeListener { changedPluginId, permission, granted ->
             if (!granted) calls.invalidate(changedPluginId, disabled = false)
+            if (permission == PluginPermission.CHAT_READ || permission == PluginPermission.CHAT_WRITE) invalidateRender()
             when (permission) {
                 PluginPermission.MEDIA, PluginPermission.FILES, PluginPermission.WECHAT_READ -> {
                     if (!granted) resourceRegistry.revokeAllForPlugin(changedPluginId)
@@ -762,7 +775,8 @@ class PluginHub(
      */
     fun canReceiveEvent(pluginId: String, eventName: String): Boolean {
         if (pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER) return true
-        if (!permissionStore.isGranted(pluginId, PluginPermission.EVENTS)) return false
+        if (isDegraded(pluginId) || !permissionStore.isGranted(pluginId, PluginPermission.EVENTS)) return false
+        if (enabledCheck != null && manifests.containsKey(pluginId) && !isPluginEnabled(pluginId)) return false
         val extraPerm = eventRequiredPermissions[eventName]
         if (extraPerm != null && !permissionStore.isGranted(pluginId, extraPerm)) return false
         return true
@@ -774,9 +788,7 @@ class PluginHub(
         listenerId: String = "${pluginId}:${eventName}:${System.nanoTime()}",
         handler: PluginEventHandler,
     ): PluginDisposable {
-        if (pluginId != PluginPermissionStore.HOST_SYSTEM_CALLER) {
-            permissionStore.requirePermission(pluginId, PluginPermission.EVENTS)
-        }
+        requireDeclared(pluginId, PluginPermission.EVENTS)
         val list = eventListeners.computeIfAbsent(eventName) { CopyOnWriteArrayList() }
         // 避免同 listenerId 重复注册
         list.removeIf { it.pluginId == pluginId && it.id == listenerId }
@@ -796,8 +808,8 @@ class PluginHub(
     ) {
         if (sourcePluginId != PluginPermissionStore.HOST_SYSTEM_CALLER) {
             permissionStore.requirePermission(sourcePluginId, PluginPermission.EVENTS)
-            // Session deletion is a host fact, never a command a plugin can issue by broadcasting.
-            if (eventName == PluginPlatformConstants.Events.CHAT_SESSION_DELETED) {
+            // Plugins can publish custom events and config changes, never impersonate a host fact.
+            if (eventName.isBlank() || eventName == "*" || eventName in Events.hostOnly) {
                 throw PluginException("RESERVED_EVENT", eventName)
             }
         }
@@ -807,32 +819,92 @@ class PluginHub(
             sessionId = sessionId,
             payload = payload,
         )
-        _events.tryEmit(event)
+        for (listener in publish(event)) deliver(listener, event)
+    }
 
-        val listeners = buildList {
-            eventListeners[eventName]?.let { addAll(it) }
-            eventListeners["*"]?.let { addAll(it) }
-        }
-        for (listener in listeners) {
-            if (degradedPlugins[listener.pluginId] == true) continue
-            if (!canReceiveEvent(listener.pluginId, eventName)) continue
-            try {
-                listener.handler.invoke(event)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                recordViolation(listener.pluginId)
+    internal fun postConfigChange(pluginId: String, key: String) {
+        postHostEvent(Events.CONFIG_CHANGED, buildJsonObject {
+            put("pluginId", pluginId)
+            put("key", key)
+        })
+    }
+
+    /** Enqueue facts in commit order. A plugin callback must never block a chat write or the model stream. */
+    internal fun postHostEvent(eventName: String, payload: JsonObject, sessionId: String? = null) {
+        postHostEvents(listOf(hostEvent(eventName, payload, sessionId)))
+    }
+
+    internal fun postHostEvents(events: List<PluginEvent>) {
+        val byPlugin = mutableMapOf<String, MutableList<Pair<EventListenerEntry, PluginEvent>>>()
+        for (event in events) {
+            for (listener in publish(event)) {
+                byPlugin.getOrPut(listener.pluginId) { mutableListOf() }.add(listener to event)
             }
+        }
+        val deltaSession = events.singleOrNull()?.takeIf { it.name == Events.GENERATION_DELTA }?.sessionId
+        for ((id, batch) in byPlugin) {
+            val scope = pluginScopes[id]?.takeUnless { it.disposed } ?: continue
+            scope.hostEvents.enqueue(deltaSession) {
+                for ((listener, event) in batch) {
+                    currentCoroutineContext().ensureActive()
+                    scope.handlingNotification = event.name == Events.UI_NOTIFICATION
+                    try {
+                        deliver(listener, event)
+                    } finally {
+                        scope.handlingNotification = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun publish(event: PluginEvent): List<EventListenerEntry> {
+        _events.tryEmit(event)
+        return (eventListeners[event.name].orEmpty() + eventListeners["*"].orEmpty())
+            .filter { canReceiveEvent(it.pluginId, event.name) }
+    }
+
+    private suspend fun deliver(listener: EventListenerEntry, event: PluginEvent) {
+        if (!canReceiveEvent(listener.pluginId, event.name) ||
+            listener !in eventListeners[listener.eventName].orEmpty()
+        ) return
+        try {
+            calls.protect(listOf(listener.pluginId), {
+                if (!canReceiveEvent(listener.pluginId, event.name)) throw PluginException("ACCESS_CHANGED", event.name)
+            }) { listener.handler.invoke(event) }
+        } catch (error: Throwable) {
+            // A handler's own timeout must not stop the queue or cancel another plugin.
+            currentCoroutineContext().ensureActive()
+            if ((error as? PluginException)?.code != "ACCESS_CHANGED") recordViolation(listener.pluginId)
         }
     }
 
     // ───────────────────────────── 处理管线 Pipeline ─────────────────────────────
 
-    private fun requiredPipelinePermission(stage: String): PluginPermission? = when {
-        stage.startsWith("prompt.") -> PluginPermission.PROMPT_MODIFY
-        stage.startsWith("message.") -> PluginPermission.CHAT_WRITE
-        else -> null
+    private val _renderRevision = MutableStateFlow(0L)
+    val renderRevision: StateFlow<Long> = _renderRevision.asStateFlow()
+
+    private fun invalidateRender() {
+        _renderRevision.update { it + 1 }
     }
+
+    private fun pipelinePermissions(stage: String) = when {
+        isMessagePipeline(stage) -> listOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE)
+        stage.startsWith("prompt.") -> listOf(PluginPermission.PROMPT_MODIFY)
+        else -> emptyList()
+    }
+
+    // Declared subscriptions may stay dormant while the user decides. No payload is
+    // delivered until every required permission is granted, even after a restart.
+    private fun requireDeclared(pluginId: String, permission: PluginPermission) {
+        if (permission !in manifests[pluginId]?.permissions.orEmpty()) {
+            permissionStore.requirePermission(pluginId, permission)
+        }
+    }
+
+    private fun canRun(step: PipelineEntry): Boolean =
+        !isDegraded(step.pluginId) && (enabledCheck == null || !manifests.containsKey(step.pluginId) || isPluginEnabled(step.pluginId)) &&
+            pipelinePermissions(step.stage).all { permissionStore.isGranted(step.pluginId, it) }
 
     fun registerPipeline(
         pluginId: String,
@@ -841,35 +913,24 @@ class PluginHub(
         id: String = "$pluginId:$stage",
         handler: PipelineStageHandler,
     ): PluginDisposable {
-        if (pluginId != PluginPermissionStore.HOST_SYSTEM_CALLER) {
-            requiredPipelinePermission(stage)?.let { permissionStore.requirePermission(pluginId, it) }
-        }
+        pipelinePermissions(stage).forEach { requireDeclared(pluginId, it) }
         val list = pipelinesByStage.computeIfAbsent(stage) { CopyOnWriteArrayList() }
         list.removeIf { it.pluginId == pluginId && it.id == id }
         val entry = PipelineEntry(id, pluginId, stage, priority, handler)
         list.add(entry)
+        if (stage == PipelineStages.MESSAGE_RENDER) invalidateRender()
         return scopeFor(pluginId).track {
             list.remove(entry)
             if (list.isEmpty()) pipelinesByStage.remove(stage, list)
+            if (stage == PipelineStages.MESSAGE_RENDER) invalidateRender()
         }
     }
 
-    fun hasPipelineHandlers(stage: String): Boolean {
-        val reqPerm = requiredPipelinePermission(stage)
-        return pipelinesByStage[stage].orEmpty().any { step ->
-            degradedPlugins[step.pluginId] != true &&
-                (reqPerm == null || step.pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER ||
-                    permissionStore.isGranted(step.pluginId, reqPerm))
-        }
-    }
+    fun hasPipelineHandlers(stage: String): Boolean =
+        pipelinesByStage[stage].orEmpty().any(::canRun)
 
     suspend fun runPipeline(stage: String, initialPayload: JsonObject): JsonObject {
-        val reqPerm = requiredPipelinePermission(stage)
-        val entries = pipelinesByStage[stage].orEmpty().filter { step ->
-            degradedPlugins[step.pluginId] != true &&
-                (reqPerm == null || step.pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER ||
-                    permissionStore.isGranted(step.pluginId, reqPerm))
-        }
+        val entries = pipelinesByStage[stage].orEmpty().filter(::canRun)
         if (entries.isEmpty()) return initialPayload
 
         val orderOverride = profileStore.activeProfile().pipelineOrderOverrides[stage]
@@ -886,19 +947,21 @@ class PluginHub(
 
         var current = initialPayload
         for (step in ordered) {
-            // 运行前再次复核权限，确保在途撤销即时生效
-            if (reqPerm != null && step.pluginId != PluginPermissionStore.HOST_SYSTEM_CALLER &&
-                !permissionStore.isGranted(step.pluginId, reqPerm)
-            ) {
-                continue
+            fun verify() {
+                if (!canRun(step) || step !in pipelinesByStage[stage].orEmpty()) {
+                    throw PluginException("ACCESS_CHANGED", stage)
+                }
             }
-            current = try {
-                step.handler.invoke(current)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                recordViolation(step.pluginId)
-                current
+            try {
+                val timeout = if (isMessagePipeline(stage)) 3_000L else 15_000L
+                val result = calls.protect(listOf(step.pluginId), ::verify) {
+                    withTimeoutOrNull(timeout) { step.handler.invoke(current) }
+                        ?: throw PluginTimeoutException(stage, timeout)
+                }
+                current = pipelineResult(stage, current, result)
+            } catch (error: Throwable) {
+                currentCoroutineContext().ensureActive()
+                if ((error as? PluginException)?.code != "ACCESS_CHANGED") recordViolation(step.pluginId)
             }
         }
         return current
@@ -910,9 +973,7 @@ class PluginHub(
         pluginId: String,
         contribution: UiSlotContribution,
     ): PluginDisposable {
-        if (pluginId != PluginPermissionStore.HOST_SYSTEM_CALLER) {
-            permissionStore.requirePermission(pluginId, PluginPermission.UI_REGISTER)
-        }
+        requireDeclared(pluginId, PluginPermission.UI_REGISTER)
         val manifest = manifests[pluginId]
         val item = RegisteredUiContribution(
             pluginId = pluginId,
@@ -958,7 +1019,7 @@ class PluginHub(
             throw ce
         } catch (e: Throwable) {
             recordViolation(pluginId)
-            PluginUiActionResult(handled = true, toast = "插件动作执行失败: ${e.message}")
+            PluginUiActionResult(handled = true, toast = UiStrings.get(S.plugins_recovery_action_failed, e.message.orEmpty()))
         }
     }
 
@@ -973,7 +1034,17 @@ class PluginHub(
             .sortedWith(compareBy<RegisteredUiContribution> { it.contribution.order }.thenBy { it.pluginId })
 
     fun postNotification(notification: PluginNotification) {
+        if (isDegraded(notification.pluginId) ||
+            !permissionStore.isGranted(notification.pluginId, PluginPermission.UI_REGISTER)
+        ) return
+        // A wildcard listener that notifies for each event must not trigger itself forever.
+        if (pluginScopes[notification.pluginId]?.handlingNotification == true) return
         _notifications.tryEmit(notification)
+        // The banner is for the user. Even events-only listeners must not learn its text or session.
+        postHostEvent(PluginPlatformConstants.Events.UI_NOTIFICATION, buildJsonObject {
+            put("pluginId", notification.pluginId)
+            put("id", notification.id)
+        })
     }
 
     // ───────────────────────────── 内容归属区域 ─────────────────────────────
@@ -1094,15 +1165,21 @@ class PluginHub(
 
     fun resetDegraded(pluginId: String) {
         violationCounts.remove(pluginId)
-        if (degradedPlugins.remove(pluginId) != null) publishServicesSnapshot()
+        if (degradedPlugins.remove(pluginId) != null) {
+            publishServicesSnapshot()
+            publishUiSnapshot()
+            invalidateRender()
+        }
     }
 
     private fun recordViolation(pluginId: String) {
         if (pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER) return
         val count = violationCounts.merge(pluginId, 1) { old, inc -> old + inc } ?: 1
         if (count >= MAX_CONSECUTIVE_VIOLATIONS) {
-            degradedPlugins[pluginId] = true
+            if (degradedPlugins.put(pluginId, true) == true) return
             publishServicesSnapshot()
+            publishUiSnapshot()
+            invalidateRender()
         }
     }
 
@@ -1125,9 +1202,8 @@ class PluginHub(
 
     private fun publishUiSnapshot() {
         _uiContributionsSnapshot.value = uiContributions.filter {
-            it.pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER ||
-                permissionStore.isGranted(it.pluginId, PluginPermission.UI_REGISTER)
-        }
+            !isDegraded(it.pluginId) && permissionStore.isGranted(it.pluginId, PluginPermission.UI_REGISTER)
+        }.sortedWith(compareBy<RegisteredUiContribution> { it.contribution.order }.thenBy { it.pluginId })
     }
 
     companion object {

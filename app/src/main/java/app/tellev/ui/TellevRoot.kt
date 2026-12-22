@@ -11,6 +11,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentScope
+import app.tellev.core.plugin.PluginPlatformConstants.Slots
+import app.tellev.feature.plugins.Chips
+import app.tellev.feature.plugins.Overlay
+import app.tellev.feature.plugins.rememberPluginSlots
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -308,17 +312,6 @@ fun TellevRoot() {
         wechatViewModel,
     ) {
         wechatViewModel?.bindTo(chatSession, chatState.selectedPersona)
-        runCatching {
-            graph.pluginHub.emit(
-                sourcePluginId = app.tellev.core.plugin.PluginPermissionStore.HOST_SYSTEM_CALLER,
-                eventName = app.tellev.core.plugin.PluginPlatformConstants.Events.CHAT_SESSION_CHANGED,
-                payload = kotlinx.serialization.json.buildJsonObject {
-                    put("sessionId", kotlinx.serialization.json.JsonPrimitive(chatSession?.id.orEmpty()))
-                    put("characterId", kotlinx.serialization.json.JsonPrimitive(chatState.selectedCharacter?.id.orEmpty()))
-                },
-                sessionId = chatSession?.id,
-            )
-        }
     }
     // Floors added, regenerated or deleted in the story are read into the phone (debounced in
     // the view model: the session changes on every streamed token).
@@ -341,16 +334,6 @@ fun TellevRoot() {
         chatViewModel.onSessionDeleted = { deletedId ->
             if (app.tellev.core.plugin.capabilities.nativeWechatAccessible(graph.pluginHub)) {
                 wechatViewModel?.deletePhone(deletedId)
-            }
-            runCatching {
-                graph.pluginHub.emit(
-                    sourcePluginId = app.tellev.core.plugin.PluginPermissionStore.HOST_SYSTEM_CALLER,
-                    eventName = app.tellev.core.plugin.PluginPlatformConstants.Events.CHAT_SESSION_DELETED,
-                    payload = kotlinx.serialization.json.buildJsonObject {
-                        put("sessionId", kotlinx.serialization.json.JsonPrimitive(deletedId))
-                    },
-                    sessionId = deletedId,
-                )
             }
         }
     }
@@ -406,6 +389,7 @@ fun TellevRoot() {
     // 指引覆盖层的宿主：它是一个应用窗口内的全屏层，不是独立窗口——全屏 Dialog 的窗口
     // 几何会让底部按钮被切掉（见 GuideOverlay 的注释）。Box 里唯一需要留意的是顺序：
     // 覆盖层写在 Scaffold 之后才会盖在页面之上。
+    val appSlots = rememberPluginSlots()
     Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -425,6 +409,8 @@ fun TellevRoot() {
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shadowElevation = 8.dp,
                 ) {
+                Column {
+                appSlots.Chips(Slots.APP_NAVIGATION)
                 NavigationBar(
                     containerColor = Color.Transparent,
                     tonalElevation = 0.dp,
@@ -480,6 +466,7 @@ fun TellevRoot() {
                             },
                         )
                     }
+                }
                 }
                 }
             }
@@ -616,6 +603,7 @@ fun TellevRoot() {
                     CharacterDetailScreen(
                         viewModel = charactersViewModel,
                         onBack = { navController.popBackStack() },
+                        detailActions = { id -> rememberPluginSlots(characterId = id).Chips(Slots.CHARACTER_DETAIL) },
                     )
                 }
             }
@@ -894,11 +882,15 @@ fun TellevRoot() {
         )
     }
 
+    if (!recoveryRequired && activePluginPage == null && currentDestination?.route != "plugins") {
+        appSlots.Overlay(Modifier.align(androidx.compose.ui.Alignment.CenterEnd))
+    }
+
     // 全局插件应用内通知横幅（用于后台 QuickJS 插件触发通知并一键跳转独立页）
     app.tellev.feature.plugins.PluginGlobalNotificationHost(
         hub = graph.pluginHub,
-        onOpenPluginPage = { pid, page ->
-            activePluginPage = Triple(pid, page, kotlinx.serialization.json.JsonObject(emptyMap()))
+        onOpenPluginPage = { pid, page, params ->
+            activePluginPage = Triple(pid, page, params)
         },
     )
 

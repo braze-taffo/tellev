@@ -4,55 +4,43 @@
 
 ## 一、逻辑入口 (`main.js`，运行于 QuickJS 独立沙箱)
 
+下面是一组配套文件。按钮插入草稿，获得事件和聊天读取权限后会统计保存次数。处理器在启用时注册，读取数据时再检查授权。
+
+`manifest.json`
+
+```json
+{
+  "id": "community.counter",
+  "name": "场记计数",
+  "version": "1.0.0",
+  "minHostVersion": "1.7.2",
+  "main": "main.js",
+  "lifecycle": "background_events",
+  "permissions": ["events", "storage", "ui.register", "chat.read"],
+  "listens": ["chat.message.saved"]
+}
+```
+
+`main.js`
+
 ```js
 module.exports = {
-  async activate(ctx) {
-    // 1. 注册 RPC 服务
-    ctx.provide("myplugin.hello", async (params, callCtx) => {
-      return { greeting: `Hello ${params.name || "Tellev"}` };
+  activate(ctx) {
+    const ready = () => ["storage", "events", "chat.read"].every(p => ctx.permissions.check(p));
+    const count = () => Number(ctx.storage.get("saved") || 0);
+    ctx.on("chat.message.saved", () => {
+      if (ready()) ctx.storage.set("saved", count() + 1);
     });
-
-    // 2. 注册流式服务（支持主动取消）
-    ctx.provideStream("myplugin.streamDemo", (params, emit, signal) => {
-      emit({ type: "delta", text: "第一段" });
-      if (!signal.aborted) emit({ type: "delta", text: "第二段" });
-      emit({ type: "done", done: true });
-    });
-
-    // 3. 调用其他插件服务（自动/手动连接路由）
-    const cur = await ctx.call("character.current", {});
-
-    // 4. 订阅与发布事件
-    ctx.on("chat.message.saved", (event) => {
-      ctx.log.info("收到新消息: " + event.payload.messageId);
-    });
-    await ctx.emit("myplugin.ready", { ok: true });
-
-    // 5. 注册提示词处理管线
-    ctx.pipeline.register("prompt.worldbook", 100, (payload) => {
-      const injections = (payload.injections || []).concat([
-        { role: "system", content: "[我的插件注入背景]" }
-      ]);
-      return Object.assign({}, payload, { injections });
-    });
-
-    // 6. 隔离存储（私有 / 会话级 / 配置）
-    ctx.storage.set("count", 1);
-    ctx.storage.session("sess-1").set("mood", "happy");
-
-    // 7. 响应声明式 UI 按钮点击 & 推送后台通知
-    ctx.ui.onAction("my-btn", () => ({
-      handled: true,
-      insertText: "插入输入框的文本",
-      toast: "执行成功"
+    ctx.ui.register({ id: "cue", slot: "chat.input.tools", label: "插入场记" });
+    ctx.ui.onAction("cue", () => ({
+      insertText: "【场景】 ",
+      toast: ready() ? "已保存 " + count() + " 次" : "统计需要存储、事件和聊天读取权限"
     }));
-    ctx.ui.notify("后台提示", "页面关闭后也能发送通知", { actionPage: "ui/index.html" });
-  },
-  async deactivate() {
-    // 宿主会自动清理所有注册的服务/事件/管线/插槽/协程，此处仅做可选收尾
   }
 };
 ```
+
+服务注册示例见 Skill 的 `templates/service-plugin`。处理器可在用户点击后使用 `await ctx.call(serviceName, params)`，需 `service.call` 及目标服务权限。事件与管线的输入、返回和授权见 [事件与管线](events.md)。宿主会释放注册项。可选的 `deactivate()` 适合做简短的本地收尾。
 
 ### 长期记忆的进度和来源
 
@@ -77,7 +65,7 @@ const result = await window.tellev.call("memory.manage", { action: "retry", sess
 - `await window.tellev.storage.get/set/remove` 与 `window.tellev.storage.session(sid).get/set`
 - `await window.tellev.ui.invokeAction(actionId, payload)`
 - `window.tellev.ui.notify(title, body, opts)` / `window.tellev.ui.close()`
-- `window.tellev.ui.openHostRoute("chat" | "wechat" | "characters" | "world" | "plugins" | "settings" | "recovery")`
+- `window.tellev.ui.openHostRoute("chat" | "wechat" | "characters" | "world" | "extensions" | "plugins" | "settings" | "recovery")`
 - `window.tellev.ui.openPlugin(pluginId, pagePath)`
 
 `ctx.permissions.list()` 同步返回当前权限，`await window.tellev.permissions.list()` 返回页面所属插件的权限。`call` 失败时可按 `error.code` 处理。 详见 [宿主接口速查](host-api.md)。

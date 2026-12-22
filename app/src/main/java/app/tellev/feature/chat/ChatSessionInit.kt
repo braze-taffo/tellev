@@ -8,6 +8,7 @@ import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBook
 import app.tellev.core.prompt.TavernInitVariables
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.postMessageChanges
 import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
 import app.tellev.core.plugin.builtin.TemplateCompatPlugins
 import app.tellev.core.prompt.ChatTextProcessing
@@ -79,12 +80,14 @@ internal object ChatSessionInit {
         )
 
         val regexScripts = globalScripts ?: dataStore.readGlobalRegexScripts()
+        val hub = (promptEngine as? PluginAwarePromptEngine)?.compatibilityHub()
         val initialized = withContext(Dispatchers.Default) { session.withTavernInitVariables(
             character = character,
             worldBooks = listOfNotNull(character.characterBook),
-            hub = (promptEngine as? PluginAwarePromptEngine)?.compatibilityHub(),
+            hub = hub,
         ).withProcessedGreeting(character, personaName, promptEngine, preset, regexScripts) }
         dataStore.saveChatSession(initialized)
+        hub?.postMessageChanges(initialized.id, emptyList(), initialized.messages)
         return dataStore.readChatSession(initialized.id)
     }
 

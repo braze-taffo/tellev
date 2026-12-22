@@ -51,13 +51,14 @@
 
   <script>
     let currentTab = "chat";
-    let sessionId = "default";
+    const source = window.tellev.plugin.params;
+    let sessionId = source.sessionId || "default";
     let state = { contacts: [], messages: [], moments: [] };
 
     async function refresh() {
       try {
         const sess = await window.tellev.call("chat.session.current", {});
-        if (sess && sess.active && sess.id) sessionId = sess.id;
+        if (!source.sessionId && sess && sess.active && sess.id) sessionId = sess.id;
       } catch (_) {}
       try {
         const ch = await window.tellev.call("character.current", {});
@@ -80,6 +81,13 @@
       render();
     }
 
+    function field(parent, value, style = "") {
+      const text = document.createElement("div");
+      text.className = style;
+      text.textContent = value;
+      parent.appendChild(text);
+    }
+
     function render() {
       const box = document.getElementById("view");
       box.innerHTML = "";
@@ -91,7 +99,8 @@
         for (const m of state.messages) {
           const el = document.createElement("div");
           el.className = "bubble" + (m.sender === "我" ? " me" : "");
-          el.innerHTML = `<div class="meta">${m.sender}</div><div>${m.text}</div>`;
+          field(el, m.sender, "meta");
+          field(el, m.text);
           box.appendChild(el);
         }
       } else if (currentTab === "moments") {
@@ -102,14 +111,16 @@
         for (const p of state.moments) {
           const el = document.createElement("div");
           el.className = "bubble";
-          el.innerHTML = `<div class="meta">${p.author}</div><div>${p.text}</div>`;
+          field(el, p.author, "meta");
+          field(el, p.text);
           box.appendChild(el);
         }
       } else {
         for (const c of state.contacts) {
           const el = document.createElement("div");
           el.className = "bubble";
-          el.innerHTML = `<strong>${c.name}</strong><div class="meta">${c.relation} · ${c.persona}</div>`;
+          field(el, c.name);
+          field(el, c.relation + " · " + c.persona, "meta");
           box.appendChild(el);
         }
       }
@@ -135,7 +146,10 @@
       }
     }
 
-    refresh();
+    if (source.notificationId) switchTab("moments");
+    refresh().catch(() => {
+      document.getElementById("view").textContent = "请检查插件存储和服务调用权限";
+    });
   </script>
 </body>
 </html>

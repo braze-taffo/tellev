@@ -10,6 +10,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [ROUND7-FIX-REPORT.md](ROUND7-FIX-REPORT.md) | 第七轮原生插槽、消息管线、事件和开发工具验收 |
 | [ROUND6-FIX-REPORT.md](ROUND6-FIX-REPORT.md) | 第六轮长期记忆、角色卡显示及原版对照验证 |
 | [ROUND5-FIX-REPORT.md](ROUND5-FIX-REPORT.md) | 第五轮授权、替换示例、证据与验收边界 |
 | [HOST-API.md](HOST-API.md) | 12 个受控宿主接口、最小 JS 插件、权限与冲突处理 |

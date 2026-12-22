@@ -137,6 +137,7 @@ internal fun registerSettingsCapabilities(graph: TellevGraph, context: Context) 
                         "autoUpdateCheckEnabled" -> graph.appPreferences.autoUpdateCheckEnabled = p.boolField()
                         else -> invalidSettings()
                     }
+                    graph.pluginHub.postConfigChange(SettingsPlugin.ID, p.textField("key"))
                     buildJsonObject {
                         put("ok", true)
                         put("restartRequired", p["key"] == JsonPrimitive("languageTag"))

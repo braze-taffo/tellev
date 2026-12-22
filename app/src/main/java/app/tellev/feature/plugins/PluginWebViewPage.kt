@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -46,6 +47,8 @@ import app.tellev.R
 import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginNotification
 import app.tellev.core.plugin.PluginPermission
+import app.tellev.core.plugin.PluginDisposable
+import app.tellev.core.plugin.filterPluginPageContext
 import app.tellev.core.plugin.PluginStreamChunk
 import app.tellev.core.plugin.RegisteredServiceInfo
 import kotlinx.coroutines.CancellationException
@@ -111,7 +114,7 @@ fun PluginWebViewPage(
     }
     key(pluginId, pagePath, params, profile.activeProfileId, permissions, entry.manifest.version) {
         VisiblePluginPage(pluginId, pagePath, pluginManager, onClose, onOpenHostRoute, onOpenPluginPage,
-            modifier, params, isHomeShell, isChatUiShell)
+            modifier, params.filterPluginPageContext(permissions), isHomeShell, isChatUiShell)
     }
 }
 
@@ -151,7 +154,7 @@ private fun VisiblePluginPage(
             onOpenHostRoute = onOpenHostRoute,
             onOpenPluginPage = onOpenPluginPage,
             dispatchJs = { js ->
-                webViewRef?.post {
+                scope.launch(Dispatchers.Main.immediate) {
                     webViewRef?.evaluateJavascript(js, null)
                 }
             },
@@ -167,13 +170,16 @@ private fun VisiblePluginPage(
         }
     }
 
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(pluginId) {
+        if (!isChatUiShell && !isHomeShell) keyboard?.hide()
         pluginManager.ensureActivated(pluginId)
     }
 
     DisposableEffect(pluginId) {
         pluginManager.markUiVisible(pluginId, true)
         pluginManager.hub.windows.show(bridge, pluginId)
+        bridge.subscribe()
         onDispose {
             pluginManager.hub.windows.hide(bridge)
             pluginManager.markUiVisible(pluginId, false)
@@ -370,25 +376,32 @@ private class PluginWebViewBridge(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val streamJobs = ConcurrentHashMap<String, Job>()
-    private val eventJob: Job
+    private var subscription: PluginDisposable? = null
     @Volatile private var disposed = false
     private fun accessible() = !disposed && pluginManager.hub.isPluginEnabled(pluginId) &&
         pluginManager.hub.permissionStore.isGranted(pluginId, PluginPermission.UI_REGISTER)
 
-    init {
-        eventJob = scope.launch(Dispatchers.Default) {
-            pluginManager.hub.events.collect { event ->
-                if (!accessible() || !pluginManager.hub.canReceiveEvent(pluginId, event.name)) return@collect
-                val payload = json.encodeToString(app.tellev.core.plugin.PluginEvent.serializer(), event)
-                val escaped = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(payload))
-                dispatchJs("window.__tellevUiDispatchEvent && window.__tellevUiDispatchEvent($escaped);")
+    fun subscribe() {
+        val hub = pluginManager.hub
+        if (!hub.permissionStore.isGranted(pluginId, PluginPermission.EVENTS)) return
+        // Use the same publication-time and delivery-time checks as QuickJS. Only the
+        // final evaluateJavascript runs on Main, after checking that the page still exists.
+        subscription = hub.on(pluginId, "*") { event ->
+            if (!accessible()) return@on
+            val payload = json.encodeToString(app.tellev.core.plugin.PluginEvent.serializer(), event)
+            val escaped = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(payload))
+            withContext(Dispatchers.Main.immediate) {
+                if (accessible() && hub.canReceiveEvent(pluginId, event.name)) {
+                    dispatchJs("window.__tellevUiDispatchEvent && window.__tellevUiDispatchEvent($escaped);")
+                }
             }
         }
     }
 
     fun dispose() {
         disposed = true
-        eventJob.cancel()
+        subscription?.dispose()
+        subscription = null
         streamJobs.values.forEach { it.cancel() }
         streamJobs.clear()
     }
@@ -535,7 +548,7 @@ private class PluginWebViewBridge(
     }
 
     @JavascriptInterface
-    fun notify(title: String, body: String, actionPage: String) {
+    fun notify(title: String, body: String, actionPage: String, sessionId: String) {
         if (!accessible()) return
         pluginManager.hub.postNotification(
             PluginNotification(
@@ -544,6 +557,7 @@ private class PluginWebViewBridge(
                 title = title,
                 body = body,
                 actionPage = actionPage.takeIf { it.isNotBlank() },
+                sessionId = sessionId.takeIf { it.isNotBlank() },
             ),
         )
     }
@@ -621,10 +635,16 @@ private class PluginWebViewBridge(
                 delete streams[sid];
                 if (s && s.onError) s.onError(new Error(err));
               };
+              let dispatchingNotification = false;
               window.__tellevUiDispatchEvent = function(raw) {
                 const ev = JSON.parse(raw);
-                (listeners[ev.name] || []).forEach((fn) => { try { fn(ev); } catch (_) {} });
-                (listeners['*'] || []).forEach((fn) => { try { fn(ev); } catch (_) {} });
+                dispatchingNotification = ev.name === 'ui.notification';
+                try {
+                  (listeners[ev.name] || []).forEach((fn) => { try { fn(ev); } catch (_) {} });
+                  (listeners['*'] || []).forEach((fn) => { try { fn(ev); } catch (_) {} });
+                } finally {
+                  dispatchingNotification = false;
+                }
               };
 
               window.tellev = {
@@ -658,7 +678,7 @@ private class PluginWebViewBridge(
                 },
                 ui: {
                   invokeAction: (actionId, payload) => invoke('ui.invokeAction', { actionId, payload }),
-                  notify: (title, body, opts) => tellevPluginUi.notify(String(title||''), String(body||''), String((opts&&opts.actionPage)||'')),
+                  notify: (title, body, opts) => !dispatchingNotification && tellevPluginUi.notify(String(title||''), String(body||''), String((opts&&opts.actionPage)||''), String((opts&&opts.sessionId)||'')),
                   close: () => tellevPluginUi.closePage(),
                   openHostRoute: (route) => tellevPluginUi.openHostRoute(String(route||'')),
                   openPlugin: (pid, page) => tellevPluginUi.openPlugin(String(pid||''), String(page||''))
