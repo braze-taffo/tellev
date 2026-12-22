@@ -1,34 +1,34 @@
-<!-- release-version: 1.7.2.2 -->
+<!-- release-version: 1.7.2.3 -->
 
-## 1.7.2.2 · Clearer cards while scrolling
+## 1.7.2.3 · Fixed collapsed greetings
 
-Fixed clipped button labels and misaligned backgrounds on some character cards.
-
-<!-- where -->
-- Chat → Choose a character → Sessions
-
-<!-- steps -->
-1. Open an existing session and scroll inside the card to see the buttons below.
-2. Background blur turns off when the whole page needs to scroll. It returns when you collapse the content and the page fits again.
-
-## Icons on card buttons
-
-Chat now includes Font Awesome. Buttons that use these icons can display them without downloading a font.
-
-<!-- where -->
-- Chat → Sessions → Buttons inside a card
-
-<!-- steps -->
-1. Reopen a card that used to show blank buttons and look for the icons.
-2. Tap an icon to use its action. No font installation is needed.
-
-## Opening a scripted card for the first time
-
-Fixed a blank screen that could appear when a card opened before its scripts were ready.
+Some character cards showed only a line or two of text or a thin border surrounded by empty space. Greetings now use the actual height of the chat panel.
 
 <!-- where -->
 - Chat → Choose a character → Sessions
 
 <!-- steps -->
-1. After updating, choose your existing character and session. You don’t need to import the card again.
-2. Wait for the opening screen, then tap the card’s start button. Cards that load remote pages still need an internet connection.
+1. Open your existing session after updating. You don’t need to import the card again.
+2. If the card has several greetings, use the arrows beside the page number to switch between them.
+
+## Buttons and forms in greetings
+
+Buttons in a greeting can open a form built into the card. You can scroll through longer forms without leaving the card.
+
+<!-- where -->
+- Chat → Sessions → Character greeting
+
+<!-- steps -->
+1. Tap the button to start or create a profile. The label depends on the card.
+2. Swipe up or down inside a list or form to see more items or fields.
+
+## Can’t see a button on a narrow screen?
+
+The DSH interface may still cut off the bottom of some cards on narrow screens. You can try the Classic interface without losing your characters or chat history.
+
+<!-- where -->
+- Settings → Appearance → Interface style
+
+<!-- steps -->
+1. Select Classic, then return to your session and check the bottom of the card.
+2. To switch back, select DSH in the same place.
