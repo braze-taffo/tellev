@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -473,6 +474,13 @@ internal fun TavernHtmlPanel(
                 .height(panelHeight),
             factory = { context ->
                 WebView(context).apply {
+                    // WebView treats WRAP_CONTENT as a zero-height CSS viewport even
+                    // under exact Compose constraints. Use the panel's measured size
+                    // from the first layout, before the page reports its own height.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     if (TavernPanelStats.enabled) TavernPanelStats.creates.incrementAndGet()
                     val controller = TavernPanelController(this)
                     tag = controller

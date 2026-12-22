@@ -83,6 +83,38 @@ class TavernScrollRegressionTest {
         } finally { release.countDown(); withContext(Dispatchers.Main) { activity.finish() } }
     }
 
+    @Test fun viewportUnitsUseTheMeasuredChatPanelHeight() = runBlocking {
+        val activity = activity()
+        val html = """
+            <style>
+              body { min-height: 100vh; display: flex; align-items: center; }
+              main { width: 100%; height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+              section { flex: 1; overflow-y: auto; }
+              button { height: 40px; flex: none; }
+            </style>
+            <main><section><div style="height: 800px"></div></section><button>Next</button></main>
+        """.trimIndent()
+        try {
+            withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
+                TavernHtmlPanel(html, 360.dp, tavernRuntime = runtime("viewport"), onBoundaryDrag = {})
+            } } }
+            val view = frame(activity)
+            waitUntil { evaluate(view, "!!window.__tellevResizeInstalled") == "true" }
+            // A correctly measured native view alone doesn't guarantee nonzero CSS vh units.
+            val mainHeight = evaluate(view, "document.querySelector('main').getBoundingClientRect().height")
+            assertEquals(324.0, mainHeight.toDouble(), 2.0)
+            assertEquals("true", evaluate(view, """
+                (() => {
+                    const list = document.querySelector('section');
+                    const button = document.querySelector('button');
+                    const box = button.getBoundingClientRect();
+                    return list.clientHeight > 0 && list.scrollHeight > list.clientHeight &&
+                        document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button;
+                })()
+            """.trimIndent()))
+        } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
     @Test fun scrollingDocumentDropsBackdropBlurAndRestoresItAfterCollapse() = runBlocking {
         val activity = activity()
         val html = """
