@@ -655,6 +655,12 @@ internal class ChatGenerationCoordinator(
                                                     put("scheduleIdleFlush", true)
                                                 },
                                                 sessionId = committedSession.id,
+                                                onProgress = { stage ->
+                                                    uiState.update { state ->
+                                                        if (state.currentSession?.id == committedSession.id) state.copy(memoryStatus = stage)
+                                                        else state
+                                                    }
+                                                },
                                             ).jsonObject
                                             val parsedRecords = parseMemoryRecordsFromJson(recResp["records"] as? JsonArray)
                                             val statusText = recResp["status"]?.jsonPrimitive?.contentOrNull

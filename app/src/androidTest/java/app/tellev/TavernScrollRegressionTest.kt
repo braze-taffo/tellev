@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.CompatAssets
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.MessageRole
@@ -81,6 +82,82 @@ class TavernScrollRegressionTest {
             assertEquals(before + 1, TavernPanelStats.loads.get())
             assertEquals(1, effects.get())
         } finally { release.countDown(); withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
+    @Test fun viewportUnitsUseTheMeasuredChatPanelHeight() = runBlocking {
+        val activity = activity()
+        val html = """
+            <style>
+              body { min-height: 100vh; display: flex; align-items: center; }
+              main { width: 100%; height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+              section { flex: 1; overflow-y: auto; }
+              button { height: 40px; flex: none; }
+            </style>
+            <main><section><div style="height: 800px"></div></section><button>Next</button></main>
+        """.trimIndent()
+        try {
+            withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
+                TavernHtmlPanel(html, 360.dp, tavernRuntime = runtime("viewport"), onBoundaryDrag = {})
+            } } }
+            val view = frame(activity)
+            waitUntil { evaluate(view, "!!window.__tellevResizeInstalled") == "true" }
+            // A correctly measured native view alone doesn't guarantee nonzero CSS vh units.
+            val mainHeight = evaluate(view, "document.querySelector('main').getBoundingClientRect().height")
+            assertEquals(324.0, mainHeight.toDouble(), 2.0)
+            assertEquals("true", evaluate(view, """
+                (() => {
+                    const list = document.querySelector('section');
+                    const button = document.querySelector('button');
+                    const box = button.getBoundingClientRect();
+                    return list.clientHeight > 0 && list.scrollHeight > list.clientHeight &&
+                        document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button;
+                })()
+            """.trimIndent()))
+        } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
+    @Test fun scrollingDocumentDropsBackdropBlurAndRestoresItAfterCollapse() = runBlocking {
+        val activity = activity()
+        val html = """
+            <style>
+              #page { height: 900px; backdrop-filter: blur(4px); }
+              button { backdrop-filter: blur(2px); filter: brightness(0.9); }
+              footer { position: fixed; bottom: 0; }
+            </style>
+            <div id="page"><button><i class="fa-solid fa-star"></i>Save</button></div>
+            <footer>Footer</footer>
+        """.trimIndent()
+        try {
+            withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
+                TavernHtmlPanel(html, 400.dp, tavernRuntime = runtime("scroll-blur"), onBoundaryDrag = {})
+            } } }
+            val view = frame(activity)
+            val button = "getComputedStyle(document.querySelector('button'))"
+            waitUntil { evaluate(view, "document.documentElement.hasAttribute('data-tellev-scrollable')") == "true" }
+            assertEquals("\"none\"", evaluate(view, "$button.backdropFilter"))
+            assertEquals("\"brightness(0.9)\"", evaluate(view, "$button.filter"))
+            waitUntil { evaluate(view, """
+                Array.from(document.fonts).some(f => f.family.includes('Font Awesome') && f.status === 'loaded')
+                    && document.querySelector('i').offsetWidth > 0
+            """.trimIndent()) == "true" }
+            evaluate(view, "document.getElementById('page').style.height = '160px'")
+            waitUntil { evaluate(view, "$button.backdropFilter") == "\"blur(2px)\"" }
+        } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
+    @Test fun bundledIconsStayAvailableWithoutEnablingMvu() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val base = "https://extensions.tellev.local/fontawesome/"
+        for (name in listOf("fa-solid-900.woff2", "fa-regular-400.woff2", "fa-brands-400.woff2")) {
+            val font = requireNotNull(CompatAssets.intercept(context, base + name, allowNativeMvu = false))
+            assertEquals("font/woff2", font.mimeType)
+            font.data.use { assertEquals("wOF2", String(it.readBytes(), 0, 4, Charsets.US_ASCII)) }
+        }
+        assertNull(CompatAssets.intercept(context, base + "other.woff2", allowNativeMvu = false))
+        val script = "https://cdn.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js?v=1"
+        val blocked = requireNotNull(CompatAssets.intercept(context, script, allowNativeMvu = false))
+        assertEquals(403, blocked.statusCode)
+        blocked.data.use { assertEquals(-1, it.read()) }
     }
 
     @Test fun rebindingClosesAllOldReadsAndRejectsOldCallbacks() = runBlocking {

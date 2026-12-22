@@ -408,9 +408,15 @@ private class PluginWebViewBridge(
                         val timeout = when (svc) {
                             "host.audio", "host.files", "host.clipboard", "host.network", "host.wechat",
                             "llm.generate", "media.generate", "image.generate" -> 120_000L
-                            else -> 30_000L
+                            else -> null // Let the hub distinguish a normal request from a memory batch.
                         }
-                        pluginManager.hub.call(pluginId, svc, paramsObj, timeoutMs = timeout)
+                        val progress: ((String) -> Unit)? = if (payload["progress"] != JsonPrimitive(true)) null else { stage ->
+                            if (accessible()) {
+                                val text = JsonPrimitive(stage.take(256))
+                                dispatchJs("window.__tellevUiProgress && window.__tellevUiProgress('$callId', $text);")
+                            }
+                        }
+                        pluginManager.hub.call(pluginId, svc, paramsObj, timeoutMs = timeout, onProgress = progress)
                     }
 
                     "emit" -> {
@@ -575,13 +581,20 @@ private class PluginWebViewBridge(
               const listeners = Object.create(null);
               let seq = 0;
 
-              function invoke(method, payload) {
+              function invoke(method, payload, onProgress) {
                 return new Promise((resolve, reject) => {
                   const id = 'r-' + (++seq);
-                  pending[id] = { resolve, reject };
+                  pending[id] = { resolve, reject, onProgress };
                   tellevPluginUi.request(id, method, JSON.stringify(payload || {}));
                 });
               }
+
+              window.__tellevUiProgress = function(id, stage) {
+                const p = pending[id];
+                if (p && typeof p.onProgress === 'function') {
+                  try { p.onProgress(stage); } catch (_) {}
+                }
+              };
 
               window.__tellevUiResolve = function(id, ok, raw, code) {
                 const p = pending[id];
@@ -616,7 +629,10 @@ private class PluginWebViewBridge(
 
               window.tellev = {
                 plugin: $metaJson,
-                call: (serviceName, params) => invoke('call', { serviceName, params }),
+                call: (serviceName, params, options) => {
+                  const onProgress = options && options.onProgress;
+                  return invoke('call', { serviceName, params, progress: typeof onProgress === 'function' }, onProgress);
+                },
                 stream: (serviceName, params, callbacks) => {
                   const sid = 's-' + (++seq);
                   streams[sid] = callbacks || {};

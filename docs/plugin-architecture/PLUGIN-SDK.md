@@ -3,7 +3,7 @@
 ## 1. 目录结构
 
 - `plugin-sdk/schemas/manifest.schema.json`：清单 JSON Schema 权威定义
-- `plugin-sdk/tellev-plugin-sdk.d.ts`：完整 TypeScript API 与 12 种公共数据类型定义
+- `plugin-sdk/tellev-plugin-sdk.d.ts` 提供 TypeScript API 与公共数据类型定义
 - `plugin-sdk/service-catalog.generated.json`：由 `PluginModels.kt` 自动提取的公共服务/事件/插槽/管线目录
 - `plugin-sdk/tools/validate-plugin.mjs`：零依赖离线校验器（与 Kotlin `PluginManifestValidator` 规则对齐）
 - `plugin-sdk/tools/package-plugin.mjs`：零依赖 `.tvplugin`（ZIP）打包器
@@ -78,3 +78,19 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 - `settings.read` 需要同名权限，返回允许共享的六项外观偏好。
 - `settings.write` 需要同名权限，每次提交一个 `{key, value}`，只返回已修改的字段。允许的键包括 `themeMode`、`themeAccent`、`interfaceStyle`（枚举名称）、`chatBubbleAlpha`（0 到 1）、`chatFontSizeSp`（整数 14 到 20）和 `chatImmersive`（布尔值）。其他键与非法类型会被拒绝。
 - 可安装示例见 `examples/modules/appearance`、`examples/modules/creation-notebook` 和 `examples/modules/creation-local`。创作参数与分段流式生成见 [创作服务](CREATION.md)。兼容服务分为 [脚本运行](COMPAT-SCRIPTS.md) 与 [变量和模板](COMPAT-TEMPLATES.md)。
+
+## 8. 长期记忆
+
+在 `memory.record`、`memory.status` 和 `memory.manage` 的结果中，`records` 可包含如下记录。
+
+```json
+{"id":"memo-1","text":"约好明天下午三点见面","sourceIds":["msg-1","msg-2"],"manual":false}
+```
+
+- `sourceIds` 按顺序引用当前会话的消息。界面从当前会话取原文。旧插件只返回 `sourceMessageId` 也能显示来源。显式传入空数组会清除引用。
+- 用户手动新增或纠正后应设置 `manual: true`，清空来源。自动提取的记录找不到原消息时会显示来源不可用。
+- `memory.record` 及 `memory.manage` 的 `rebuild`、`retry`、`resume`、`rebuild_vectors` 默认连续 5 分钟没有进度才超时。实现服务的 JS 插件可在实际进入下一步时调用 `callCtx.reportProgress?.("整理第 2/3 段")`。进度文字最多保留 256 个字符，请勿放入对话原文、模型请求或密钥。
+- 调用方可使用 `ctx.call(service, params, { onProgress })` 或 `window.tellev.call(service, params, { onProgress })` 监听当前任务。把进度当作纯文本显示，最终结果以返回的对象为准。
+- 普通 RPC 仍默认 30 秒。后台脚本显式指定的 `timeoutMs` 限制整次调用。取消、撤销权限及模型请求本身的超时仍然生效。
+
+同一套规则适用于内置服务和第三方服务。可安装的例子见 [第三方关键词记忆插件](../../examples/plugins/community-keyword-memory/)。

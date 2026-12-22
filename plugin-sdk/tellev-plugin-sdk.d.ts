@@ -132,6 +132,22 @@ export interface GenerationResult {
   reasoning?: string;
 }
 
+/** A memory shown in the chat manager. Message IDs refer to the same session. */
+export interface MemoryRecord {
+  id: string;
+  text: string;
+  kind?: string;
+  subject?: string;
+  tags?: string[];
+  sourceIds?: string[];
+  /** @deprecated Use sourceIds for single and multi-message sources. */
+  sourceMessageId?: string;
+  importance?: number;
+  active?: boolean;
+  manual?: boolean;
+  createdAtMillis?: number;
+}
+
 export interface Image {
   relativePath?: string;
   resourceHandle: string;
@@ -170,6 +186,19 @@ export interface PluginCallContext {
   sessionId?: string;
   callChain?: string[];
   callerChain?: string[];
+  /** Report an actual memory batch step. Explicit caller deadlines still apply. */
+  reportProgress?: (stage: string) => void;
+}
+
+export interface MemoryProgressOptions {
+  /** Receives progress for this memory call only. Render the message as plain text. */
+  onProgress?: (stage: string) => void;
+}
+
+export interface PluginCallOptions extends MemoryProgressOptions {
+  timeoutMs?: number;
+  sessionId?: string;
+  callCtx?: PluginCallContext;
 }
 
 export interface PluginEvent<T = Record<string, unknown>> {
@@ -263,11 +292,11 @@ export interface TellevPluginContext {
     description?: string
   ): void;
   call<S extends HostCapability>(serviceName: S, params: HostRequestMap[S],
-    options?: { timeoutMs?: number; sessionId?: string; callCtx?: PluginCallContext }): Promise<Record<string, unknown>>;
+    options?: PluginCallOptions): Promise<Record<string, unknown>>;
   call<R = unknown>(
     serviceName: string,
     params?: Record<string, unknown>,
-    options?: { timeoutMs?: number; sessionId?: string; callCtx?: PluginCallContext }
+    options?: PluginCallOptions
   ): Promise<R>;
   stream(
     serviceName: string,
@@ -351,7 +380,7 @@ export interface TellevWebUiBridge {
     params: Record<string, unknown>;
   };
   call<S extends HostCapability>(serviceName: S, params: HostRequestMap[S]): Promise<Record<string, unknown>>;
-  call<R = unknown>(serviceName: string, params?: Record<string, unknown>): Promise<R>;
+  call<R = unknown>(serviceName: string, params?: Record<string, unknown>, options?: MemoryProgressOptions): Promise<R>;
   stream(
     serviceName: string,
     params: Record<string, unknown>,

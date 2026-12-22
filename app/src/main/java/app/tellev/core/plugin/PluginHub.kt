@@ -574,13 +574,16 @@ class PluginHub(
         sessionId: String? = null,
         callChain: List<String> = emptyList(),
         callerChain: List<String> = emptyList(),
-        timeoutMs: Long = 30_000L,
+        timeoutMs: Long? = null,
         explicitProviderPluginId: String? = null,
+        onProgress: ((String) -> Unit)? = null,
     ): JsonElement {
         checkCaller(callerPluginId, callerChain, serviceName, params)
+        val batch = PluginRpcTimeout.isMemoryBatch(serviceName, params)
+        val limit = timeoutMs ?: if (batch) PluginRpcTimeout.MEMORY_IDLE_MS else PluginRpcTimeout.DEFAULT_MS
         if (serviceName.startsWith("host.")) {
             if (explicitProviderPluginId != null) throw PluginServiceNotFoundException(serviceName, callerPluginId)
-            return capabilities.call(callerPluginId, serviceName, params, sessionId, callChain, callerChain, timeoutMs)
+            return capabilities.call(callerPluginId, serviceName, params, sessionId, callChain, callerChain, limit)
         }
 
         val originalBinding = binding(serviceName, callerPluginId)
@@ -620,26 +623,36 @@ class PluginHub(
         } else {
             (callerChain + callerPluginId).distinct()
         }
-        val ctx = PluginCallContext(
-            callerPluginId = callerPluginId,
-            serviceName = serviceName,
-            sessionId = sessionId,
-            callChain = callChain + hopKey,
-            callerChain = nextCallerChain,
-            timeoutMs = timeoutMs,
-        )
+        suspend fun invoke(progress: ((String) -> Unit)?): JsonElement {
+            val ctx = PluginCallContext(
+                callerPluginId = callerPluginId,
+                serviceName = serviceName,
+                sessionId = sessionId,
+                callChain = callChain + hopKey,
+                callerChain = nextCallerChain,
+                timeoutMs = limit,
+                reportProgress = progress,
+            )
+            return calls.protect(nextCallerChain + providerId, {
+                checkCaller(callerPluginId, callerChain, serviceName, params)
+                checkTarget(callerPluginId, serviceName, providerId, params)
+                if (binding(serviceName, callerPluginId) != originalBinding || !canProvideService(providerId, serviceName)) {
+                    throw PluginServiceNotFoundException(serviceName, callerPluginId)
+                }
+            }) {
+                entry.rpcHandler!!.invoke(ctx, params)
+            }
+        }
 
         return try {
-            timed(providerId, serviceName, timeoutMs) {
-                calls.protect(nextCallerChain + providerId, {
-                    checkCaller(callerPluginId, callerChain, serviceName, params)
-                    checkTarget(callerPluginId, serviceName, providerId, params)
-                    if (binding(serviceName, callerPluginId) != originalBinding || !canProvideService(providerId, serviceName)) {
-                        throw PluginServiceNotFoundException(serviceName, callerPluginId)
-                    }
-                }) {
-                    entry.rpcHandler!!.invoke(ctx, params)
-                }
+            if (batch && timeoutMs == null) {
+                PluginRpcTimeout.watchProgress(limit, onProgress, onTimeout = {
+                    recordViolation(providerId)
+                    throw PluginTimeoutException(serviceName, limit)
+                }, work = ::invoke)
+            } else {
+                // Explicit deadlines are absolute, even if the provider reports progress.
+                timed(providerId, serviceName, limit) { invoke(if (batch) onProgress else null) }
             }
         } catch (ce: CancellationException) {
             throw ce

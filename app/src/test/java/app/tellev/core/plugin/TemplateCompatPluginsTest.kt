@@ -140,6 +140,7 @@ class TemplateCompatPluginsTest {
         assertFalse(CompatAssets.isMvuResource("https://cdn.jsdelivr.net/unrelated.js"))
         val static = wrapTavernHtml("<p>plain</p>", "#fff", compat = MessageCompatPolicy(st = false, helper = false))
         assertFalse(static.contains("message-host.js"))
+        assertTrue(static.contains("/fontawesome/icons.css"))
         assertTrue(static.contains("plain"))
         val gated = wrapTavernHtml("<p>plain</p>", "#fff", compat = MessageCompatPolicy(mvuEnabled = false))
         assertTrue(gated.contains("message-host.js"))

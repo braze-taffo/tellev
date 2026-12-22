@@ -263,11 +263,19 @@ class MemoryFeatureTest {
             disk.saveChatSession(initial)
             service.initialize(initial, MemoryMode.ARCHIVE)
             disk.saveChatSession(initial.copy(messages = turn(1)))
-            service.processPending(initial.id)
+            val progress = mutableListOf<String>()
+            service.processPending(initial.id) { progress += it }
             val document = service.store.read(initial.id)!!
+            val size = document.records.size
+            assertTrue(size >= 2)
+            val expected = (1..size).map { "建立向量 $it/$size" }
+            assertEquals(expected, progress.filter { it.startsWith("建立向量") })
             assertTrue(document.records.all { it.vector == listOf(0.2f, 0.4f, 0.6f) })
             assertTrue(service.context(disk.readChatSession(initial.id), "伦敦大学", emptySet()).isNotBlank())
             assertTrue(calls.get() >= 3)
+            progress.clear()
+            service.rebuildVectors(initial.id) { progress += it }
+            assertEquals(expected + "向量索引已更新", progress)
         } finally {
             server.close()
             serverThread.join(1000)

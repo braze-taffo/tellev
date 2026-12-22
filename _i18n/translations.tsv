@@ -172,6 +172,7 @@ chat_show_inactive	Show inactive memories	無効な記憶も表示	만료된 기
 chat_memory_inactive_prefix	[inactive]	[無効]	[만료]
 chat_memory_source_label	Source: %1$s	ソース：%1$s	출처: %1$s
 chat_memory_source_manual	Maintained manually	ユーザーが手動で管理	사용자가 직접 관리
+chat_memory_source_unavailable	No source message available	表示できる元のメッセージはありません	표시할 원본 메시지가 없습니다
 chat_correct	Correct	修正	수정
 chat_memory_delete	Delete	削除	삭제
 chat_memory_close	Close	閉じる	닫기
@@ -346,6 +347,19 @@ memmod_error_mode_locked	Memory mode is locked	記憶モードはロックされ
 memsvc_error_vector_need_enable	Enable memory and vector search first	先に記憶とベクトル検索を有効にしてください	먼저 기억과 벡터 검색을 활성화하세요
 memsvc_error_vector_model_missing	No vector model configured	ベクトルモデルが未設定です	벡터 모델이 구성되지 않았습니다
 memsvc_error_vector_invalid_result	The vector API returned no valid results	ベクトルAPIが有効な結果を返しませんでした	벡터 API가 유효한 결과를 반환하지 않았습니다
+memsvc_history_changed	Earlier messages were edited. Rebuild memory manually.	過去のメッセージが編集されました。記憶を手動で再構築してください。	이전 메시지가 수정되었습니다. 기억을 직접 다시 구축하세요.
+memsvc_no_pending	No character replies need processing.	記憶の再構築が必要なキャラクターの返信はありません。	처리할 캐릭터 답변이 없습니다.
+memsvc_buffered	Buffered %1$d/10 replies	返信を %1$d/10 件保存しました	답변 %1$d/10개를 모았습니다
+memsvc_no_model	No memory model configured	記憶整理用のモデルが未設定です	기억 정리 모델이 설정되지 않았습니다
+memsvc_batch	Processing batch %1$d/%2$d	記憶を整理中（%1$d/%2$d）	기억 정리 중 %1$d/%2$d
+memsvc_slice	Processing batch %1$d/%2$d, part %3$d/%4$d	記憶を整理中（%1$d/%2$d）、テキスト %3$d/%4$d	기억 정리 중 %1$d/%2$d, 텍스트 %3$d/%4$d
+memsvc_chat_changed	The chat changed. Rebuild memory manually.	会話の内容が変わりました。記憶を手動で再構築してください。	대화 내용이 변경되었습니다. 기억을 직접 다시 구축하세요.
+memsvc_failed	Memory processing failed	記憶の整理に失敗しました	기억을 정리하지 못했습니다
+memsvc_done	Memory processing complete	記憶の整理が完了しました	기억 정리 완료
+memsvc_indexing	Indexing vector %1$d/%2$d	ベクトルを作成中（%1$d/%2$d）	벡터 생성 중 %1$d/%2$d
+memsvc_indexed	Vector index updated	ベクトル索引を更新しました	벡터 색인이 업데이트되었습니다
+memsvc_merge_chapter	Merging chapter summaries	章の要約を統合中	챕터 요약 병합 중
+memsvc_merge_story	Merging story summaries	長期のあらすじを統合中	장기 줄거리 병합 중
 webviewhost_error_module_not_ready	Module did not report ready within %1$d ms	モジュールが%1$d ms以内に準備完了を報告しませんでした	모듈이 %1$d ms 내에 준비 완료를 보고하지 않았습니다
 main_import_success	Imported character "%1$s"	キャラクター「%1$s」をインポートしました	캐릭터 "%1$s"을(를) 가져왔습니다
 main_import_failed	Import failed: %1$s	インポートに失敗しました：%1$s	가져오기 실패: %1$s

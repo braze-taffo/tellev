@@ -4,12 +4,13 @@
 
 ## 仓库与工作树基线
 
-本分支 `codex/plugin-architecture` 从 Tellev 的 `master` 提交 `ebc7c2e`（1.7.2.1）建立，在独立 Git 工作树中保留既有历史和贡献者。调试包 `app.tellev.debug` 可与正式版 `app.tellev` 共存。第五轮沿用原有签名、版本号、更新渠道及数据格式。
+本分支 `codex/plugin-architecture` 从 Tellev 的 `master` 提交 `ebc7c2e`（1.7.2.1）建立，在独立 Git 工作树中保留既有历史和贡献者。调试包 `app.tellev.debug` 可与正式版 `app.tellev` 共存。第六轮沿用原有签名、版本号和更新渠道，兼容旧版记忆存档。
 
 ## 文档索引
 
 | 文档 | 内容 |
 | --- | --- |
+| [ROUND6-FIX-REPORT.md](ROUND6-FIX-REPORT.md) | 第六轮长期记忆、角色卡显示及原版对照验证 |
 | [ROUND5-FIX-REPORT.md](ROUND5-FIX-REPORT.md) | 第五轮授权、替换示例、证据与验收边界 |
 | [HOST-API.md](HOST-API.md) | 12 个受控宿主接口、最小 JS 插件、权限与冲突处理 |
 | [ROUND4-FIX-REPORT.md](ROUND4-FIX-REPORT.md) | 第四轮迁移说明、核验记录和升级授权 |

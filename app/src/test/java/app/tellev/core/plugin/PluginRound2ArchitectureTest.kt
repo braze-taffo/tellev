@@ -21,6 +21,7 @@ import app.tellev.core.plugin.builtin.QuickReplyPluginClient
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptBuildRequest
 import app.tellev.core.provider.ProviderRegistry
+import app.tellev.feature.chat.parseMemoryRecordsFromJson
 import app.tellev.core.quickreply.QuickReplyConfig
 import app.tellev.core.quickreply.QuickReplyNode
 import app.tellev.core.security.SecretStore
@@ -110,12 +111,14 @@ class PluginRound2ArchitectureTest {
         val liveChatState: LiveChatStateBridge,
         val manager: PluginManager,
         val wechatPluginActive: AtomicBoolean,
+        val memoryService: MemoryService,
     )
 
     internal fun createFullFixture(
         root: Path,
         wechatPluginActive: AtomicBoolean = AtomicBoolean(false),
         review: PluginGrantReview = TestPluginReview(),
+        providerRegistry: ProviderRegistry = ProviderRegistry(emptyList()),
     ): FullPlatformFixture {
         val layout = StDirectoryLayout.fromRoot(root.resolve("st-data"))
         val dataStore = FileStDataStore(layout)
@@ -126,14 +129,12 @@ class PluginRound2ArchitectureTest {
             override suspend fun deleteSecret(id: String) { map.remove(id) }
             override suspend fun listSecretIds(): List<String> = map.keys.toList()
         }
-        val providerRegistry = ProviderRegistry(emptyList())
         val rawPromptEngine = DefaultPromptEngine()
         val extSettings = ExtensionSettingsStore(layout.extensions)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val variableStore = VariableStore(scope, extSettings, "test-vars")
         val mediaSettings = MediaGenSettingsStore(extSettings, secretStore)
         val mediaRunner = MediaGenerationRunner(dataStore, providerRegistry, secretStore, mediaSettings)
-        val memoryService = MemoryService(dataStore, providerRegistry, secretStore)
         val wechatSettings = WechatSettingsStore(extSettings)
         val wechatStore = WechatStore(layout)
         val wechatComms = WechatComms(dataStore, providerRegistry, secretStore, wechatSettings, wechatStore, mediaRunner, mediaSettings)
@@ -145,6 +146,7 @@ class PluginRound2ArchitectureTest {
         val storage = PluginStorageManager(pluginsRoot.resolve("_data"), permissions)
         val resources = PluginResourceRegistry(pluginsRoot.resolve("_resources"), permissions)
         val hub = PluginHub(permissions, profiles, storage, resources)
+        val memoryService = MemoryService(dataStore, providerRegistry, secretStore, hub)
         lateinit var manager: PluginManager
         val installer = PluginPackageInstaller(
             installedRoot = pluginsRoot.resolve("installed"),
@@ -175,7 +177,7 @@ class PluginRound2ArchitectureTest {
             wechatComms = wechatComms,
             onWechatPluginActiveChanged = { active -> wechatPluginActive.set(active) },
         )
-        return FullPlatformFixture(root, dataStore, liveChatState, manager, wechatPluginActive)
+        return FullPlatformFixture(root, dataStore, liveChatState, manager, wechatPluginActive, memoryService)
     }
 
     @Test
@@ -668,6 +670,7 @@ class PluginRound2ArchitectureTest {
         ).jsonObject
         assertEquals("community.keyword-memory", recA["provider"]!!.jsonPrimitive.content)
         assertTrue(recA["processed"]!!.jsonPrimitive.boolean)
+        assertEquals(listOf("m-1"), parseMemoryRecordsFromJson(recA["records"]!!.jsonArray)!!.single().sourceIds)
 
         // 检索 sess-mem-A：准确命中银钥匙；检索 sess-mem-B：为空（会话严格隔离）
         val retA = f.manager.hub.call(
@@ -691,6 +694,39 @@ class PluginRound2ArchitectureTest {
         assertTrue(retA["context"]!!.jsonPrimitive.content.contains("银钥匙"))
         assertTrue(retA["context"]!!.jsonPrimitive.content.contains("第三方关键词记忆引擎注入"))
         assertEquals("", retB["context"]!!.jsonPrimitive.content)
+
+        // A user correction has no public source, but replaying the same message is still idempotent.
+        val corrected = f.manager.hub.call(
+            "tellev.chat-engine", PluginPlatformConstants.Services.MEMORY_MANAGE,
+            buildJsonObject {
+                put("sessionId", "sess-mem-A")
+                put("action", "correct")
+                put("recordId", recA["records"]!!.jsonArray.single().jsonObject.getValue("id"))
+                put("text", "铜钥匙在一楼。")
+            },
+            sessionId = "sess-mem-A",
+        ).jsonObject
+        val replay = f.manager.hub.call(
+            "tellev.chat-engine", PluginPlatformConstants.Services.MEMORY_RECORD,
+            buildJsonObject {
+                put("sessionId", "sess-mem-A")
+                put("messageId", "m-1")
+                put("content", "我在北塔图书馆第三层藏了一把银钥匙。")
+            },
+            sessionId = "sess-mem-A",
+        ).jsonObject
+        val status = f.manager.hub.call(
+            "tellev.chat-engine", PluginPlatformConstants.Services.MEMORY_STATUS,
+            buildJsonObject { put("sessionId", "sess-mem-A") }, sessionId = "sess-mem-A",
+        ).jsonObject
+        for (result in listOf(corrected, replay, status)) {
+            val records = result.getValue("records").jsonArray
+            assertFalse("sourceMessageId" in records.single().jsonObject)
+            val record = parseMemoryRecordsFromJson(records)!!.single()
+            assertTrue(record.manual)
+            assertTrue(record.sourceIds.isEmpty())
+            assertEquals("铜钥匙在一楼。", record.text)
+        }
 
         // 禁用全部记忆插件后，memory.retrieve 与 memory.record 不再有提供者
         f.manager.setPluginEnabled(ins.manifest.id, false)

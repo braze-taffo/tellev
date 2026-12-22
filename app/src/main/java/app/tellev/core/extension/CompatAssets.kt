@@ -5,6 +5,9 @@ import android.webkit.WebResourceResponse
 
 /** Exact URL aliases only: arbitrary card resources continue to use their own URL. */
 object CompatAssets {
+    private val iconAssets = listOf("icons.css", "fa-solid-900.woff2", "fa-regular-400.woff2", "fa-brands-400.woff2")
+        .associateBy { "https://extensions.tellev.local/fontawesome/$it" }
+
     private val aliases = buildMap {
         put("https://extensions.tellev.local/compat/globals.js", "globals.js")
         put("https://extensions.tellev.local/compat/message-host.js", "message-host.js")
@@ -26,6 +29,11 @@ object CompatAssets {
             // Returning null would let Chromium fetch the remote resource instead.
             return WebResourceResponse("application/javascript", "UTF-8", 403, "Disabled",
                 mapOf("Cache-Control" to "no-store"), byteArrayOf().inputStream())
+        }
+        iconAssets[url]?.let { name ->
+            val font = name.endsWith(".woff2")
+            return WebResourceResponse(if (font) "font/woff2" else "text/css", if (font) null else "UTF-8",
+                200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), context.assets.open("fontawesome/$name"))
         }
         val file = aliases[url] ?: return null
         return WebResourceResponse("application/javascript", "UTF-8", 200, "OK",

@@ -54,10 +54,24 @@ module.exports = {
 };
 ```
 
+### 长期记忆的进度和来源
+
+`memory.record` 和 `memory.manage` 的 `rebuild`、`retry`、`resume`、`rebuild_vectors` 默认按连续 5 分钟无进度判定超时。每开始一段实际工作，可调用 `callCtx.reportProgress?.(阶段说明)`。例如处理第 3 段时传入 `"整理第 3/8 段"`。只报告实际进度，省略原消息、模型请求和凭据。普通 RPC 默认 30 秒，调用方明确给出的 `timeoutMs` 始终限制整次调用。
+
+记忆服务在 `records` 中返回 [MemoryRecord](data-types.md)。用 `sourceIds` 引用同一会话的原消息，手动修正的记录应标记 `manual` 并清空引用。
+
+调用方可向 `ctx.call` 或 `window.tellev.call` 的第三个参数传入 `onProgress`。它只接收这次调用的进度。不同插件的进度文字应作为纯文本显示，结果以最终返回值为准。普通调用可省略此参数。
+
+```js
+const result = await window.tellev.call("memory.manage", { action: "retry", sessionId }, {
+  onProgress(stage) { progressLabel.textContent = stage; }
+});
+```
+
 ## 二、独立页面入口 (`ui/index.html`，运行于隔离 WebView)
 
 宿主自动注入全局 `window.tellev`：
-- `await window.tellev.call(serviceName, params)`
+- `await window.tellev.call(serviceName, params, { onProgress })`，第三个参数可选
 - `window.tellev.stream(serviceName, params, { onChunk, onDone, onError })`（返回 `{ cancel() }`）
 - `await window.tellev.emit(eventName, payload)` / `window.tellev.on(eventName, cb)`
 - `await window.tellev.storage.get/set/remove` 与 `window.tellev.storage.session(sid).get/set`

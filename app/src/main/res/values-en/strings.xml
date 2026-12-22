@@ -146,6 +146,19 @@
     <string name="memsvc_error_vector_need_enable">Enable memory and vector search first</string>
     <string name="memsvc_error_vector_model_missing">No vector model configured</string>
     <string name="memsvc_error_vector_invalid_result">The vector API returned no valid results</string>
+    <string name="memsvc_history_changed">Earlier messages were edited. Rebuild memory manually.</string>
+    <string name="memsvc_no_pending">No character replies need processing.</string>
+    <string name="memsvc_buffered">Buffered %1$d/10 replies</string>
+    <string name="memsvc_no_model">No memory model configured</string>
+    <string name="memsvc_batch">Processing batch %1$d/%2$d</string>
+    <string name="memsvc_slice">Processing batch %1$d/%2$d, part %3$d/%4$d</string>
+    <string name="memsvc_chat_changed">The chat changed. Rebuild memory manually.</string>
+    <string name="memsvc_failed">Memory processing failed</string>
+    <string name="memsvc_done">Memory processing complete</string>
+    <string name="memsvc_indexing">Indexing vector %1$d/%2$d</string>
+    <string name="memsvc_indexed">Vector index updated</string>
+    <string name="memsvc_merge_chapter">Merging chapter summaries</string>
+    <string name="memsvc_merge_story">Merging story summaries</string>
     <string name="webviewhost_error_module_not_ready">Module did not report ready within %1$d ms</string>
     <string name="main_import_success">Imported character \"%1$s\"</string>
     <string name="main_import_failed">Import failed: %1$s</string>
@@ -1260,6 +1273,7 @@
     <string name="chat_memory_inactive_prefix">[inactive]</string>
     <string name="chat_memory_source_label">Source: %1$s</string>
     <string name="chat_memory_source_manual">Maintained manually</string>
+    <string name="chat_memory_source_unavailable">No source message available</string>
     <string name="chat_correct">Correct</string>
     <string name="chat_memory_delete">Delete</string>
     <string name="chat_memory_close">Close</string>

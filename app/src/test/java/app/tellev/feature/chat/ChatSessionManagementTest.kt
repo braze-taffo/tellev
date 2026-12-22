@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import app.tellev.core.extension.ExtensionEvent
 import app.tellev.core.extension.ExtensionHost
 import app.tellev.core.extension.ExtensionPermissionManager
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -52,7 +54,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -72,7 +74,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -90,7 +92,7 @@ class ChatSessionManagementTest {
             assertTrue(!Files.exists(dir) || Files.list(dir).count() == 0L)
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -106,7 +108,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -125,7 +127,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -141,7 +143,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -181,11 +183,19 @@ class ChatSessionManagementTest {
         root: java.nio.file.Path,
         main: kotlinx.coroutines.ExecutorCoroutineDispatcher,
         models: ViewModelStore,
+        vm: ChatViewModel,
     ) {
-        withContext(main) { models.clear() }
-        Dispatchers.resetMain()
-        main.close()
-        root.toFile().deleteRecursively()
+        try {
+            // clear() requests cancellation. Pending IO still has to resume on the test
+            // main dispatcher before the next test can safely replace it.
+            val job = vm.viewModelScope.coroutineContext.job
+            withContext(main) { models.clear() }
+            withTimeout(10_000) { job.join() }
+        } finally {
+            Dispatchers.resetMain()
+            main.close()
+            root.toFile().deleteRecursively()
+        }
     }
 
     private suspend fun waitUntil(predicate: suspend () -> Boolean) = withTimeout(10_000) {

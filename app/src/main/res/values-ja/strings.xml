@@ -146,6 +146,19 @@
     <string name="memsvc_error_vector_need_enable">先に記憶とベクトル検索を有効にしてください</string>
     <string name="memsvc_error_vector_model_missing">ベクトルモデルが未設定です</string>
     <string name="memsvc_error_vector_invalid_result">ベクトルAPIが有効な結果を返しませんでした</string>
+    <string name="memsvc_history_changed">過去のメッセージが編集されました。記憶を手動で再構築してください。</string>
+    <string name="memsvc_no_pending">記憶の再構築が必要なキャラクターの返信はありません。</string>
+    <string name="memsvc_buffered">返信を %1$d/10 件保存しました</string>
+    <string name="memsvc_no_model">記憶整理用のモデルが未設定です</string>
+    <string name="memsvc_batch">記憶を整理中（%1$d/%2$d）</string>
+    <string name="memsvc_slice">記憶を整理中（%1$d/%2$d）、テキスト %3$d/%4$d</string>
+    <string name="memsvc_chat_changed">会話の内容が変わりました。記憶を手動で再構築してください。</string>
+    <string name="memsvc_failed">記憶の整理に失敗しました</string>
+    <string name="memsvc_done">記憶の整理が完了しました</string>
+    <string name="memsvc_indexing">ベクトルを作成中（%1$d/%2$d）</string>
+    <string name="memsvc_indexed">ベクトル索引を更新しました</string>
+    <string name="memsvc_merge_chapter">章の要約を統合中</string>
+    <string name="memsvc_merge_story">長期のあらすじを統合中</string>
     <string name="webviewhost_error_module_not_ready">モジュールが%1$d ms以内に準備完了を報告しませんでした</string>
     <string name="main_import_success">キャラクター「%1$s」をインポートしました</string>
     <string name="main_import_failed">インポートに失敗しました：%1$s</string>
@@ -1260,6 +1273,7 @@
     <string name="chat_memory_inactive_prefix">[無効]</string>
     <string name="chat_memory_source_label">ソース：%1$s</string>
     <string name="chat_memory_source_manual">ユーザーが手動で管理</string>
+    <string name="chat_memory_source_unavailable">表示できる元のメッセージはありません</string>
     <string name="chat_correct">修正</string>
     <string name="chat_memory_delete">削除</string>
     <string name="chat_memory_close">閉じる</string>

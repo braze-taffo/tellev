@@ -146,6 +146,19 @@
     <string name="memsvc_error_vector_need_enable">먼저 기억과 벡터 검색을 활성화하세요</string>
     <string name="memsvc_error_vector_model_missing">벡터 모델이 구성되지 않았습니다</string>
     <string name="memsvc_error_vector_invalid_result">벡터 API가 유효한 결과를 반환하지 않았습니다</string>
+    <string name="memsvc_history_changed">이전 메시지가 수정되었습니다. 기억을 직접 다시 구축하세요.</string>
+    <string name="memsvc_no_pending">처리할 캐릭터 답변이 없습니다.</string>
+    <string name="memsvc_buffered">답변 %1$d/10개를 모았습니다</string>
+    <string name="memsvc_no_model">기억 정리 모델이 설정되지 않았습니다</string>
+    <string name="memsvc_batch">기억 정리 중 %1$d/%2$d</string>
+    <string name="memsvc_slice">기억 정리 중 %1$d/%2$d, 텍스트 %3$d/%4$d</string>
+    <string name="memsvc_chat_changed">대화 내용이 변경되었습니다. 기억을 직접 다시 구축하세요.</string>
+    <string name="memsvc_failed">기억을 정리하지 못했습니다</string>
+    <string name="memsvc_done">기억 정리 완료</string>
+    <string name="memsvc_indexing">벡터 생성 중 %1$d/%2$d</string>
+    <string name="memsvc_indexed">벡터 색인이 업데이트되었습니다</string>
+    <string name="memsvc_merge_chapter">챕터 요약 병합 중</string>
+    <string name="memsvc_merge_story">장기 줄거리 병합 중</string>
     <string name="webviewhost_error_module_not_ready">모듈이 %1$d ms 내에 준비 완료를 보고하지 않았습니다</string>
     <string name="main_import_success">캐릭터 \"%1$s\"을(를) 가져왔습니다</string>
     <string name="main_import_failed">가져오기 실패: %1$s</string>
@@ -1260,6 +1273,7 @@
     <string name="chat_memory_inactive_prefix">[만료]</string>
     <string name="chat_memory_source_label">출처: %1$s</string>
     <string name="chat_memory_source_manual">사용자가 직접 관리</string>
+    <string name="chat_memory_source_unavailable">표시할 원본 메시지가 없습니다</string>
     <string name="chat_correct">수정</string>
     <string name="chat_memory_delete">삭제</string>
     <string name="chat_memory_close">닫기</string>

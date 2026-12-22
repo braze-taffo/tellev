@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -30,25 +31,25 @@ internal fun parseMemoryRecordsFromJson(array: JsonArray?): List<MemoryRecord>? 
     if (array == null) return null
     return array.mapNotNull { elem ->
         val obj = elem as? JsonObject ?: return@mapNotNull null
-        val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-        val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-        val kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: "fact"
-        val subject = obj["subject"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val tags = (obj["tags"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull }
-        val importance = obj["importance"]?.jsonPrimitive?.intOrNull ?: 3
-        val active = obj["active"]?.jsonPrimitive?.booleanOrNull ?: true
-        val manual = obj["manual"]?.jsonPrimitive?.booleanOrNull ?: false
-        val createdAt = obj["createdAtMillis"]?.jsonPrimitive?.longOrNull ?: 0L
+        fun field(name: String) = obj[name] as? JsonPrimitive
+        fun strings(name: String) = (obj[name] as? JsonArray)?.mapNotNull {
+            (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content?.takeIf(String::isNotBlank)
+        }
+        val manual = field("manual")?.booleanOrNull == true
+        // Older keyword-memory versions supplied only the single message ID.
+        val sources = if (manual) emptyList() else strings("sourceIds")?.distinct()
+            ?: listOfNotNull(field("sourceMessageId")?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank))
         MemoryRecord(
-            id = id,
-            kind = kind,
-            text = text,
-            subject = subject,
-            tags = tags,
-            importance = importance,
-            active = active,
+            id = field("id")?.contentOrNull ?: return@mapNotNull null,
+            kind = field("kind")?.contentOrNull ?: "fact",
+            text = field("text")?.contentOrNull ?: return@mapNotNull null,
+            subject = field("subject")?.contentOrNull.orEmpty(),
+            tags = strings("tags").orEmpty(),
+            sourceIds = sources,
+            importance = field("importance")?.intOrNull ?: 3,
+            active = field("active")?.booleanOrNull ?: true,
             manual = manual,
-            createdAtMillis = createdAt,
+            createdAtMillis = field("createdAtMillis")?.longOrNull ?: 0L,
         )
     }
 }
@@ -92,6 +93,8 @@ internal class ChatMemoryActions(
                     }
                     refreshMemory(session.id)
                     resumePendingMemory(session.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     uiState.update { it.copy(error = UiStrings.get(S.chatvm_save_memory_mode_failed, e.message)) }
                 }
@@ -99,7 +102,7 @@ internal class ChatMemoryActions(
         }
     }
 
-    fun refreshMemory(sessionId: String? = null) {
+    fun refreshMemory(sessionId: String? = null, failure: String? = null) {
         val id = sessionId ?: uiState.value.currentSession?.id ?: return
         scope.launch {
             if (pluginHub != null) {
@@ -117,21 +120,25 @@ internal class ChatMemoryActions(
                     }
                     return@launch
                 }
-                val statusJson = runCatching {
+                val statusJson = try {
                     pluginHub.call(
                         callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
                         serviceName = PluginPlatformConstants.Services.MEMORY_STATUS,
                         params = buildJsonObject { put("sessionId", id) },
                         sessionId = id,
                     ).jsonObject
-                }.getOrNull()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
                 if (statusJson != null) {
                     val records = parseMemoryRecordsFromJson(statusJson["records"] as? JsonArray).orEmpty()
                     uiState.update { state ->
                         if (state.currentSession?.id != id) state else state.copy(
                             memoryRecords = records,
                             memoryNeedsRebuild = statusJson["needsRebuild"]?.jsonPrimitive?.booleanOrNull == true,
-                            memoryStatus = statusJson["status"]?.jsonPrimitive?.contentOrNull,
+                            memoryStatus = failure ?: statusJson["status"]?.jsonPrimitive?.contentOrNull,
                             memoryPluginEnabled = statusJson["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
                             memoryVectorEnabled = statusJson["vectorEnabled"]?.jsonPrimitive?.booleanOrNull == true,
                         )
@@ -140,6 +147,7 @@ internal class ChatMemoryActions(
                     // 第三方记忆插件仅实现了 memory.retrieve/record 但未实现 memory.status
                     uiState.update { state ->
                         if (state.currentSession?.id != id) state else state.copy(
+                            memoryStatus = failure ?: state.memoryStatus,
                             memoryPluginEnabled = true,
                             memoryVectorEnabled = false,
                         )
@@ -153,7 +161,7 @@ internal class ChatMemoryActions(
                 if (state.currentSession?.id != id) state else state.copy(
                     memoryRecords = document?.records.orEmpty(),
                     memoryNeedsRebuild = document?.needsRebuild == true,
-                    memoryStatus = document?.error ?: document?.stage,
+                    memoryStatus = failure ?: document?.error ?: document?.stage,
                     memoryPluginEnabled = settings?.enabled == true,
                     memoryVectorEnabled = settings?.vectorEnabled == true,
                 )
@@ -161,62 +169,55 @@ internal class ChatMemoryActions(
         }
     }
 
-    fun rebuildMemory() {
-        val id = uiState.value.currentSession?.id ?: return
-        scope.launch {
-            try {
-                if (pluginHub != null) {
-                    if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
-                    val res = pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
-                        serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
-                        params = buildJsonObject { put("action", "rebuild"); put("sessionId", id) },
-                        sessionId = id,
-                    ).jsonObject
-                    res["status"]?.jsonPrimitive?.contentOrNull?.let { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
-                } else {
-                    memoryService.processPending(id, flushIdle = true, rebuild = true) { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = UiStrings.get(S.chatvm_memory_rebuild_failed, e.message)) else it }
-            } finally {
-                refreshMemory(id)
-            }
-        }
+    fun rebuildMemory() = maintain("rebuild", S.chatvm_memory_rebuild_failed) { id, progress ->
+        memoryService.processPending(id, flushIdle = true, rebuild = true, progress = progress)
     }
 
-    fun retryMemory() {
-        val id = uiState.value.currentSession?.id ?: return
+    fun retryMemory() = maintain("retry", S.chatvm_memory_retry_failed) { id, progress ->
+        memoryService.processPending(id, force = true, progress = progress)
+    }
+
+    fun rebuildMemoryVectors() = maintain("rebuild_vectors", S.chatvm_memory_vectors_failed) { id, progress ->
+        memoryService.rebuildVectors(id, progress)
+    }
+
+    fun resumePendingMemory(sessionId: String) = maintain("resume", S.chatvm_memory_resume_failed, sessionId) { id, progress ->
+        memoryService.processPending(id, flushIdle = true, progress = progress)
+    }
+
+    private fun maintain(
+        action: String,
+        failureKey: String,
+        sessionId: String? = uiState.value.currentSession?.id,
+        local: suspend (String, (String) -> Unit) -> Unit,
+    ) {
+        val id = sessionId ?: return
         scope.launch {
+            val progress: (String) -> Unit = { stage ->
+                uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
+            }
             try {
-                if (pluginHub != null) {
+                if (pluginHub == null) {
+                    local(id, progress)
+                } else {
                     if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
-                    val res = pluginHub.call(
+                    val result = pluginHub.call(
                         callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
                         serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
-                        params = buildJsonObject { put("action", "retry"); put("sessionId", id) },
+                        params = buildJsonObject { put("action", action); put("sessionId", id) },
                         sessionId = id,
+                        onProgress = progress,
                     ).jsonObject
-                    res["status"]?.jsonPrimitive?.contentOrNull?.let { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
-                } else {
-                    memoryService.processPending(id, force = true) { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
+                    result["status"]?.jsonPrimitive?.contentOrNull?.let(progress)
                 }
+                refreshMemory(id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = UiStrings.get(S.chatvm_memory_retry_failed, e.message)) else it }
+                // Recover records saved before the interruption without hiding the failure
+                // behind the last intermediate stage returned by memory.status.
+                refreshMemory(id, failure = UiStrings.get(failureKey, e.message))
             }
-            refreshMemory(id)
         }
     }
 
@@ -244,64 +245,10 @@ internal class ChatMemoryActions(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                uiState.update { it.copy(error = UiStrings.get(S.chatvm_memory_correct_failed, e.message)) }
-            }
-        }
-    }
-
-    fun rebuildMemoryVectors() {
-        val id = uiState.value.currentSession?.id ?: return
-        scope.launch {
-            try {
-                if (pluginHub != null) {
-                    if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
-                    val res = pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
-                        serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
-                        params = buildJsonObject { put("action", "rebuild_vectors"); put("sessionId", id) },
-                        sessionId = id,
-                    ).jsonObject
-                    res["status"]?.jsonPrimitive?.contentOrNull?.let { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
-                } else {
-                    memoryService.rebuildVectors(id) { stage ->
-                        uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = stage) else it }
-                    }
+                uiState.update {
+                    if (it.currentSession?.id == id) it.copy(error = UiStrings.get(S.chatvm_memory_correct_failed, e.message))
+                    else it
                 }
-                refreshMemory(id)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                uiState.update { if (it.currentSession?.id == id) it.copy(memoryStatus = UiStrings.get(S.chatvm_memory_vectors_failed, e.message)) else it }
-            }
-        }
-    }
-
-    fun resumePendingMemory(sessionId: String) {
-        scope.launch {
-            try {
-                if (pluginHub != null) {
-                    if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
-                    val res = pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
-                        serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
-                        params = buildJsonObject { put("action", "resume"); put("sessionId", sessionId) },
-                        sessionId = sessionId,
-                    ).jsonObject
-                    res["status"]?.jsonPrimitive?.contentOrNull?.let { stage ->
-                        uiState.update { if (it.currentSession?.id == sessionId) it.copy(memoryStatus = stage) else it }
-                    }
-                } else {
-                    memoryService.processPending(sessionId, flushIdle = true) { stage ->
-                        uiState.update { if (it.currentSession?.id == sessionId) it.copy(memoryStatus = stage) else it }
-                    }
-                }
-                refreshMemory(sessionId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                uiState.update { if (it.currentSession?.id == sessionId) it.copy(memoryStatus = UiStrings.get(S.chatvm_memory_resume_failed, e.message)) else it }
             }
         }
     }

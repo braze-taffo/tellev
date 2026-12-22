@@ -1,6 +1,7 @@
 package app.tellev.core.extension
 
 import android.content.Intent
+import androidx.activity.compose.setContent
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tellev.MainActivity
 import app.tellev.TellevGraph
@@ -9,9 +10,12 @@ import app.tellev.core.plugin.PluginPermissionStore
 import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.plugin.PluginServiceNotFoundException
 import app.tellev.core.plugin.builtin.TemplateCompatPlugins
+import app.tellev.feature.plugins.PluginWebViewPage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -196,10 +200,115 @@ class PluginRuntimeAndroidTest {
         }
         services.forEach { assertEquals("tellev.$it", hub.resolveProviderId(it)) }
     }
-    private fun packageStream(manifest: String, js: String): java.io.InputStream {
+    @Test fun replacementMemoryCanReportProgressInAndroidQuickJs() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".mvuvalidation"))
+        val graph = TellevGraph.create(context)
+        graph.awaitScriptHost()
+        val hub = graph.pluginHub
+        val manager = graph.pluginManager
+        val service = Services.MEMORY_MANAGE
+        val previous = hub.profileStore.activeProfile().globalConnections[service]
+        val id = "community.timeline-${UUID.randomUUID()}"
+        val manifest = """
+            {"id":"$id","name":"Timeline","version":"1.0.0","main":"main.js",
+             "provides":["memory.manage"],"permissions":["chat.read","chat.write","storage","service.replace"]}
+        """.trimIndent()
+        val script = """
+            module.exports = { activate(ctx) {
+                ctx.provide("memory.manage", async (params, call) => {
+                    call.reportProgress("loading " + call.sessionId);
+                    return {status:"ready"};
+                });
+            }};
+        """.trimIndent()
+        val pkg = manager.installZip(packageStream(manifest, script))
+        try {
+            hub.permissionStore.grantAll(id, pkg.manifest.permissions)
+            manager.setPluginEnabled(id, true)
+            hub.profileStore.setGlobalConnection(service, id)
+            val stages = mutableListOf<String>()
+            val result = hub.call("tellev.chat-engine", service, buildJsonObject {
+                put("action", "rebuild")
+                put("sessionId", "demo")
+            }, sessionId = "demo", onProgress = { stages.add(it) })
+            assertEquals(listOf("loading demo"), stages)
+            assertEquals(JsonPrimitive("ready"), result.jsonObject["status"])
+        } finally {
+            hub.profileStore.setGlobalConnection(service, previous)
+            manager.uninstallPlugin(id, keepData = false)
+        }
+    }
+
+    @Test fun webViewMemoryCallUsesTheBatchLimitAndReportsBeforeCompletion() = runBlocking {
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val context = instrument.targetContext
+        check(context.packageName.endsWith(".mvuvalidation"))
+        val graph = TellevGraph.create(context)
+        graph.awaitScriptHost()
+        val hub = graph.pluginHub
+        val manager = graph.pluginManager
+        val service = Services.MEMORY_MANAGE
+        val previous = hub.profileStore.activeProfile().globalConnections[service]
+        val id = "community.progress-page-${UUID.randomUUID()}"
+        val manifest = """
+            {"id":"$id","name":"Memory progress","version":"1.0.0","main":"main.js","ui":"index.html",
+             "provides":["memory.manage"],
+             "permissions":["chat.read","chat.write","storage","service.replace","ui.register","service.call"]}
+        """.trimIndent()
+        val html = """
+            <html><head></head><body><script>
+              const api = window.tellev;
+              api.call("memory.manage", {action:"rebuild", sessionId:"web"}, {
+                onProgress: stage => api.storage.set("progress", stage)
+              }).then(result => api.storage.set("result", result.status))
+                .catch(err => api.storage.set("result", err.code || "error"));
+            </script></body></html>
+        """.trimIndent()
+        val activity = instrument.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val pkg = manager.installZip(packageStream(manifest, "module.exports = {activate() {}};", html))
+        val started = CompletableDeferred<Long>()
+        val finish = CompletableDeferred<Unit>()
+        try {
+            hub.permissionStore.grantAll(id, pkg.manifest.permissions)
+            manager.setPluginEnabled(id, true)
+            hub.provideService(id, service) { call, _ ->
+                started.complete(call.timeoutMs)
+                call.reportProgress?.invoke("index '2' of 3")
+                finish.await()
+                buildJsonObject { put("status", "ready") }
+            }
+            hub.profileStore.setGlobalConnection(service, id)
+            withContext(Dispatchers.Main) {
+                activity.setContent {
+                    PluginWebViewPage(id, "index.html", manager, {}, {}, { _, _ -> })
+                }
+            }
+            withTimeout(15_000) {
+                assertEquals(300_000L, started.await())
+                while (hub.storageManager.get(id, "progress") == null) delay(50)
+                assertEquals(JsonPrimitive("index '2' of 3"), hub.storageManager.get(id, "progress"))
+                assertNull(hub.storageManager.get(id, "result"))
+                finish.complete(Unit)
+                while (hub.storageManager.get(id, "result") == null) delay(50)
+                assertEquals(JsonPrimitive("ready"), hub.storageManager.get(id, "result"))
+            }
+        } finally {
+            finish.complete(Unit)
+            withContext(Dispatchers.Main) { activity.finish() }
+            hub.profileStore.setGlobalConnection(service, previous)
+            manager.uninstallPlugin(id, keepData = false)
+        }
+    }
+
+    private fun packageStream(manifest: String, js: String, html: String? = null): java.io.InputStream {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
-            for ((path, source) in mapOf("manifest.json" to manifest, "main.js" to js)) {
+            val files = mutableMapOf("manifest.json" to manifest, "main.js" to js)
+            if (html != null) files["index.html"] = html
+            for ((path, source) in files) {
                 zip.putNextEntry(ZipEntry(path))
                 zip.write(source.toByteArray())
                 zip.closeEntry()

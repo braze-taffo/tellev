@@ -172,6 +172,8 @@ data class PluginCallContext(
     val timeoutMs: Long = 30_000L,
     // Kept in process. Never serialize provider settings or opaque preset data to JS.
     internal val generationRequest: app.tellev.core.provider.GenerateRequest? = null,
+    /** Bound to one invocation. No progress is broadcast to other plugins or sessions. */
+    val reportProgress: ((String) -> Unit)? = null,
 )
 
 /**

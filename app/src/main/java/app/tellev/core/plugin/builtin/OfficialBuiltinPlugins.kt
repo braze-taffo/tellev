@@ -743,6 +743,7 @@ object OfficialBuiltinPlugins {
                     put("text", record.text)
                     put("subject", record.subject)
                     put("tags", buildJsonArray { record.tags.forEach { add(JsonPrimitive(it)) } })
+                    put("sourceIds", buildJsonArray { record.sourceIds.forEach { add(JsonPrimitive(it)) } })
                     put("importance", record.importance)
                     put("active", record.active)
                     put("manual", record.manual)
@@ -793,7 +794,7 @@ object OfficialBuiltinPlugins {
                         }
                     }
 
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_RECORD, "整理并记录会话长期记忆") { _, params ->
+                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_RECORD, "整理并记录会话长期记忆") { ctx, params ->
                         val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         if (sessionId.isBlank()) {
@@ -810,7 +811,10 @@ object OfficialBuiltinPlugins {
                             flushIdle = flushIdle,
                             rebuild = rebuild,
                             force = force,
-                        ) { stage -> lastStage = stage }
+                        ) { stage ->
+                            lastStage = stage
+                            ctx.reportProgress?.invoke(stage)
+                        }
 
                         if (scheduleIdleFlush) {
                             idleFlushJobs.remove(sessionId)?.cancel()
@@ -853,12 +857,16 @@ object OfficialBuiltinPlugins {
                         buildStatusJson(sessionId)
                     }
 
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_MANAGE, "管理会话长期记忆（初始化/重建/重试/纠错/向量）") { _, params ->
+                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_MANAGE, "管理会话长期记忆（初始化/重建/重试/纠错/向量）") { ctx, params ->
                         val action = params["action"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
                         val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         if (sessionId.isBlank()) throw PluginException("INVALID_PARAMS", "sessionId 不能为空")
                         var lastStage: String? = null
+                        val progress: (String) -> Unit = { stage ->
+                            lastStage = stage
+                            ctx.reportProgress?.invoke(stage)
+                        }
                         when (action) {
                             "initialize" -> {
                                 val modeName = params["mode"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -870,16 +878,16 @@ object OfficialBuiltinPlugins {
                                     memoryService.initialize(session, mode)
                                 }
                             }
-                            "rebuild" -> memoryService.processPending(sessionId, flushIdle = true, rebuild = true) { lastStage = it }
-                            "retry" -> memoryService.processPending(sessionId, force = true) { lastStage = it }
-                            "resume" -> memoryService.processPending(sessionId, flushIdle = true) { lastStage = it }
+                            "rebuild" -> memoryService.processPending(sessionId, flushIdle = true, rebuild = true, progress = progress)
+                            "retry" -> memoryService.processPending(sessionId, force = true, progress = progress)
+                            "resume" -> memoryService.processPending(sessionId, flushIdle = true, progress = progress)
                             "correct" -> {
                                 val recordId = params["recordId"]?.jsonPrimitive?.contentOrNull
                                     ?: throw PluginException("INVALID_PARAMS", "recordId 不能为空")
                                 val text = params["text"]?.jsonPrimitive?.contentOrNull
                                 memoryService.correct(sessionId, recordId, text)
                             }
-                            "rebuild_vectors" -> memoryService.rebuildVectors(sessionId) { lastStage = it }
+                            "rebuild_vectors" -> memoryService.rebuildVectors(sessionId, progress)
                             else -> throw PluginException("INVALID_ACTION", "不支持的记忆管理动作: $action")
                         }
                         val status = buildStatusJson(sessionId)

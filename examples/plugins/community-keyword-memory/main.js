@@ -11,6 +11,19 @@ module.exports = {
       ctx.storage.session(sid).set("records", records);
     }
 
+    // Keep the original ID internally to avoid reprocessing a corrected message.
+    // Older stored records only have sourceMessageId.
+    function publicRecords(records) {
+      return records.map((record) => {
+        if (record.manual) {
+          const { sourceMessageId, ...edited } = record;
+          return { ...edited, sourceIds: [] };
+        }
+        if (Array.isArray(record.sourceIds)) return record;
+        return { ...record, sourceIds: record.sourceMessageId ? [record.sourceMessageId] : [] };
+      });
+    }
+
     function tokenize(text) {
       const clean = String(text || "").toLowerCase().replace(/[^\u4e00-\u9fa5a-z0-9]+/g, " ").trim();
       if (!clean) return [];
@@ -38,7 +51,7 @@ module.exports = {
           provider: "community.keyword-memory",
           processed: false,
           status: `第三方记忆库：${records.length} 条`,
-          records
+          records: publicRecords(records)
         };
       }
       if (messageId && records.some((r) => r.sourceMessageId === messageId)) {
@@ -46,7 +59,7 @@ module.exports = {
           provider: "community.keyword-memory",
           processed: true,
           status: `第三方记忆库：${records.length} 条`,
-          records
+          records: publicRecords(records)
         };
       }
       const summary = content.replace(/\s+/g, " ").slice(0, 140);
@@ -60,6 +73,7 @@ module.exports = {
         importance: 3,
         active: true,
         manual: false,
+        sourceIds: messageId ? [messageId] : [],
         sourceMessageId: messageId,
         createdAtMillis: Date.now()
       };
@@ -72,7 +86,7 @@ module.exports = {
         sessionId: sid,
         status: `第三方关键词记忆：已记录 ${trimmed.length} 条`,
         needsRebuild: false,
-        records: trimmed
+        records: publicRecords(trimmed)
       };
     }, "记录正文消息到第三方关键词记忆库");
 
@@ -80,7 +94,9 @@ module.exports = {
       const sid = String((params && params.sessionId) || "default");
       const query = String((params && params.query) || "");
       const recentIds = new Set(Array.isArray(params && params.recentMessageIds) ? params.recentMessageIds : []);
-      const records = loadRecords(sid).filter((r) => r.active !== false && (!r.sourceMessageId || !recentIds.has(r.sourceMessageId)));
+      const records = publicRecords(loadRecords(sid)).filter((r) =>
+        r.active !== false && !r.sourceIds.some((id) => recentIds.has(id))
+      );
       if (records.length === 0) {
         return { provider: "community.keyword-memory", sessionId: sid, context: "", matchedCount: 0 };
       }
@@ -115,7 +131,7 @@ module.exports = {
         vectorEnabled: false,
         needsRebuild: false,
         status: `第三方关键词记忆 · 共 ${records.length} 条`,
-        records
+        records: publicRecords(records)
       };
     }, "查询第三方记忆库状态");
 
@@ -128,7 +144,10 @@ module.exports = {
         if (params.text === undefined || params.text === null) {
           records = records.filter((r) => r.id !== rid);
         } else {
-          records = records.map((r) => (r.id === rid ? Object.assign({}, r, { text: String(params.text).trim(), manual: true }) : r));
+          const text = String(params.text).trim();
+          records = records.map((r) => (r.id === rid ? Object.assign({}, r, {
+            text, tags: tokenize(text).slice(0, 8), manual: true, sourceIds: []
+          }) : r));
         }
         saveRecords(sid, records);
       } else if (action === "add") {
@@ -159,7 +178,7 @@ module.exports = {
         vectorEnabled: false,
         needsRebuild: false,
         status: `第三方关键词记忆 · 共 ${records.length} 条`,
-        records
+        records: publicRecords(records)
       };
     }, "管理第三方记忆库（新增/修改/删除/清空）");
   }

@@ -75,26 +75,27 @@ class MemoryService(
             if (!rebuild) document = reconcile(document, session)
             if (document.needsRebuild) {
                 store.write(session.id, document)
-                progress("历史消息已修改，请手动重建记忆")
+                progress(UiStrings.get(S.memsvc_history_changed))
                 return@withLock
             }
             val pending = session.messages.filter { message ->
                 message.isAssistantReply() && message.id !in document.baselineIds && message.id !in document.processed
             }
             if (pending.isEmpty()) {
-                if (rebuild) progress("没有需要补建的角色回复")
+                if (rebuild) progress(UiStrings.get(S.memsvc_no_pending))
                 return@withLock
             }
             if (mode == MemoryMode.EPISODIC && !rebuild && !force && pending.size < 10 && !(flushIdle && pending.size >= 3)) {
-                val stage = "已缓冲 ${pending.size}/10 条回复"
+                val stage = UiStrings.get(S.memsvc_buffered, pending.size)
                 store.write(session.id, document.copy(stage = stage))
                 progress(stage)
                 return@withLock
             }
             if (config == null) {
                 val previous = store.read(session.id) ?: document
-                store.write(session.id, previous.copy(error = "未配置记忆整理模型", stage = "等待模型配置"))
-                progress("未配置记忆整理模型")
+                val error = UiStrings.get(S.memsvc_no_model)
+                store.write(session.id, previous.copy(error = error, stage = "等待模型配置"))
+                progress(error)
                 return@withLock
             }
             val batches = if (mode == MemoryMode.ARCHIVE) pending.map(::listOf) else pending.chunked(10)
@@ -103,8 +104,9 @@ class MemoryService(
                     store.write(session.id, document.copy(stage = "已暂停"))
                     return@withLock
                 }
-                progress("整理第 ${index + 1}/${batches.size} 段")
-                document = document.copy(stage = "整理第 ${index + 1}/${batches.size} 段", error = null)
+                val stage = UiStrings.get(S.memsvc_batch, index + 1, batches.size)
+                progress(stage)
+                document = document.copy(stage = stage, error = null)
                 store.write(session.id, document)
                 try {
                     val source = sourceMessages(session.messages, batch)
@@ -115,13 +117,15 @@ class MemoryService(
                             store.write(session.id, document.copy(stage = "已暂停"))
                             return@withLock
                         }
-                        if (slices.size > 1) progress("整理第 ${index + 1}/${batches.size} 段，文本 ${sliceIndex + 1}/${slices.size}")
+                        if (slices.size > 1) {
+                            progress(UiStrings.get(S.memsvc_slice, index + 1, batches.size, sliceIndex + 1, slices.size))
+                        }
                         val result = generate(config, extractionPrompt(mode, slice.transcript, document.records), settings.maxOutputTokens)
                         records += parseRecords(result, mode, slice.sourceIds)
                         val latestAfterSlice = dataStore.readChatSession(session.id)
                         if (sourceChanged(source, latestAfterSlice) || store.read(session.id)?.needsRebuild == true) {
                             store.write(session.id, invalidated(document, latestAfterSlice))
-                            progress("聊天内容已变更，请手动重建记忆")
+                            progress(UiStrings.get(S.memsvc_chat_changed))
                             return@withLock
                         }
                     }
@@ -132,20 +136,21 @@ class MemoryService(
                     val latestAfterModel = dataStore.readChatSession(session.id)
                     if (sourceChanged(source, latestAfterModel) || store.read(session.id)?.needsRebuild == true) {
                         store.write(session.id, invalidated(document, latestAfterModel))
-                        progress("聊天内容已变更，请手动重建记忆")
+                        progress(UiStrings.get(S.memsvc_chat_changed))
                         return@withLock
                     }
                     var indexedRecords: List<MemoryRecord> = records
                     if (settings.vectorEnabled) {
                         val vectorConfig = settings.vectorConfig(secrets)
-                        if (vectorConfig != null) indexedRecords = records.map { record ->
+                        if (vectorConfig != null) indexedRecords = records.mapIndexed { vectorIndex, record ->
+                            progress(UiStrings.get(S.memsvc_indexing, vectorIndex + 1, records.size))
                             record.copy(vector = embed(vectorConfig, record.text, settings.vectorPath).orEmpty())
                         }
                     }
                     val latestAfterVectors = dataStore.readChatSession(session.id)
                     if (sourceChanged(source, latestAfterVectors) || store.read(session.id)?.needsRebuild == true) {
                         store.write(session.id, invalidated(document, latestAfterVectors))
-                        progress("聊天内容已变更，请手动重建记忆")
+                        progress(UiStrings.get(S.memsvc_chat_changed))
                         return@withLock
                     }
                     val linked = linkRecords(document.records, indexedRecords)
@@ -168,21 +173,21 @@ class MemoryService(
                         val latestAfterMerge = dataStore.readChatSession(session.id)
                         if (sourceChanged(source, latestAfterMerge) || store.read(session.id)?.needsRebuild == true) {
                             store.write(session.id, invalidated(document, latestAfterMerge))
-                            progress("聊天内容已变更，请手动重建记忆")
+                            progress(UiStrings.get(S.memsvc_chat_changed))
                             return@withLock
                         }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    val failed = document.copy(error = error.message ?: "记忆整理失败", stage = "待重试")
+                    val failed = document.copy(error = error.message ?: UiStrings.get(S.memsvc_failed), stage = "待重试")
                     store.write(session.id, failed)
-                    progress("记忆整理失败：${failed.error}")
+                    progress(UiStrings.get(S.chatgenco_memory_process_failed, failed.error))
                     return@withLock
                 }
             }
             store.write(session.id, document.copy(stage = "就绪", error = null))
-            progress("记忆整理完成")
+            progress(UiStrings.get(S.memsvc_done))
         }
 
     suspend fun context(session: ChatSession, query: String, recentMessageIds: Set<String>): String {
@@ -240,14 +245,14 @@ class MemoryService(
         var document = store.read(sessionId) ?: return@withLock
         val active = document.records.filter { it.active && it.text.isNotBlank() }
         for ((index, record) in active.withIndex()) {
-            progress("建立向量 ${index + 1}/${active.size}")
+            progress(UiStrings.get(S.memsvc_indexing, index + 1, active.size))
             val vector = embed(config, record.text, settings.vectorPath) ?: error(UiStrings.get(S.memsvc_error_vector_invalid_result))
             document = document.copy(records = document.records.map {
                 if (it.id == record.id) it.copy(vector = vector) else it
             })
             store.write(sessionId, document)
         }
-        progress("向量索引已更新")
+        progress(UiStrings.get(S.memsvc_indexed))
     }
 
     private fun reconcile(document: MemoryDocument, session: ChatSession): MemoryDocument {
@@ -381,7 +386,7 @@ class MemoryService(
         val chapterCovered = result.records.filter { it.kind == "summary_chapter" }.flatMap { it.sourceIds }.toSet()
         val turns = result.records.filter { it.kind == "summary_turn" && it.sourceIds.any { id -> id !in chapterCovered } }
         if (turns.size >= 12) {
-            progress("合并章节摘要")
+            progress(UiStrings.get(S.memsvc_merge_chapter))
             val sources = turns.take(12)
             val text = generate(config, "把以下剧情摘要合并成一段连贯、准确的章节总结。只保留事实，不补造。\n" + sources.joinToString("\n") { it.text }, maxOutputTokens)
             result = result.copy(records = result.records + MemoryRecord(UUID.randomUUID().toString(), "summary_chapter", text.take(3000), sourceIds = sources.flatMap { it.sourceIds }.distinct()))
@@ -390,7 +395,7 @@ class MemoryService(
         val chronicleCovered = result.records.filter { it.kind == "summary_chronicle" }.flatMap { it.sourceIds }.toSet()
         val chapters = result.records.filter { it.kind == "summary_chapter" && it.sourceIds.any { id -> id !in chronicleCovered } }
         if (chapters.size >= 8) {
-            progress("合并长期剧情")
+            progress(UiStrings.get(S.memsvc_merge_story))
             val sources = chapters.take(8)
             val text = generate(config, "把以下章节摘要合并成长期剧情总览，保留关键转折和时间顺序，不补造。\n" + sources.joinToString("\n") { it.text }, maxOutputTokens)
             result = result.copy(records = result.records + MemoryRecord(UUID.randomUUID().toString(), "summary_chronicle", text.take(4000), sourceIds = sources.flatMap { it.sourceIds }.distinct()))

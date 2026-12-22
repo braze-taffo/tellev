@@ -10,6 +10,7 @@
 - **Prompt**：`{ messages: [{ role, content, name? }], stop?: string[], tailPrompt?: string }`
 - **GenerationRequest**：`{ messages?, prompt?, system?, model?, temperature?, maxTokens?, stream? }`
 - **GenerationResult**：`{ providerId?, model?, text, reasoning? }`
+- **MemoryRecord** 需要 `id` 和 `text`。`sourceIds` 按顺序填写本会话原消息 ID，支持多条。旧版单条来源 `sourceMessageId` 仍能读取。只有用户手动维护的记录才设置 `manual: true`。不要随记录传回向量、原始请求或密钥。
 - **Image**：`{ relativePath?, resourceHandle, format?, width?, height? }`
 - **Audio**：`{ resourceHandle, mimeType, durationMs? }`
 - **Video**：`{ relativePath?, resourceHandle, posterPath?, format? }`

@@ -299,6 +299,15 @@ private class QuickJsPluginInstance(
             Unit
         }
 
+        engine.bindFn("__host_report_progress") { args ->
+            val callId = args.getOrNull(0) as? String ?: return@bindFn Unit
+            val stage = args.getOrNull(1) as? String ?: return@bindFn Unit
+            if (callId in pendingJsCallbacks.keys) {
+                delegations[callId]?.reportProgress?.invoke(stage.take(256))
+            }
+            Unit
+        }
+
         // 2. 注册 RPC 服务到 PluginHub
         engine.bindFn("__host_provide_service") { args ->
             val serviceName = args.getOrNull(0)?.toString().orEmpty()
@@ -308,6 +317,7 @@ private class QuickJsPluginInstance(
                 val envelope = buildJsonObject {
                     put("serviceName", serviceName)
                     put("params", params)
+                    put("reportsProgress", callCtx.reportProgress != null)
                     put(
                         "callCtx",
                         buildJsonObject {
@@ -430,7 +440,8 @@ private class QuickJsPluginInstance(
             val reqId = args.getOrNull(0)?.toString().orEmpty()
             val serviceName = args.getOrNull(1)?.toString().orEmpty()
             val paramsJson = args.getOrNull(2)?.toString().orEmpty().ifBlank { "{}" }
-            val timeoutMs = (args.getOrNull(3) as? Number)?.toLong() ?: 30_000L
+            val timeoutMs = (args.getOrNull(3) as? Number)?.toLong()
+            val wantsProgress = args.getOrNull(7) == true
             val sessionId = args.getOrNull(4)?.toString()?.takeIf { it.isNotBlank() }
             val callChainRaw = args.getOrNull(5)?.toString().orEmpty()
             val callerChainRaw = args.getOrNull(6)?.toString().orEmpty()
@@ -439,6 +450,16 @@ private class QuickJsPluginInstance(
                 .getOrElse { JsonObject(emptyMap()) }
             pluginScope.launch {
                 try {
+                    // The JS executor is serial. Queue each update before resolving the same request.
+                    val progress: ((String) -> Unit)? = if (!wantsProgress) null else { stage ->
+                        launch(jsDispatcher) {
+                            val update = buildJsonObject {
+                                put("id", reqId)
+                                put("stage", stage.take(256))
+                            }
+                            invokeJsFireAndForget("__tellev_host_progress", update.toString())
+                        }
+                    }
                     val result = hub.call(
                         callerPluginId = pluginId,
                         serviceName = serviceName,
@@ -447,6 +468,7 @@ private class QuickJsPluginInstance(
                         callChain = callChain,
                         callerChain = callerChain,
                         timeoutMs = timeoutMs,
+                        onProgress = progress,
                     )
                     val raw = json.encodeToString(JsonElement.serializer(), result)
                     resolveHostRequestInJs(reqId, true, raw)
@@ -765,7 +787,9 @@ private class QuickJsPluginInstance(
                 val escapedArgs = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(argsJson))
                 evalAndDrain(engine, "globalThis.$callName('$callId', $escapedArgs);")
             }
-            return withTimeout(timeoutMs) { deferred.await() }
+            // A service invocation already runs inside the hub's deadline. A second timer
+            // here would interrupt a progressing JS batch when the first interval ends.
+            return if (ctx != null) deferred.await() else withTimeout(timeoutMs) { deferred.await() }
         } finally {
             pendingJsCallbacks.remove(callId)
             delegations.remove(callId)
@@ -812,6 +836,14 @@ private class QuickJsPluginInstance(
             }
             return { callChain: [], callerChain: [] };
           }
+
+          globalThis.__tellev_host_progress = function(raw) {
+            const update = JSON.parse(raw);
+            const pending = hostPending[update.id];
+            if (pending && typeof pending.onProgress === 'function') {
+              try { pending.onProgress(update.stage); } catch (_) {}
+            }
+          };
 
           globalThis.__tellev_resolve_host_req = function(reqId, ok, raw, code) {
             const p = hostPending[reqId];
@@ -873,6 +905,9 @@ private class QuickJsPluginInstance(
           globalThis.__tellev_invoke_service = function(callId, raw) {
             const req = JSON.parse(raw);
             const cctx = req.callCtx || {};
+            if (req.reportsProgress) {
+              cctx.reportProgress = stage => __host_report_progress(callId, String(stage).slice(0, 256));
+            }
             const meta = {
               callChain: Array.isArray(cctx.callChain) ? cctx.callChain : [],
               callerChain: Array.isArray(cctx.callerChain) ? cctx.callerChain : []
@@ -1036,12 +1071,12 @@ private class QuickJsPluginInstance(
             },
             call(serviceName, params, options) {
               const opts = options || {};
-              const timeoutMs = typeof opts.timeoutMs === 'number' ? opts.timeoutMs : 30000;
+              const timeoutMs = typeof opts.timeoutMs === 'number' ? opts.timeoutMs : null;
               const sessionId = opts.sessionId || '';
               const meta = currentCallChainMeta(opts.callCtx);
               return new Promise((resolve, reject) => {
                 const reqId = 'hr-' + (++seq);
-                hostPending[reqId] = { resolve, reject };
+                hostPending[reqId] = { resolve, reject, onProgress: opts.onProgress };
                 __host_call_service_start(
                   reqId,
                   serviceName,
@@ -1049,7 +1084,8 @@ private class QuickJsPluginInstance(
                   timeoutMs,
                   sessionId,
                   JSON.stringify(meta.callChain || []),
-                  JSON.stringify(meta.callerChain || [])
+                  JSON.stringify(meta.callerChain || []),
+                  typeof opts.onProgress === 'function'
                 );
               });
             },

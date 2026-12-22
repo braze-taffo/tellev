@@ -149,6 +149,19 @@ object S {
     const val memsvc_error_vector_need_enable = "memsvc_error_vector_need_enable"
     const val memsvc_error_vector_model_missing = "memsvc_error_vector_model_missing"
     const val memsvc_error_vector_invalid_result = "memsvc_error_vector_invalid_result"
+    const val memsvc_history_changed = "memsvc_history_changed"
+    const val memsvc_no_pending = "memsvc_no_pending"
+    const val memsvc_buffered = "memsvc_buffered"
+    const val memsvc_no_model = "memsvc_no_model"
+    const val memsvc_batch = "memsvc_batch"
+    const val memsvc_slice = "memsvc_slice"
+    const val memsvc_chat_changed = "memsvc_chat_changed"
+    const val memsvc_failed = "memsvc_failed"
+    const val memsvc_done = "memsvc_done"
+    const val memsvc_indexing = "memsvc_indexing"
+    const val memsvc_indexed = "memsvc_indexed"
+    const val memsvc_merge_chapter = "memsvc_merge_chapter"
+    const val memsvc_merge_story = "memsvc_merge_story"
     const val webviewhost_error_module_not_ready = "webviewhost_error_module_not_ready"
     const val main_import_success = "main_import_success"
     const val main_import_failed = "main_import_failed"
@@ -1263,6 +1276,7 @@ object S {
     const val chat_memory_inactive_prefix = "chat_memory_inactive_prefix"
     const val chat_memory_source_label = "chat_memory_source_label"
     const val chat_memory_source_manual = "chat_memory_source_manual"
+    const val chat_memory_source_unavailable = "chat_memory_source_unavailable"
     const val chat_correct = "chat_correct"
     const val chat_memory_delete = "chat_memory_delete"
     const val chat_memory_close = "chat_memory_close"
@@ -2044,6 +2058,19 @@ object S {
         "memsvc_error_vector_need_enable" to R.string.memsvc_error_vector_need_enable,
         "memsvc_error_vector_model_missing" to R.string.memsvc_error_vector_model_missing,
         "memsvc_error_vector_invalid_result" to R.string.memsvc_error_vector_invalid_result,
+        "memsvc_history_changed" to R.string.memsvc_history_changed,
+        "memsvc_no_pending" to R.string.memsvc_no_pending,
+        "memsvc_buffered" to R.string.memsvc_buffered,
+        "memsvc_no_model" to R.string.memsvc_no_model,
+        "memsvc_batch" to R.string.memsvc_batch,
+        "memsvc_slice" to R.string.memsvc_slice,
+        "memsvc_chat_changed" to R.string.memsvc_chat_changed,
+        "memsvc_failed" to R.string.memsvc_failed,
+        "memsvc_done" to R.string.memsvc_done,
+        "memsvc_indexing" to R.string.memsvc_indexing,
+        "memsvc_indexed" to R.string.memsvc_indexed,
+        "memsvc_merge_chapter" to R.string.memsvc_merge_chapter,
+        "memsvc_merge_story" to R.string.memsvc_merge_story,
         "webviewhost_error_module_not_ready" to R.string.webviewhost_error_module_not_ready,
         "main_import_success" to R.string.main_import_success,
         "main_import_failed" to R.string.main_import_failed,
@@ -3158,6 +3185,7 @@ object S {
         "chat_memory_inactive_prefix" to R.string.chat_memory_inactive_prefix,
         "chat_memory_source_label" to R.string.chat_memory_source_label,
         "chat_memory_source_manual" to R.string.chat_memory_source_manual,
+        "chat_memory_source_unavailable" to R.string.chat_memory_source_unavailable,
         "chat_correct" to R.string.chat_correct,
         "chat_memory_delete" to R.string.chat_memory_delete,
         "chat_memory_close" to R.string.chat_memory_close,
@@ -3940,6 +3968,19 @@ object S {
         "memsvc_error_vector_need_enable" to "请先开启记忆与向量检索",
         "memsvc_error_vector_model_missing" to "未配置向量模型",
         "memsvc_error_vector_invalid_result" to "向量接口未返回有效结果",
+        "memsvc_history_changed" to "历史消息已修改，请手动重建记忆",
+        "memsvc_no_pending" to "没有需要补建的角色回复",
+        "memsvc_buffered" to "已缓冲 %1\$d/10 条回复",
+        "memsvc_no_model" to "未配置记忆整理模型",
+        "memsvc_batch" to "整理第 %1\$d/%2\$d 段",
+        "memsvc_slice" to "整理第 %1\$d/%2\$d 段，文本 %3\$d/%4\$d",
+        "memsvc_chat_changed" to "聊天内容已变更，请手动重建记忆",
+        "memsvc_failed" to "记忆整理失败",
+        "memsvc_done" to "记忆整理完成",
+        "memsvc_indexing" to "建立向量 %1\$d/%2\$d",
+        "memsvc_indexed" to "向量索引已更新",
+        "memsvc_merge_chapter" to "合并章节摘要",
+        "memsvc_merge_story" to "合并长期剧情",
         "webviewhost_error_module_not_ready" to "Module did not report ready within %1\$d ms",
         "main_import_success" to "角色“%1\$s”已导入",
         "main_import_failed" to "导入失败：%1\$s",
@@ -5054,6 +5095,7 @@ object S {
         "chat_memory_inactive_prefix" to "[已失效]",
         "chat_memory_source_label" to "来源：%1\$s",
         "chat_memory_source_manual" to "用户手动维护",
+        "chat_memory_source_unavailable" to "暂无可显示的原消息",
         "chat_correct" to "纠正",
         "chat_memory_delete" to "删除",
         "chat_memory_close" to "关闭",

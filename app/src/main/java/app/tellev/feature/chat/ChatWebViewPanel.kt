@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -483,6 +484,13 @@ internal fun TavernHtmlPanel(
                 .height(panelHeight),
             factory = { context ->
                 WebView(context).apply {
+                    // WebView treats WRAP_CONTENT as a zero-height CSS viewport even
+                    // under exact Compose constraints. Use the panel's measured size
+                    // from the first layout, before the page reports its own height.
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
                     if (TavernPanelStats.enabled) TavernPanelStats.creates.incrementAndGet()
                     val controller = TavernPanelController(this)
                     tag = controller
@@ -697,6 +705,7 @@ internal fun wrapTavernHtml(
     } else ""
     val hostHead = """
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+        <link rel="stylesheet" href="https://extensions.tellev.local/fontawesome/icons.css">
         $scripts
         <style id="tellev-host-style">
             :root {
@@ -715,6 +724,12 @@ internal fun wrapTavernHtml(
                 box-sizing: border-box;
             }
             img, video, canvas, iframe, table { max-width: 100%; }
+            /* Android WebView can paint stale or missing tiles behind filtered
+               controls when the document scrolls. Keep ordinary filters intact. */
+            html[data-tellev-scrollable] body * {
+                -webkit-backdrop-filter: none !important;
+                backdrop-filter: none !important;
+            }
             body {
                 overflow-y: auto !important;
                 overflow-x: hidden !important;
@@ -795,9 +810,18 @@ internal fun tavernResizeScript(): String = """
             });
             return Math.max(1, Math.ceil(height));
         }
+        function updateScrollEffects() {
+            // Update before paint, independently of the debounced native resize.
+            var root = document.scrollingElement;
+            if (!markdownRoot && root) {
+                document.documentElement.toggleAttribute('data-tellev-scrollable',
+                    root.scrollHeight > window.innerHeight + 1);
+            }
+        }
         function postHeightNow() {
             scheduled = false;
             var h = pageHeight();
+            updateScrollEffects();
             if (lastPostedHeight !== 0 && Math.abs(h - lastPostedHeight) * (window.devicePixelRatio || 1) < 2) return;
             lastPostedHeight = h;
             if (window.TellevBridge && window.TellevBridge.resize) {
@@ -821,13 +845,19 @@ internal fun tavernResizeScript(): String = """
         if (!window.__tellevResizeInstalled) {
             window.__tellevResizeInstalled = true;
             window.addEventListener('load', postHeight);
-            window.addEventListener('resize', postHeight);
+            window.addEventListener('resize', function() {
+                updateScrollEffects();
+                postHeight();
+            });
             document.addEventListener('toggle', function() {
                 requestAnimationFrame(postHeight);
                 setTimeout(postHeight, 80);
             }, true);
             if (window.ResizeObserver) {
-                var observer = new ResizeObserver(postHeight);
+                var observer = new ResizeObserver(function() {
+                    updateScrollEffects();
+                    postHeight();
+                });
                 observer.observe(document.documentElement);
                 if (document.body) observer.observe(document.body);
                 if (markdownRoot) observer.observe(markdownRoot);

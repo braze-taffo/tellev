@@ -1,6 +1,10 @@
 # Tellev 插件架构交接
 
-在分支 `codex/plugin-architecture` 上继续开发。它基于 `ebc7c2e`，保留原仓库的提交历史。合并前请核对上游后续版本对消息 WebView 和角色卡初始化的修改，尤其是 `ChatTavernAdapter` 与 `CompatAssets`。
+在分支 `codex/plugin-architecture` 上继续开发。它基于 `ebc7c2e`，保留原仓库的提交历史。
+
+## 第六轮进展
+
+[本轮验收记录](ROUND6-FIX-REPORT.md) 对照了主线至 `3537761` 的角色卡显示修复。保留 `ChatTavernAdapter` 等待脚本加载后再获取运行实例的逻辑，以及 `CompatAssets` 对已停用 MVU 的拦截。长期记忆回归重点见 `MemoryRoutingTest`、`MemoryDialogAndroidTest` 和 [SDK 的记忆接口](PLUGIN-SDK.md#8-长期记忆)。
 
 ## 第五轮进展
 
