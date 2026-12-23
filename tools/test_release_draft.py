@@ -159,6 +159,17 @@ class ApkTests(unittest.TestCase):
                 rc.verify_certificate("apk", CERT)
 
 
+class UploadTests(unittest.TestCase):
+    def test_binary_and_checksum_uploads_declare_exact_stdin_length(self):
+        for name, data in rc.files_for(INFO["version"], b"PK\x00\xff\r\n").items():
+            with self.subTest(name=name), patch.object(rc, "gh", return_value=b'{"state":"uploaded"}') as gh:
+                self.assertEqual(rc.upload(7, name, data)["state"], "uploaded")
+                mime = "application/vnd.android.package-archive" if name.endswith(".apk") else "text/plain"
+                url = f"https://uploads.github.com/{rc.ROOT}/releases/7/assets?name={name}"
+                gh.assert_called_once_with("-X", "POST", url, "-H", f"Content-Type: {mime}",
+                                           "-H", f"Content-Length: {len(data)}", "--input", "-", data=data)
+
+
 class DraftTests(unittest.TestCase):
     def setUp(self):
         self.writes = []
