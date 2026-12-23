@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.ExtensionEvent
 import app.tellev.core.extension.ExtensionHost
 import app.tellev.core.extension.ExtensionPermissionManager
@@ -182,7 +183,7 @@ class ChatSessionManagementTest {
         main: kotlinx.coroutines.ExecutorCoroutineDispatcher,
         models: ViewModelStore,
     ) {
-        withContext(main) { models.clear() }
+        withContext(main) { models.clearAndJoin() }
         Dispatchers.resetMain()
         main.close()
         root.toFile().deleteRecursively()

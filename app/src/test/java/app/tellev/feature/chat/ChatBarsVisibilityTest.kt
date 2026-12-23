@@ -50,7 +50,17 @@ class ChatBarsVisibilityTest {
         assertTrue(bars.visible)
         bars.onUserScrolledAway()
         assertTrue(bars.visible)
-        // 直到到底部转回自动显示，之后拖离底部重新收起。
+        // 滚回底部停下也不转回自动：手动态一直保持，再拖离底部依旧显示。
+        bars.onDragStart(atBottom = false)
+        bars.onDragSettled(atBottom = true)
+        assertTrue(bars.visible)
+        bars.onDragStart(atBottom = true)
+        bars.onDragMove(atBottom = false)
+        bars.onDragSettled(atBottom = false)
+        assertTrue(bars.visible)
+        // 只有再次双击（收起）才脱离手动态：之后滚回底部自动显示，拖离重新收起。
+        bars.onTap()
+        assertFalse(bars.visible)
         bars.onDragStart(atBottom = false)
         bars.onDragSettled(atBottom = true)
         assertTrue(bars.visible)

@@ -113,17 +113,17 @@ class NovelAiRelayTabletAndroidTest {
                 }
             }
             waitUntil { !vm.uiState.value.isLoading && vm.uiState.value.novelAiToken == "tablet-official-fixture" }
-            click(context.getString(R.string.setimg_novelai_relay))
+            click(activity.getString(R.string.setimg_novelai_relay))
             waitUntil { vm.uiState.value.novelAiSettings.useRelay }
-            enter(context.getString(R.string.setimg_novelai_relay_url), "http://127.0.0.1:${server.localPort}/proxy")
-            enter(context.getString(R.string.setimg_novelai_relay_key), "tablet-relay-fixture")
+            enter(activity.getString(R.string.setimg_novelai_relay_url), "http://127.0.0.1:${server.localPort}/proxy")
+            enter(activity.getString(R.string.setimg_novelai_relay_key), "tablet-relay-fixture")
             assertEquals("tablet-relay-fixture", vm.uiState.value.novelAiRelayToken)
             screenshot("relay-settings")
-            click(context.getString(R.string.setimg_save))
+            click(activity.getString(R.string.setimg_save))
             waitUntil { !vm.uiState.value.isLoading && ProviderConfigPersistence.loadNovelAiImageSettings(graph.secretStore).useRelay }
             assertNull(vm.uiState.value.error)
             assertEquals("tablet-official-fixture", graph.secretStore.readSecret("provider-novelai-image-apikey"))
-            click(context.getString(R.string.setimg_test_connection))
+            click(activity.getString(R.string.setimg_test_connection))
             waitUntil { !vm.uiState.value.isTestingNovelAi && vm.uiState.value.novelAiStatus != null }
             assertTrue(vm.uiState.value.novelAiStatus!!.message, vm.uiState.value.novelAiStatus!!.available)
             screenshot("relay-check")
@@ -148,7 +148,7 @@ class NovelAiRelayTabletAndroidTest {
             assertNotNull(requests[1]["body"]!!.jsonObject["parameters"]!!.jsonObject["v4_prompt"])
             assertTrue(requests[2]["request"]!!.jsonPrimitive.content.startsWith("POST /proxy/ai/upscale"))
             withContext(Dispatchers.Main) { list.scrollToItem(10) }
-            click(context.getString(R.string.setimg_novelai_official))
+            click(activity.getString(R.string.setimg_novelai_official))
             waitUntil { !vm.uiState.value.novelAiSettings.useRelay }
             assertEquals("tablet-official-fixture", vm.uiState.value.novelAiToken)
             screenshot("official-restored")
@@ -172,23 +172,33 @@ class NovelAiRelayTabletAndroidTest {
         return result
     }
     private suspend fun waitUntil(block: suspend () -> Boolean) = withTimeout(20_000) { while (!block()) delay(100); delay(200) }
-    private suspend fun find(label: String): AccessibilityNodeInfo {
+    private suspend fun find(label: String, field: Boolean = false): AccessibilityNodeInfo {
         repeat(15) {
-            nodes().firstOrNull { it.text?.toString() == label || it.text?.toString()?.contains(label) == true }?.let { return it }
-            nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            val visible = nodes().filter { it.isVisibleToUser }
+            // Hints also contain words like "保存" and "官方". Match the full
+            // button label and require the right interactive ancestor.
+            for (candidate in visible) {
+                val text = candidate.text?.toString() ?: continue
+                if (text != label && !(field && label in text)) continue
+                var node: AccessibilityNodeInfo? = candidate
+                while (node != null) {
+                    val matches = if (field) node.className?.toString() == "android.widget.EditText" else node.isClickable
+                    if (matches && node.isEnabled) return node
+                    node = node.parent
+                }
+            }
+            visible.firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             delay(300)
         }
         error("UI label missing: $label; visible=${nodes().mapNotNull { it.text }}")
     }
     private suspend fun click(label: String) {
-        var node = find(label)
-        while (!node.isClickable && node.parent != null) node = node.parent
+        val node = find(label)
         assertTrue(node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         delay(400)
     }
     private suspend fun enter(label: String, value: String) {
-        var node = find(label)
-        while (node.className?.toString() != "android.widget.EditText" && node.parent != null) node = node.parent
+        val node = find(label, field = true)
         assertEquals("android.widget.EditText", node.className.toString())
         assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)

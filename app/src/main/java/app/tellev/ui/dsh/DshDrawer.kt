@@ -164,9 +164,12 @@ fun DshDrawer(
                     }
                     Spacer(Modifier.height(4.dp))
 
+                    val titleCounts = remember(sessions) { sessions.groupingBy { it.displayTitle }.eachCount() }
                     val visible = remember(sessions, query) {
-                        if (query.isBlank()) sessions
-                        else sessions.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                        val text = query.trim()
+                        if (text.isEmpty()) sessions else sessions.filter {
+                            it.displayTitle.contains(text, ignoreCase = true) || it.title.contains(text, ignoreCase = true)
+                        }
                     }
                     if (visible.isEmpty()) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -184,6 +187,7 @@ fun DshDrawer(
                             items(shown, key = { it.id }) { session ->
                                 DshSessionRow(
                                     session = session,
+                                    showTitle = titleCounts.getValue(session.displayTitle) > 1 || query.isNotBlank(),
                                     isCurrent = session.id == currentSessionId,
                                     onOpen = { onOpenSession(session.id) },
                                     onDelete = { onDeleteSession(session) },
@@ -261,6 +265,7 @@ fun DshDrawer(
 @Composable
 private fun DshSessionRow(
     session: ChatSessionSummary,
+    showTitle: Boolean,
     isCurrent: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -274,15 +279,26 @@ private fun DshSessionRow(
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = session.displayTitle,
-            fontSize = 14.sp,
-            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-            color = Dsh.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = session.displayTitle,
+                fontSize = 14.sp,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                color = Dsh.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // Several sessions of one character can share both the primary label and the date.
+            if (showTitle && session.title.isNotBlank() && session.title != session.displayTitle) {
+                Text(
+                    text = session.title,
+                    fontSize = 12.sp,
+                    color = Dsh.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Spacer(Modifier.width(6.dp))
         Text(
             text = dshCompactTime(session.lastMessageAtMillis),

@@ -71,6 +71,7 @@ internal class CharacterRepository(
                         name = nameAndTags?.first ?: id,
                         avatarRelativePath = "characters/${path.name}",
                         tags = nameAndTags?.second ?: emptyList(),
+                        lastModifiedMillis = stats?.first ?: 0L,
                     ).also { summary ->
                         if (stats != null) {
                             summaryCache[path] = SummaryCacheEntry(stats.first, stats.second, summary)

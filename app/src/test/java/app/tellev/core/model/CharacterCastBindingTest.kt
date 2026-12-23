@@ -55,4 +55,51 @@ class CharacterCastBindingTest {
             assertEquals(sailor.personality, resolveCharacterCast(bound, store).single().personality)
         } finally { root.toFile().deleteRecursively() }
     }
+
+    @Test fun freshCardRetainsCastAndBookBindingsAfterSaveAndClear() = runBlocking {
+        val root = Files.createTempDirectory("cast-fresh-")
+        try {
+            val store = FileStDataStore(StDirectoryLayout.fromRoot(root))
+            store.bootstrap()
+            val fresh = CharacterWorldBinding.withWorldBookNames(
+                CharacterCard("new-director", "Director"), "Port", listOf("Tides"),
+            )
+            store.saveCharacter(CharacterCastBinding.withMembers(fresh, listOf(sailor)))
+            val saved = store.readCharacter(fresh.id)
+            assertEquals(listOf("sailor"), CharacterCastBinding.members(saved).map { it.id })
+            assertEquals(listOf("Port", "Tides"), CharacterWorldBinding.linkedWorldBookNames(saved))
+            store.saveCharacter(CharacterCastBinding.withMembers(saved, emptyList()))
+            val cleared = store.readCharacter(fresh.id)
+            assertTrue(CharacterCastBinding.members(cleared).isEmpty())
+            assertFalse(cleared.raw.toString().contains(sailor.personality))
+            assertEquals(listOf("Port", "Tides"), CharacterWorldBinding.linkedWorldBookNames(cleared))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun oldRootCastIsRecoveredWithoutActivatingUnrelatedExtensionsOrOverridingAClear() {
+        val rootOnly = CharacterCastBinding.withMembers(CharacterCard("old", "Old"), listOf(sailor))
+        val outer = JsonObject(rootOnly.raw.getValue("extensions").jsonObject +
+            ("foreign_field" to JsonPrimitive("preserve")))
+        val legacy = rootOnly.copy(raw = buildJsonObject {
+            put("extensions", outer)
+            put("data", buildJsonObject { put("extensions", buildJsonObject { put("world", "Port") }) })
+        })
+        assertEquals("sailor", CharacterCastBinding.members(legacy).single().id)
+        val exporter = CharacterExporter()
+        val imported = CharacterImporter().importFromBytes(
+            exporter.exportToPng(legacy, PngCardParser.createMinimalPng()), "legacy.png",
+        )
+        val nested = imported.raw.getValue("data").jsonObject.getValue("extensions").jsonObject
+        assertTrue(CharacterCastBinding.EXTENSION_KEY in nested)
+        assertEquals("Port", CharacterWorldBinding.linkedWorldBookName(imported))
+        assertFalse("foreign_field" in nested)
+        val rootFields = imported.raw.getValue("extensions").jsonObject
+        assertEquals("preserve", rootFields.getValue("foreign_field").jsonPrimitive.content)
+        assertFalse(CharacterCastBinding.EXTENSION_KEY in rootFields)
+        val cleared = CharacterCastBinding.withMembers(legacy, emptyList())
+        assertTrue(CharacterCastBinding.members(cleared).isEmpty())
+        assertFalse(exporter.exportToJson(cleared).contains(sailor.personality))
+    }
 }

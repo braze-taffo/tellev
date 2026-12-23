@@ -159,20 +159,39 @@ internal class MediaSessionRecords(
         deleteGeneratedFile(output.posterPath)
     }
 
-    fun deleteMedia(records: List<MediaRecord>) {
-        scope.launch {
-            persistence.withLock {
-                withContext(Dispatchers.IO) {
-                    deleteMediaFiles(records.mapNotNull { mediaStore.remove(it.sessionId, it.id) })
-                }
-                val ids = records.mapTo(mutableSetOf()) { it.id }
-                _mediaRecords.update { list -> list.filterNot { it.id in ids } }
-            }
+    /** Turning off WeChat hides its library, but does not release its file references. */
+    suspend fun deleteMedia(records: List<MediaRecord>, pruneMedia: suspend (Set<String>) -> Unit) {
+        val removed = detach(records)
+        val candidates = removed.flatMap { listOfNotNull(it.relativePath, it.posterPath) }.toSet()
+        if (candidates.isNotEmpty()) {
+            val unused = withContext(Dispatchers.IO) { mediaStore.unreferenced(candidates) }
+            pruneMedia(unused)
         }
     }
 
-    /** Only a fresh scan or explicit new slot may create records. Worker results must still
-     * belong to the same prompt and creation, even if an edit moved the slot meanwhile. */
+    /** Both galleries use this writer. Regeneration can reuse the selected thumbnail's id. */
+    suspend fun detach(records: List<MediaRecord>): List<MediaRecord> = persistence.withLock {
+        val detached = mutableListOf<MediaRecord>()
+        for ((sessionId, selected) in records.groupBy { it.sessionId }) {
+            val targets = selected.toSet()
+            val removed = withContext(Dispatchers.IO) {
+                val found = mutableListOf<MediaRecord>()
+                mediaStore.mutateSession(sessionId) { current ->
+                    found += current.filter { it in targets }
+                    current.filterNot { it in targets }
+                }
+                found
+            }
+            if (loadedSessionId == sessionId) {
+                val ids = removed.mapTo(mutableSetOf()) { it.id }
+                _mediaRecords.update { list -> list.filterNot { it.sessionId == sessionId && it.id in ids } }
+            }
+            detached += removed
+        }
+        detached
+    }
+
+    /** Commit only to the owner that is still present after a rescan or deletion. */
     suspend fun upsert(record: MediaRecord, create: Boolean = false): Boolean = persistence.withLock {
         val id = record.sessionId
         if (isRemoved(record)) return@withLock false

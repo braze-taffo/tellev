@@ -45,6 +45,9 @@ data class WxPalette(
     val warnInk: Color,
     val redpacketTop: Color,
     val redpacketBottom: Color,
+    /** 已拆开的红包（已领取/抢完）：浅米橙纸色，与未拆的亮橙红区分。 */
+    val redpacketOpenedTop: Color,
+    val redpacketOpenedBottom: Color,
     val transferBg: Color,
     val transferCoin: Color,
     val coverTop: Color,
@@ -58,6 +61,8 @@ data class WxPalette(
     val purple: Color,
     val green: Color,
     val coral: Color,
+    /** 攻略进度的主色（爱心粉）：亮色/暗色两套各一份，组件一律走 [Wx.heart]。 */
+    val heart: Color,
 )
 
 val WxLightPalette = WxPalette(
@@ -71,7 +76,7 @@ val WxLightPalette = WxPalette(
     fg1 = Color(0xFF888888),
     fg2 = Color(0xFFB2B2B2),
     fg3 = Color(0xFFCCCCCC),
-    line = Color(0x1A000000),
+    line = Color(0x0D000000),
     lineStrong = Color(0xFFD9D9D9),
     bg0 = Color(0xFFEDEDED),
     bg1 = Color(0xFFF7F7F7),
@@ -85,6 +90,8 @@ val WxLightPalette = WxPalette(
     warnInk = Color(0xFF8A6A12),
     redpacketTop = Color(0xFFFFB27A),
     redpacketBottom = Color(0xFFF25B45),
+    redpacketOpenedTop = Color(0xFFF5D7A3),
+    redpacketOpenedBottom = Color(0xFFE9B36A),
     transferBg = Color(0xFFF8D648),
     transferCoin = Color(0xFFF2A93B),
     coverTop = Color(0xFF3B4A5A),
@@ -98,6 +105,7 @@ val WxLightPalette = WxPalette(
     purple = Color(0xFF6467F0),
     green = Color(0xFF3CC51F),
     coral = Color(0xFFEB6F6F),
+    heart = Color(0xFFFA5A7A),
 )
 
 val WxDarkPalette = WxPalette(
@@ -111,7 +119,7 @@ val WxDarkPalette = WxPalette(
     fg1 = Color(0x80FFFFFF),
     fg2 = Color(0x4DFFFFFF),
     fg3 = Color(0x33FFFFFF),
-    line = Color(0x1AFFFFFF),
+    line = Color(0x0DFFFFFF),
     lineStrong = Color(0x4DFFFFFF),
     bg0 = Color(0xFF111111),
     bg1 = Color(0xFF1E1E1E),
@@ -125,6 +133,8 @@ val WxDarkPalette = WxPalette(
     warnInk = Color(0xFFE6B84C),
     redpacketTop = Color(0xFFFFB27A),
     redpacketBottom = Color(0xFFF25B45),
+    redpacketOpenedTop = Color(0xFFF5D7A3),
+    redpacketOpenedBottom = Color(0xFFE9B36A),
     transferBg = Color(0xFFF8D648),
     transferCoin = Color(0xFFF2A93B),
     coverTop = Color(0xFF3B4A5A),
@@ -138,6 +148,7 @@ val WxDarkPalette = WxPalette(
     purple = Color(0xFF6467F0),
     green = Color(0xFF3CC51F),
     coral = Color(0xFFEB6F6F),
+    heart = Color(0xFFE8708C),
 )
 
 val LocalWxPalette = staticCompositionLocalOf { WxLightPalette }
@@ -223,6 +234,8 @@ object Wx {
     val warnInk: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.warnInk
     val redpacketTop: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.redpacketTop
     val redpacketBottom: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.redpacketBottom
+    val redpacketOpenedTop: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.redpacketOpenedTop
+    val redpacketOpenedBottom: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.redpacketOpenedBottom
     val transferBg: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.transferBg
     val transferCoin: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.transferCoin
     val coverTop: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.coverTop
@@ -236,6 +249,7 @@ object Wx {
     val purple: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.purple
     val green: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.green
     val coral: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.coral
+    val heart: Color @Composable @ReadOnlyComposable get() = LocalWxPalette.current.heart
 }
 
 /** 尺寸与字号常量（dp / sp，来自 WeUI 与微信小程序设计指南）。 */

@@ -89,4 +89,30 @@ class WechatAvatarPromptTest {
         val prompt = WechatPromptKit.initialContactAvatarPrompt()
         assertTrue(prompt.contains("25~30"))
     }
+
+    @Test fun `poses ride per contact and add the framing rule`() {
+        val contacts = listOf(
+            WxContact(id = "a", nickname = "A", avatarPoseIndex = 0),
+            WxContact(id = "b", nickname = "B", avatarPoseIndex = 1),
+            WxContact(id = "c", nickname = "C", avatarPoseIndex = -1),
+        )
+        val poses = contacts.associate { it.id to WechatPromptKit.avatarPose(it.avatarPoseIndex).instruction }
+        // 取模轮换：0=正面近景，1=侧面近景，-1 回绕到末位=侧面半身。
+        assertEquals("正面近景特写，人物正对镜头", poses["a"])
+        assertEquals("侧面近景特写，侧脸朝向镜头", poses["b"])
+        assertEquals("侧面半身像，腰部以上，身体侧向镜头", poses["c"])
+        val prompt = WechatPromptKit.buildAvatarPromptSystemPrompt(
+            settings = settings,
+            userName = "zyy",
+            contacts = contacts,
+            poses = poses,
+        )
+        assertTrue(prompt.contains("【镜头】"))
+        assertTrue(prompt.contains("本次的镜头用：正面近景特写，人物正对镜头"))
+        assertTrue(prompt.contains("本次的镜头用：侧面近景特写，侧脸朝向镜头"))
+        assertTrue(prompt.contains("本次的镜头用：侧面半身像，腰部以上，身体侧向镜头"))
+        // 不带 poses（资料页单发）：没有镜头段。
+        val plain = WechatPromptKit.buildAvatarPromptSystemPrompt(settings = settings, userName = "zyy", contacts = contacts)
+        assertTrue(!plain.contains("【镜头】"))
+    }
 }

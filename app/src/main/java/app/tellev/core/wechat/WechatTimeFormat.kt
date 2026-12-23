@@ -52,4 +52,22 @@ internal object WechatTimeFormat {
         return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withLocale(locale)
             .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
     }
+
+    /**
+     * 微信时间落在哪个时段（§8.4 通话互动增强）：白天 06–17、黄昏 17–19、夜晚 19–06。
+     * 通话画面按它套「本机屏幕感」（夜晚偏暖压暗收拢），时间源是微信全局时间，不读系统时间；
+     * 未同步（=0）按白天。JVM 可测，与 [listTime] / [separator] 放一起。
+     */
+    fun callDayPart(millis: Long): CallDayPart {
+        if (millis <= 0L) return CallDayPart.DAY
+        val hour = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).hour
+        return when (hour) {
+            in 6..16 -> CallDayPart.DAY
+            in 17..18 -> CallDayPart.DUSK
+            else -> CallDayPart.NIGHT
+        }
+    }
 }
+
+/** 通话画面的时段（[WechatTimeFormat.callDayPart]）：决定画面的色调滤镜与暗角强度。 */
+internal enum class CallDayPart { DAY, DUSK, NIGHT }

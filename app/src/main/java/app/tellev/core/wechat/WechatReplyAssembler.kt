@@ -14,6 +14,18 @@ import java.util.UUID
  */
 object WechatReplyAssembler {
 
+    /** 折叠比较用的连续空白。 */
+    private val WHITESPACE_RUN = Regex("\\s+")
+
+    /** 一条动作行解析出的落地动作：把 [kind]（`WX_ACTION_*`）写到 [targetMessageId] 上，操作人是 [contactName]。 */
+    data class ResolvedAction(
+        val kind: String,
+        val targetMessageId: String,
+        /** 操作人的联系人 id（按展示名/昵称解析，解析不出为空，[contactName] 兜底展示）。 */
+        val contactId: String = "",
+        val contactName: String = "",
+    )
+
     /**
      * Parsed lines as stored messages of [chat]. Stamped times resolve against [clock] and never
      * precede the window's last message; an unstamped line takes the clock. In a window that has
@@ -31,6 +43,15 @@ object WechatReplyAssembler {
         shiftMs: Long = 0L,
         /** The content tier of the window's slot; a kind it does not ask for degrades to text. */
         mediaTier: String? = null,
+        /** 拆拼手气份额的随机源；测试传定种。 */
+        random: kotlin.random.Random = kotlin.random.Random,
+        /**
+         * True for a reply the phone generated for this window (not a story block or AI 代发):
+         * the model plays only the window's peer, so a single-chat line addressed as the user
+         * is re-attributed to the peer and an inverted `[引用]` is repaired. Story blocks may
+         * legitimately carry `{{wxMe}}` lines, so they leave this false.
+         */
+        aiReply: Boolean = false,
     ): List<WxMessage> {
         val members = WechatPromptKit.chatMembers(chat).mapNotNull { data.contact(it) }
         val myName = data.userInfo.nickname.ifBlank { "User" }
@@ -61,8 +82,33 @@ object WechatReplyAssembler {
             return "" to name.orEmpty()
         }
 
+        // The quoted original's sender: a message with the same text already in the window
+        // tells the truth when the model omitted (or wrote) the name wrongly.
+        fun quotedSenderFromHistory(text: String): Pair<String, String>? {
+            val quoted = text.trim()
+            if (quoted.isEmpty()) return null
+            val hit = chat.messages.lastOrNull {
+                it.type != WX_MSG_SYSTEM && it.text.trim() == quoted
+            } ?: return null
+            return when {
+                hit.senderId == WX_ME -> WX_ME to myName
+                hit.senderId.isNotBlank() ->
+                    hit.senderId to (data.contact(hit.senderId)?.displayName() ?: hit.senderName)
+                else -> "" to hit.senderName
+            }
+        }
+
         for (line in lines) {
-            val (senderId, senderName) = senderOf(line.sender ?: lastSenderName)
+            val (rawSenderId, rawSenderName) = senderOf(line.sender ?: lastSenderName)
+            // A phone reply is the AI playing the window's peer: a single-chat line the model
+            // addressed as the user is the inverted form (`[引用]赵阳: 原话|回复`). Re-attribute
+            // it to the peer instead of rendering it as the user's own message.
+            val inverted = aiReply && chat.type != WX_CHAT_GROUP && rawSenderId == WX_ME
+            val (senderId, senderName) = if (inverted) {
+                chat.contactId to data.contact(chat.contactId)?.displayName().orEmpty()
+            } else {
+                rawSenderId to rawSenderName
+            }
             lastSenderName = line.sender ?: lastSenderName
             // Only stamped lines move with the block; an unstamped one takes the clock as before.
             val resolved = WechatReplyParser.resolveMessageTime(line.time, now, prevResolved)
@@ -84,6 +130,9 @@ object WechatReplyAssembler {
                     segments.forEachIndexed { i, segment ->
                         when (segment) {
                             is MediaSegment.Text -> newMessages += message(WX_MSG_TEXT, segment.value)
+                                .let {
+                                    if (line.act != null) it.copy(act = line.act) else it
+                                }
                                 .let { if (i == lastText && line.inner.isNotBlank()) it.copy(inner = line.inner) else it }
                             is MediaSegment.Tag -> {
                                 val kind = if (segment.isVideo) WX_MSG_VIDEO else WX_MSG_IMAGE
@@ -107,26 +156,115 @@ object WechatReplyAssembler {
                     } else if (line.declare.isNotBlank()) {
                         newMessages += message(WX_MSG_TEXT, line.declare.trim())
                     }
-                // There is no speech synthesis: the bubble shows a length derived from the words.
+                // Voice: transcript is the spoken words only; the withheld thought rides the
+                // message apart from it, and the length derives from the spoken words.
                 WX_MSG_VOICE -> newMessages += message(WX_MSG_VOICE, line.text)
-                    .copy(durationSec = (line.text.length / 4).coerceIn(1, 60))
+                    .copy(durationSec = voiceDurationSec(line.text), inner = line.inner)
                 WX_MSG_REDPACKET -> newMessages += message(WX_MSG_REDPACKET, "")
-                    .copy(amount = line.amount, note = line.note)
+                    .copy(
+                        amount = line.amount,
+                        note = line.note,
+                        shares = packetShares(chat, line, random),
+                    )
                 WX_MSG_TRANSFER -> newMessages += message(WX_MSG_TRANSFER, "")
                     .copy(amount = line.amount, note = line.note, targetName = line.targetName)
                 WX_MSG_LOCATION -> newMessages += message(WX_MSG_LOCATION, "")
                     .copy(targetName = line.targetName, note = line.note)
                 WX_MSG_QUOTE -> {
-                    val (quoteId, quoteName) = if (line.quoteSender == null) "" to "" else senderOf(line.quoteSender)
+                    val declared = line.quoteSender
+                    val (quoteId, quoteName) = when {
+                        // Inverted quote in a single-chat AI reply: the quoted person is the
+                        // user — or whichever earlier message the quoted text matches.
+                        inverted -> quotedSenderFromHistory(line.quoteText) ?: (WX_ME to myName)
+                        declared != null -> senderOf(declared)
+                        else -> quotedSenderFromHistory(line.quoteText)
+                            ?: (if (aiReply && chat.type != WX_CHAT_GROUP) WX_ME to myName else "" to "")
+                    }
                     newMessages += message(WX_MSG_QUOTE, line.text).copy(
                         quoteSenderId = quoteId,
-                        quoteSenderName = quoteName.ifBlank { line.quoteSender.orEmpty() },
+                        quoteSenderName = quoteName.ifBlank { declared.orEmpty() },
                         quoteText = line.quoteText,
                     )
                 }
             }
         }
         return newMessages
+    }
+
+    /**
+     * 旧版 AI 回复遗留的错误数据修复（读取时执行，幂等）：
+     *  - 私聊里 AI 把发送人写成用户的消息（`senderName` 非空；手发与 AI 代发都为空）改回窗口对方；
+     *    其中被引用者缺失的引用行同时补上被引用者（按原话在窗口里找到的发送人，否则用户）。
+     *  - 视频通话里整行只有括号动作的 AI 台词行直接移除——它原本就不该作为一条气泡存在。
+     * 正文导入的消息（[WechatData.storyImports] 记录过的 id）不动：正文里的 `{{wxMe}}` 是合法的。
+     */
+    fun normalizeLegacy(data: WechatData): WechatData {
+        val myName = data.userInfo.nickname.ifBlank { "User" }
+        val storyIds = data.storyImports.flatMap { it.messageIds }.toHashSet()
+        var changed = false
+        val chats = data.chats.map { chat ->
+            if (chat.type != WX_CHAT_SINGLE) return@map chat
+            var chatChanged = false
+            val kept = mutableListOf<WxMessage>()
+            for (msg in chat.messages) {
+                if (msg.fromAi && msg.id !in storyIds) {
+                    // 通话里的纯动作台词行：不落一条静默气泡（与新的解析兜底一致）。
+                    // act 非空的是动作/道具行（文本本身就是 [prop:…] 或动作句），不是误写的
+                    // 静默台词——尤其 [prop:戳一戳:2] 整串都在方括号里，不能当纯动作删掉。
+                    if (msg.callId != null && msg.act == null && msg.type == WX_MSG_TEXT &&
+                        WechatReplyParser.isActionOnlySpeech(msg.text)
+                    ) {
+                        chatChanged = true
+                        continue
+                    }
+                    // 手机回复的 AI 只扮演对方：把用户当发送人的行改回对方。
+                    if (msg.senderId == WX_ME && msg.senderName.isNotBlank() && chat.contactId.isNotBlank()) {
+                        chatChanged = true
+                        var fixed = msg.copy(senderId = chat.contactId, senderName = "")
+                        if (fixed.type == WX_MSG_QUOTE && fixed.quoteSenderId.isBlank()) {
+                            val quotedText = fixed.quoteText.trim()
+                            val hit = if (quotedText.isEmpty()) null else kept.lastOrNull {
+                                it.type != WX_MSG_SYSTEM && it.text.trim() == quotedText
+                            }
+                            val (qId, qName) = when {
+                                hit == null || hit.senderId == WX_ME -> WX_ME to myName
+                                hit.senderId.isNotBlank() ->
+                                    hit.senderId to (data.contact(hit.senderId)?.displayName() ?: hit.senderName)
+                                else -> "" to hit.senderName
+                            }
+                            fixed = fixed.copy(quoteSenderId = qId, quoteSenderName = qName)
+                        }
+                        kept += fixed
+                        continue
+                    }
+                }
+                kept += msg
+            }
+            if (chatChanged) {
+                changed = true
+                chat.copy(messages = kept)
+            } else {
+                chat
+            }
+        }
+        return if (changed) data.copy(chats = chats) else data
+    }
+
+    /**
+     * 群聊红包的拼手气份额：份数写在行里（`金额元|份数|留言`），没写就是 1 份，夹在群人数内；
+     * 单聊不拆。红包落库瞬间调用一次，之后一切（AI 抢红包、用户点、领取详情）只读这份序列。
+     * 金额不够每份 1 分时退化为一份整额（[WechatWalletOps.luckyShares] 拆不出时兜底）。
+     */
+    private fun packetShares(
+        chat: WxChat,
+        line: WechatReplyParser.ParsedLine,
+        random: kotlin.random.Random,
+    ): List<Long> {
+        if (chat.type != WX_CHAT_GROUP) return emptyList()
+        val cents = WechatWalletOps.centsOf(line.amount) ?: return emptyList()
+        val members = chat.memberIds.size.coerceAtLeast(1)
+        val count = (if (line.count > 0) line.count else 1).coerceIn(1, members)
+        return WechatWalletOps.luckyShares(cents, count, random).ifEmpty { listOf(cents) }
     }
 
     // ----------------------------------------------------------------------
@@ -151,6 +289,8 @@ object WechatReplyAssembler {
         val unroutedMoments: Int = 0,
         /** What each skipped moments line was, for the notice ([WechatMomentsOps.SkippedLine]). */
         val skippedMoments: List<WechatMomentsOps.SkippedLine> = emptyList(),
+        /** 正文某块写了一行 `[视频来电]`：要落到 [WechatData.pendingVideoCall] 的待处理来电。 */
+        val pendingVideoCall: WxPendingCall? = null,
     )
 
     /**
@@ -170,6 +310,197 @@ object WechatReplyAssembler {
      * moves — forward or back — the clock moves with it. The first sync ever also realigns once
      * unconditionally, retiring the real-clock seed older builds wrote into `nowMillis`.
      */
+    /**
+     * 动作行（`[领取红包]` / `[收转账]` / `[退转账]` / `[抢红包]名字…`）→ 落地动作列表。
+     * 整额红包 / 转账的目标 = 本窗口里「我」发的、还没被处理的：**一个动作行对应一条，
+     * 同一个回复里写多行就按从新到旧依次消费**（先把两条都处理掉）；负载可以写金额
+     * （「66.66」）或备注片段来指定处理哪条，指定了却匹配不上就忽略这一行。群聊拼手气
+     * 红包（有份额）的多行动作行都落在同一条上补抢，且不限发送人，例外。
+     * 金额不在这里定：拼手气份额发送时已随机拆好，领取只按先后对号入座。
+     */
+    fun actionsFromLines(
+        chat: WxChat,
+        data: WechatData,
+        lines: List<WechatReplyParser.ParsedLine>,
+    ): List<ResolvedAction> {
+        if (lines.none { it.action.isNotEmpty() }) return emptyList()
+        val members = WechatPromptKit.chatMembers(chat).mapNotNull { data.contact(it) }
+        fun contactOf(name: String): WxContact? =
+            members.firstOrNull { it.displayName() == name || it.nickname == name }
+        fun resolve(name: String?): Pair<String, String> {
+            val clean = name?.trim().orEmpty()
+            if (clean.isEmpty()) return "" to ""
+            val contact = contactOf(clean)
+            return (contact?.id ?: "") to (contact?.displayName() ?: clean)
+        }
+        // 本回复内已认领目标的 id：领取与转账各一个池，按新到旧依次消费；群红包记已排队的
+        // 名单（多行动作行加起来不能超过份额，同一成员也不重复领）。
+        val consumedPackets = mutableSetOf<String>()
+        val consumedTransfers = mutableSetOf<String>()
+        val queuedClaims = mutableMapOf<String, MutableSet<String>>()
+        val myName = data.userInfo.nickname.trim()
+        fun pick(candidates: List<WxMessage>, payload: String, consumed: MutableSet<String>): WxMessage? {
+            val free = candidates.filter { it.id !in consumed }.reversed()
+            if (free.isEmpty()) return null
+            if (payload.isBlank()) return free.first()
+            val cents = WechatWalletOps.centsOf(payload)
+            // 写了金额按金额挑，写了别的按备注 / 收款人包含挑；都匹配不上就不猜。
+            return free.firstOrNull { cents != null && WechatWalletOps.centsOf(it.amount) == cents } ?:
+                free.firstOrNull { it.note.contains(payload) || it.targetName.contains(payload) }
+        }
+        val out = mutableListOf<ResolvedAction>()
+        for (line in lines) {
+            if (line.action.isEmpty()) continue
+            when (line.action) {
+                WX_ACTION_CLAIMED -> {
+                    // 群聊拼手气（有份额）：同一回复的多行动作行都补抢最新那条没抢完的
+                    // （消息列表里最后一条符合条件的），不管谁发的；负载是抢红包的成员名单
+                    // （按先后依次领剩余份额）。{{user}} 抢不抢由用户自己点：名单里解析出
+                    // 「我」的名字就跳过、不占名额；已抢过的（含本回复前面几行写过的）不再领。
+                    val groupPacket = chat.messages.lastOrNull {
+                        it.type == WX_MSG_REDPACKET &&
+                            it.shares.isNotEmpty() && it.actionState.isEmpty() && it.claims.size < it.shares.size
+                    }
+                    if (groupPacket != null) {
+                        val claimed = groupPacket.claims.map { it.contactId.ifBlank { it.name } }.toMutableSet()
+                        val queued = queuedClaims.getOrPut(groupPacket.id) { mutableSetOf() }
+                        for (name in namesOf(line.text)) {
+                            if (queued.size + groupPacket.claims.size >= groupPacket.shares.size) break
+                            val (id, shown) = resolve(name)
+                            if (id == WX_ME || name.trim() == myName) continue
+                            val key = id.ifBlank { name.trim() }
+                            if (key.isBlank() || !claimed.add(key) || !queued.add(key)) continue
+                            out += ResolvedAction(WX_ACTION_CLAIMED, groupPacket.id, id, shown)
+                        }
+                        continue
+                    }
+                    // 无份额红包（单聊，或旧群里发的整额红包）：一个动作行对应一条。
+                    val candidates = chat.messages.filter {
+                        it.senderId == WX_ME && it.type == WX_MSG_REDPACKET && it.actionState.isEmpty() && it.shares.isEmpty()
+                    }
+                    val target = pick(candidates, line.text, consumedPackets) ?: continue
+                    consumedPackets += target.id
+                    if (chat.type == WX_CHAT_GROUP) {
+                        // 整额的群红包（历史数据）：负载写名字就按名字抢，没写就一条匿名领取。
+                        val names = namesOf(line.text).ifEmpty { listOf("") }
+                        names.forEach { name ->
+                            val (id, shown) = resolve(name.ifBlank { null })
+                            out += ResolvedAction(WX_ACTION_CLAIMED, target.id, id, shown)
+                        }
+                    } else {
+                        val shown = data.contact(chat.contactId)?.displayName().orEmpty()
+                            .ifBlank { resolve(line.text.ifBlank { null }).second }
+                        out += ResolvedAction(WX_ACTION_CLAIMED, target.id, chat.contactId, shown)
+                    }
+                }
+                WX_ACTION_ACCEPTED, WX_ACTION_RETURNED -> {
+                    val candidates = chat.messages.filter {
+                        it.senderId == WX_ME && it.type == WX_MSG_TRANSFER && it.actionState.isEmpty()
+                    }
+                    val target = pick(candidates, line.text, consumedTransfers) ?: continue
+                    consumedTransfers += target.id
+                    // 收/退转账：负载写了名字就按名字（群聊定向转账），没写就按转账收款人，
+                    // 再兜底单聊对方。
+                    val name = line.text.takeIf { it.isNotBlank() && contactOf(it) != null }
+                        ?: target.targetName
+                    val (id, shown) = resolve(name.ifBlank { null })
+                    out += ResolvedAction(line.action, target.id, id.ifBlank { chat.contactId }, shown)
+                }
+            }
+        }
+        return out
+    }
+
+    /** 名单负载：`张三、李四` / `张三|李四` / `张三, 李四` / 空格分隔都收。 */
+    private fun namesOf(payload: String): List<String> =
+        payload.split('|', '｜', '、', ',', '，', ' ', '\t').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /**
+     * 把 [actions] 写回 [chatId] 窗口里对应的消息：红包追加 [WxPacketClaim]（金额按剩余
+     * 份额对号入座，份额拆满即整条标记已领取；没有份额的单聊红包领取一次即满），
+     * 转账直接写状态。同一条消息的多个动作按顺序叠。
+     */
+    fun applyActions(data: WechatData, chatId: String, actions: List<ResolvedAction>): WechatData {
+        if (actions.isEmpty()) return data
+        return data.copy(
+            chats = data.chats.map { chat ->
+                if (chat.id != chatId) chat else chat.copy(
+                    messages = chat.messages.map { msg ->
+                        val mine = actions.filter { it.targetMessageId == msg.id }
+                        if (mine.isEmpty()) msg else mine.fold(msg) { acc, action ->
+                            when (action.kind) {
+                                WX_ACTION_CLAIMED -> {
+                                    val index = acc.claims.size
+                                    val cents = acc.shares.getOrNull(index)
+                                        ?: WechatWalletOps.centsOf(acc.amount) ?: 0L
+                                    acc.copy(
+                                        claims = acc.claims + WxPacketClaim(action.contactId, action.contactName.ifBlank { "?" }, cents),
+                                        actionState = if (acc.shares.isEmpty() || index + 1 >= acc.shares.size) WX_ACTION_CLAIMED else acc.actionState,
+                                    )
+                                }
+                                WX_ACTION_ACCEPTED -> acc.copy(actionState = WX_ACTION_ACCEPTED)
+                                WX_ACTION_RETURNED -> acc.copy(actionState = WX_ACTION_RETURNED)
+                                else -> acc
+                            }
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    /**
+     * 我点一条群里的拼手气红包（[WechatViewModel.claimRedpacket] 的落地变换，纯函数可测）：
+     * 没抢完就按先后领下一份（金额取自 [WxMessage.shares]，追加 [WxPacketClaim]，领满整条
+     * 标已领取），并插一条系统行告诉模型我抢到了多少；已抢完且没我的份 → 只插一条
+     * 「手慢了」的系统行（这条红包后面已有同文案的不重复插）。我发的、整额红包、系统行
+     * 已插过的不动。系统行盖 [nowMillis]（手机时钟），与用户动作的其他落地一致，是手机侧
+     * 的记录、不随正文楼层重读消失。
+     *
+     * [claimedNotice] / [missedNotice] 由调用方按 i18n 拼（发件人显示名与金额在这里才解得
+     * 出），返回拼好的文案；文案不入库的场合（重复点击、我发的）不会调用它们。
+     */
+    fun claimByMe(
+        data: WechatData,
+        chatId: String,
+        messageId: String,
+        claimedNotice: (sender: String, cents: Long) -> String,
+        missedNotice: (sender: String) -> String,
+        nowMillis: Long,
+    ): WechatData {
+        val chat = data.chats.firstOrNull { it.id == chatId } ?: return data
+        val message = chat.messages.firstOrNull { it.id == messageId } ?: return data
+        if (message.senderId == WX_ME || message.type != WX_MSG_REDPACKET || message.shares.isEmpty()) return data
+        val sender = data.contact(message.senderId)?.displayName() ?: message.senderName.ifBlank { "?" }
+        val full = message.actionState == WX_ACTION_CLAIMED || message.claims.size >= message.shares.size
+        if (full) {
+            // 抢完了：没我的份才提示手慢，且同一条红包后面已有同文案的系统行就不再插。
+            if (message.claims.any { it.contactId == WX_ME }) return data
+            val notice = missedNotice(sender)
+            val after = chat.messages.dropWhile { it.id != messageId }.drop(1)
+            if (after.any { it.type == WX_MSG_SYSTEM && it.text == notice }) return data
+            return data.copy(chats = data.chats.map {
+                if (it.id != chatId) it else chat.copy(messages = it.messages + WxMessage(
+                    id = newId(), senderId = "", type = WX_MSG_SYSTEM, text = notice, createdAtMillis = nowMillis,
+                ))
+            })
+        }
+        // 没抢完：领下一份（对号入座），领满整条标已领取，再插「我抢到了」的系统行。
+        val cents = message.shares[message.claims.size]
+        val updated = message.copy(
+            claims = message.claims + WxPacketClaim(WX_ME, data.userInfo.nickname.ifBlank { "User" }, cents),
+            actionState = if (message.claims.size + 1 >= message.shares.size) WX_ACTION_CLAIMED else message.actionState,
+        )
+        val notice = claimedNotice(sender, cents)
+        return data.copy(chats = data.chats.map {
+            if (it.id != chatId) it else chat.copy(
+                messages = chat.messages.map { if (it.id == messageId) updated else it } + WxMessage(
+                    id = newId(), senderId = "", type = WX_MSG_SYSTEM, text = notice, createdAtMillis = nowMillis,
+                ),
+            )
+        })
+    }
+
     fun mergeStory(data: WechatData, messages: List<ChatMessage>, mediaTier: String? = null): StoryMerge {
         val scan = scanStoryTime(messages)
         val storyTime = scan.latestTag ?: 0L
@@ -240,6 +571,9 @@ object WechatReplyAssembler {
         var unroutedMoments = 0
         val skippedMoments = mutableListOf<WechatMomentsOps.SkippedLine>()
         var addedMomentPosts = 0
+        var actionsApplied = false
+        // 正文里 [视频来电] 动作行的落点（一个回复至多记一通；同一时间本来就至多一条待处理来电）。
+        var incomingCall: WxPendingCall? = null
         // The feed as the floors so far have built it: each floor's interactions reach the
         // posts the floors before it created, never the ones it writes itself.
         var feedMoments = moments
@@ -259,8 +593,20 @@ object WechatReplyAssembler {
                 val (window, isNew) = routed
                 // Times resolve against this floor's own tag, not the window's last message.
                 val lines = WechatReplyParser.parseBlock(block)
+                // [视频来电] 动作行不产生消息：私聊块里写它 = 对方发起视频通话，置待处理
+                // 来电标记（调用方写 pendingVideoCall，接听才建通话）。群聊块里不识别。
+                val callLine = lines.firstOrNull { it.action == WX_ACTION_VIDEO_CALL }
+                if (callLine != null && window.type == WX_CHAT_SINGLE && incomingCall == null) {
+                    incomingCall = WxPendingCall(
+                        id = "call-${newId()}",
+                        contactId = window.contactId,
+                        createdAtMillis = floorTime,
+                    )
+                }
                 var fresh = messagesFromLines(
-                    window, data, lines, floorTime, clampToWindow = false,
+                    // Action lines (claim red packets / accept & return transfers / grab red packets) do not produce messages,
+                    // they only write back status — same semantics as phone replies (WechatComms.appendReply).
+                    window, data, lines.filter { it.action.isEmpty() }, floorTime, clampToWindow = false,
                     // A block dated with the evening it started in but written after midnight
                     // must not land before the message it answers.
                     shiftMs = WechatReplyParser.midnightShiftMs(
@@ -269,10 +615,28 @@ object WechatReplyAssembler {
                     mediaTier = mediaTier,
                 )
                 if (fresh.isEmpty()) {
+                    // 纯通话动作块（只有 [视频来电] / [挂断]，没有消息行）：标记已置，不算未路由。
+                    if (lines.any { it.action == WX_ACTION_VIDEO_CALL || it.action == WX_ACTION_HANG_UP }) continue
                     unrouted++
                     continue
                 }
                 earlierPictures[floor.id]?.let { spare -> fresh = fresh.map { reusePicture(it, spare) } }
+                // 模型有时把窗口最近几行原样搬回块里：发送人和内容（折叠空白后）都与窗口
+                // 最近 20 条中某条完全相同的新文本消息直接丢弃。4 个字以内的短消息（「嗯」
+                // 「哈哈」）真人也会连发，媒体消息（两条相同的图片行是合法行为）不参与。
+                fun copyKey(m: WxMessage): String? {
+                    if (m.type != WX_MSG_TEXT) return null
+                    val text = m.text.trim().replace(WHITESPACE_RUN, " ")
+                    if (text.length < 5) return null
+                    return "${m.senderId}|$text"
+                }
+                val seen = window.messages.takeLast(20).mapNotNull { copyKey(it) }.toMutableSet()
+                fresh = fresh.filter { m -> copyKey(m)?.let { seen.add(it) } ?: true }
+                if (fresh.isEmpty()) {
+                    if (lines.any { it.action == WX_ACTION_VIDEO_CALL || it.action == WX_ACTION_HANG_UP }) continue
+                    unrouted++
+                    continue
+                }
                 if (isNew) chats = chats + window
                 chats = chats.map {
                     if (it.id != window.id) it else it.copy(messages = it.messages + fresh, unread = it.unread + fresh.size)
@@ -284,6 +648,16 @@ object WechatReplyAssembler {
                 media += fresh.filter {
                     (it.type == WX_MSG_IMAGE || it.type == WX_MSG_VIDEO) && it.mediaStatus == WX_MEDIA_PENDING
                 }.map { window.id to it.id }
+                // Action lines land the same way phone replies do: claims take shares in order
+                // against the window as it stands (this block's own messages included).
+                if (lines.any { it.action.isNotEmpty() }) {
+                    val chatNow = chats.firstOrNull { it.id == window.id } ?: window
+                    val actions = actionsFromLines(chatNow, data, lines)
+                    if (actions.isNotEmpty()) {
+                        chats = applyActions(base.copy(chats = chats), window.id, actions).chats
+                        actionsApplied = true
+                    }
+                }
             }
             // The same floor's moments: posts by contacts, likes and comments on the feed as
             // it stands. A floor never interacts with what it itself wrote.
@@ -327,9 +701,9 @@ object WechatReplyAssembler {
         // Whatever the floors built up to stands; the intermediate states fed the next floor only.
         val finalMoments = feedMoments
         val momentsUnread = data.momentsUnread + addedMomentPosts
-        val changed = stale.isNotEmpty() || addedPerChat.isNotEmpty() || imports.size != data.storyImports.size ||
+        val changed = stale.isNotEmpty() || addedPerChat.isNotEmpty() || actionsApplied || imports.size != data.storyImports.size ||
             nowMillis != data.nowMillis || clockMigrated != data.clockMigrated || storyTime != data.storyTimeMillis ||
-            finalMoments != data.moments || momentsUnread != data.momentsUnread
+            finalMoments != data.moments || momentsUnread != data.momentsUnread || incomingCall != null
         val merged = data.copy(
             chats = chats,
             moments = finalMoments,
@@ -341,6 +715,7 @@ object WechatReplyAssembler {
         )
         return StoryMerge(
             merged, changed, addedPerChat, unrouted, media, momentMedia, unroutedMoments, skippedMoments,
+            incomingCall,
         )
     }
 
@@ -509,6 +884,20 @@ object WechatReplyAssembler {
     }
 
     // ----------------------------------------------------------------------
+    // 写回时间的目标楼层（手动设置时间 / AI 生成时间的共用落点）
+    // ----------------------------------------------------------------------
+
+    /**
+     * The floor a written-back `<CurrentDateTime>` tag lands on: the last AI floor, trailing
+     * user floors skipped. The greeting is a Character floor too, so a story that never got
+     * past it is dated by writing the tag onto the greeting ([scanStoryTime] reads the same
+     * set of floors — the two can't drift apart). Null when the session has no AI floor at
+     * all: the clock-only path stays as it is.
+     */
+    fun timeTargetFloor(messages: List<ChatMessage>): ChatMessage? =
+        messages.lastOrNull { it.role == MessageRole.Character }
+
+    // ----------------------------------------------------------------------
     // The user's own edits to a window
     // ----------------------------------------------------------------------
 
@@ -543,6 +932,18 @@ object WechatReplyAssembler {
     }
 
     /**
+     * 「我」发出的语音条（聊天窗口的语音按钮 → 输入这段语音说的话，[WechatViewModel.sendVoiceMessage]
+     * 落档）。时长和联系人的语音同一口径（每 4 字 1 秒，1~60 秒）；「我」没有绑定音色，
+     * 点开只展开文字、不走 TTS。
+     */
+    fun userVoiceMessage(data: WechatData, id: String, text: String, createdAtMillis: Long): WxMessage =
+        userMessage(data, id, text, createdAtMillis)
+            .copy(type = WX_MSG_VOICE, durationSec = voiceDurationSec(text))
+
+    /** 语音条时长（秒）：每 4 字 1 秒，夹在 1~60 秒。联系人与「我」的语音同一口径。 */
+    fun voiceDurationSec(text: String): Int = (text.length / 4).coerceIn(1, 60)
+
+    /**
      * The phone with the message [messageId] of the window [chatId] saying [text] instead.
      * [inner] rewrites the withheld thought too; null leaves it alone, blank clears it.
      */
@@ -552,10 +953,16 @@ object WechatReplyAssembler {
         messageId: String,
         text: String,
         inner: String? = null,
+        /** 道具连发合并时同步更新 act 的次数（`prop:戳一戳:3`）；null = 不动。 */
+        act: String? = null,
     ): WechatData = data.copy(
         chats = data.chats.map { chat ->
             if (chat.id != chatId) chat else chat.copy(messages = chat.messages.map {
-                if (it.id != messageId) it else it.copy(text = text, inner = inner ?: it.inner)
+                if (it.id != messageId) it else it.copy(
+                    text = text,
+                    inner = inner ?: it.inner,
+                    act = act ?: it.act,
+                )
             })
         },
     )
@@ -571,7 +978,213 @@ object WechatReplyAssembler {
         storyImports = data.storyImports.map { it.copy(messageIds = it.messageIds - messageId) },
     )
 
+    // ----------------------------------------------------------------------
+    // 视频通话（docs/WECHAT_VIDEO_CALL_DESIGN.md）：通话消息 / 来电 / 帧的文档变换（纯函数）
+    // ----------------------------------------------------------------------
+
+    /**
+     * 普通私聊回复里写了 `[视频来电]` 时是否该置待处理来电：单聊窗口 + 档位支持通话
+     * （文字版 / 生图版；视频版没有通话，群聊不支持通话）。通话轮次的通话规则明确禁止
+     * 写这一行，调用方也不会把通话轮次交到这里。
+     */
+    fun acceptsIncomingCall(
+        chat: WxChat,
+        mediaTier: String,
+        lines: List<WechatReplyParser.ParsedLine>,
+    ): Boolean = chat.type == WX_CHAT_SINGLE &&
+        tierSupportsCall(mediaTier) &&
+        lines.any { it.action == WX_ACTION_VIDEO_CALL }
+
+    /**
+     * 正文来了 `[视频来电]`：[call] 落 [WechatData.pendingVideoCall]。同一时间至多一条，
+     * 新来电顶替旧来电——被顶替的旧来电在它的私聊里落一条「未接来电」系统记录
+     * （[missedText]，不带 callId：无内容可看，不可点击）。
+     */
+    fun withIncomingCall(data: WechatData, call: WxPendingCall, missedText: String): WechatData {
+        if (data.pendingVideoCall?.id == call.id) return data
+        val old = data.pendingVideoCall
+        val chats = if (old == null) data.chats else data.chats.map { chat ->
+            if (chat.type == WX_CHAT_SINGLE && chat.contactId == old.contactId) {
+                chat.copy(messages = chat.messages + WxMessage(
+                    id = newId(), senderId = "", type = WX_MSG_SYSTEM, text = missedText,
+                    createdAtMillis = data.nowMillis,
+                ))
+            } else {
+                chat
+            }
+        }
+        return data.copy(chats = chats, pendingVideoCall = call)
+    }
+
+    /** 清掉待处理来电（接听建了通话，或用户拒接）；[missedText] 非空时落「未接来电」记录。 */
+    fun withoutPendingCall(data: WechatData, missedText: String = ""): WechatData {
+        val old = data.pendingVideoCall ?: return data
+        val chats = if (missedText.isEmpty()) data.chats else data.chats.map { chat ->
+            if (chat.type == WX_CHAT_SINGLE && chat.contactId == old.contactId) {
+                chat.copy(messages = chat.messages + WxMessage(
+                    id = newId(), senderId = "", type = WX_MSG_SYSTEM, text = missedText,
+                    createdAtMillis = data.nowMillis,
+                ))
+            } else {
+                chat
+            }
+        }
+        return data.copy(chats = chats, pendingVideoCall = null)
+    }
+
+    /**
+     * AI 显式声明的帧生成完（或失败）后落库：带 [callId] 的 image 消息追加进私聊
+     * （通话页渲染成背景而非气泡，私聊列表过滤通话内容消息）；时间不早于窗口已有消息
+     * （帧生成落在台词之后）。[xrayPrompt] = AI 在画面行里写的透视提示词（非空时记在
+     * 帧消息上，历史注入里原样带回给模型）。
+     */
+    fun withCallFrame(
+        data: WechatData,
+        chatId: String,
+        callId: String,
+        prompt: String,
+        declare: String,
+        path: String,
+        format: String,
+        error: String,
+        status: String,
+        xrayPrompt: String? = null,
+    ): WechatData {
+        val chat = data.chat(chatId) ?: return data
+        val createdAt = maxOf(data.nowMillis, chat.messages.maxOfOrNull { it.createdAtMillis } ?: 0L)
+        val frame = WxMessage(
+            id = newId(),
+            senderId = chat.contactId,
+            senderName = data.contact(chat.contactId)?.displayName().orEmpty(),
+            type = WX_MSG_IMAGE,
+            // 帧消息的 text 与普通图片消息同构（原始 tag），declare 存中文简述：formatHistory
+            // 与预设模式楼层还原照常工作。
+            text = WechatReplyParser.mediaTag(WX_MSG_IMAGE, prompt),
+            declare = declare,
+            mediaStatus = status,
+            mediaPath = path,
+            mediaFormat = format.ifBlank { "png" },
+            mediaError = error,
+            createdAtMillis = createdAt,
+            fromAi = true,
+            callId = callId,
+            xrayPrompt = xrayPrompt.orEmpty(),
+        )
+        return data.copy(chats = data.chats.map {
+            if (it.id != chatId) it else it.copy(messages = it.messages + frame)
+        })
+    }
+
+    /**
+     * 一帧落定（声明帧或兜底续帧）：更新 [WxVideoCall.lastFramePath]，并把路径追加进
+     * [WxVideoCall.framePaths]（按完成先后），供通话页左右滑动回看。兜底续帧仍不落消息、
+     * 不进上下文；这里只是让用户能看到它。[xrayPath] 非空 = 这帧的透视同时完成
+     * （2026-12-21 通话三期）：[WxVideoCall.xrayFramePaths] 追加同位元素，保持两列平行
+     * （无透视的帧占位空串）。
+     */
+    fun withCallLastFrame(data: WechatData, callId: String, path: String, xrayPath: String? = null): WechatData =
+        data.copy(
+            videoCalls = data.videoCalls.map {
+                if (it.id != callId) it
+                else it.copy(
+                    lastFramePath = path,
+                    framePaths = it.framePaths + path,
+                    xrayFramePaths = it.xrayFramePaths + xrayPath.orEmpty(),
+                )
+            },
+        )
+
+    /**
+     * 某帧的透视图生成完（2026-12-21 通话三期）：把路径写进 [WxVideoCall.xrayFramePaths]
+     * 的最后一格（主帧落定时已占位空串，透视串行生成在后）。两列长度不齐（旧数据）先补齐。
+     */
+    fun withCallXrayFrame(data: WechatData, callId: String, xrayPath: String): WechatData = data.copy(
+        videoCalls = data.videoCalls.map {
+            if (it.id != callId) it
+            else {
+                val xrays = it.xrayFramePaths.toMutableList()
+                while (xrays.size < it.framePaths.size) xrays += ""
+                if (xrays.isNotEmpty()) xrays[xrays.size - 1] = xrayPath
+                it.copy(xrayFramePaths = xrays)
+            }
+        },
+    )
+
+    /**
+     * 建一场通话（接听瞬间）：[WxVideoCall] 进 [WechatData.videoCalls]，同一条私聊里随后
+     * 的通话消息都带它的 id。
+     */
+    fun withNewCall(data: WechatData, call: WxVideoCall): WechatData = data.copy(
+        videoCalls = data.videoCalls + call,
+    )
+
+    /**
+     * 结束一场通话：起止与时长写回记录，并在私聊里落「通话时长 mm:ss」系统记录行
+     * （[durationText]，带 callId 可点击进快照页）。通话已不在文档里（异常路径）原样返回。
+     *
+     * [endedAtMillis] 是记录行在故事时间线上的时刻（调用方给：= 手机当前时钟，普通消息同一
+     * 来源），[durationSec] 是真实通话秒数——两者独立：时长是给人看的秒表数字，不参与时钟
+     * 推导（早先按 `endedAt - startedAt` 反推，会把故事时间差当成通话时长，已废）。
+     */
+    fun withEndedCall(
+        data: WechatData,
+        callId: String,
+        endedAtMillis: Long,
+        durationText: String,
+        durationSec: Int,
+    ): WechatData {
+        val call = data.videoCalls.firstOrNull { it.id == callId } ?: return data
+        // 幂等：该通话已有「通话时长」系统记录就不重复追加（挂断时内存先乐观落一条、
+        // 随后异步落盘可能对同一场通话再跑一次 transform——2026-12-22）。
+        val hasRecord = data.chats.any { chat ->
+            chat.type == WX_CHAT_SINGLE && chat.contactId == call.contactId &&
+                chat.messages.any { it.callId == callId && it.type == WX_MSG_SYSTEM }
+        }
+        val record = WxMessage(
+            id = newId(), senderId = "", type = WX_MSG_SYSTEM, text = durationText,
+            createdAtMillis = maxOf(endedAtMillis, call.startedAtMillis), callId = callId,
+        )
+        return data.copy(
+            videoCalls = data.videoCalls.map {
+                if (it.id != callId) it else it.copy(endedAtMillis = endedAtMillis, durationSec = durationSec)
+            },
+            chats = if (hasRecord) data.chats else data.chats.map {
+                if (it.type == WX_CHAT_SINGLE && it.contactId == call.contactId) {
+                    it.copy(messages = it.messages + record)
+                } else {
+                    it
+                }
+            },
+        )
+    }
+
     private fun newId(): String = "wx-${System.currentTimeMillis()}-${UUID.randomUUID().toString().substring(0, 6)}"
+
+    /**
+     * 进程被杀的通话收尾：通话进行中 app 进程直接被杀，挂断回执（「通话时长」记录行，
+     * [withEndedCall]）没机会写，而通话内容只在通话页 / 快照显示（普通私聊列表把带 callId
+     * 的消息过滤掉）——重启后私聊只剩一个红点，整场通话没有入口。绑定会话读档时跑这里：
+     * `endedAtMillis == 0`（从未正常结束）的通话按「已结束」收尾，落一条可点击的记录行
+     * （→ 快照页，帧与台词都在）。
+     *
+     * 时长按手机时钟上这场通话最后一条消息的时刻兜底算（真实流逝的秒数已随进程丢失）；
+     * 一条消息都没有（接通即被杀）落 00:00。已有记录行的通话不动（防重跑重复落）。
+     */
+    fun closeStaleCalls(data: WechatData, durationText: (Int) -> String): WechatData {
+        val stale = data.videoCalls.filter { it.endedAtMillis == 0L }
+        if (stale.isEmpty()) return data
+        var out = data
+        for (call in stale) {
+            val chat = out.chats.firstOrNull { it.type == WX_CHAT_SINGLE && it.contactId == call.contactId }
+            val callMessages = chat?.messages?.filter { it.callId == call.id }.orEmpty()
+            if (callMessages.any { it.type == WX_MSG_SYSTEM }) continue
+            val lastActivity = callMessages.maxOfOrNull { it.createdAtMillis } ?: 0L
+            val endedAt = maxOf(call.startedAtMillis, lastActivity)
+            val durationSec = ((endedAt - call.startedAtMillis).coerceAtLeast(0L) / 1000L).toInt()
+            out = withEndedCall(out, call.id, endedAtMillis = endedAt, durationText = durationText(durationSec), durationSec = durationSec)
+        }
+        return out
+    }
 
     /** Text/media segmentation of one reply line. */
     private sealed class MediaSegment {
@@ -580,11 +1193,52 @@ object WechatReplyAssembler {
         data class Tag(val originalTag: String, val isVideo: Boolean, val declare: String) : MediaSegment()
     }
 
+    /** 画面/declare 结构方括号标签：不算动作段（媒体扫描照常处理）。 */
+    private val STRUCTURAL_SQUARE_TAG =
+        Regex("""^\[/?(?:image|img|video|img_Declare|video_Declare|pic_Declare)]$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 台词里的动作中括号段 `[动作/神态]`（通话新格式，一行可有多个、夹在语气段之间）：
+     * 按方括号配对找出所有非结构标签区间（包住嵌套，如 `[想发[image]又算了]` 整体算一个
+     * 动作段）；媒体标签扫描跳过这些区间，动作文字里的方括号不会被当成媒体标签（2026-12-22）。
+     */
+    private fun actionBracketSpans(text: String): List<IntRange> {
+        val spans = mutableListOf<IntRange>()
+        var i = 0
+        while (i < text.length) {
+            if (text[i] != '[') {
+                i++
+                continue
+            }
+            var depth = 0
+            var j = i
+            while (j < text.length) {
+                when (text[j]) {
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) break
+                    }
+                }
+                j++
+            }
+            if (j >= text.length) {
+                i++
+                continue
+            }
+            val bracket = text.substring(i, j + 1)
+            if (!STRUCTURAL_SQUARE_TAG.matches(bracket)) spans += i..j
+            i = j + 1
+        }
+        return spans
+    }
+
     private fun splitMediaSegments(text: String): List<MediaSegment> {
+        val actionSpans = actionBracketSpans(text)
         val tags = MediaTagScanner.scanMediaTagsMulti(
             text,
             listOf(DEFAULT_MEDIA_TAG_REGEX, DEFAULT_MEDIA_VIDEO_TAG_REGEX),
-        ).sortedBy { it.matchIndex }
+        ).filter { tag -> actionSpans.none { tag.matchIndex in it } }.sortedBy { it.matchIndex }
         if (tags.isEmpty()) {
             return if (text.isBlank()) emptyList() else listOf(MediaSegment.Text(text.trim()))
         }

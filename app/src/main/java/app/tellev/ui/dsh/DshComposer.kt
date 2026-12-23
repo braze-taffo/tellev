@@ -1,6 +1,7 @@
 package app.tellev.ui.dsh
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -65,6 +67,10 @@ fun DshComposer(
     canSend: Boolean,
     contextRatio: Float?,
     onSend: () -> Unit,
+    /** 长按发送键：重新生成最近回复；null = 无长按行为。 */
+    onSendLongPress: (() -> Unit)? = null,
+    /** 编辑框聚焦变化：宿主用它显隐快速回复 chips 行。 */
+    onEditorFocusChanged: (Boolean) -> Unit = {},
     onStop: () -> Unit,
     attachments: List<DshPendingAttachment> = emptyList(),
     onRemoveAttachment: (String) -> Unit = {},
@@ -133,7 +139,8 @@ fun DshComposer(
                             .fillMaxWidth()
                             .heightIn(min = 36.dp)
                             .padding(start = 14.dp, end = 8.dp)
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 4.dp)
+                            .onFocusChanged { onEditorFocusChanged(it.isFocused) },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = Dsh.textPrimary,
                             fontSize = 14.sp,
@@ -208,7 +215,7 @@ fun DshComposer(
                             ContextRing(contextRatio.coerceIn(0f, 1f), onOpenContext)
                             Spacer(Modifier.width(3.dp))
                         }
-                        SendOrStop(isGenerating, canSend, onSend, onStop)
+                        SendOrStop(isGenerating, canSend, onSend, onSendLongPress, onStop)
                     }
                 }
             }
@@ -292,15 +299,17 @@ private fun ContextRing(ratio: Float, onClick: () -> Unit) {
     }
 }
 
-/** 官方发送键：34 圆、button-info-fill 底、恒白箭头、disabled 0.4、translateY(-2px)。 */
+/** 官方发送键：34 圆、button-info-fill 底、恒白箭头、disabled 0.4、translateY(-2px)。长按 = 重新生成最近回复。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SendOrStop(
     isGenerating: Boolean,
     canSend: Boolean,
     onSend: () -> Unit,
+    onSendLongPress: (() -> Unit)?,
     onStop: () -> Unit,
 ) {
-    val enabled = if (isGenerating) true else canSend
+    val enabled = if (isGenerating) true else canSend || onSendLongPress != null
     val label = stringResource(if (isGenerating) R.string.chat_stop_generation else R.string.chat_send_message)
     // Send and Stop share a position, but represent different actions. Give
     // them separate semantics identities so accessibility never keeps Send
@@ -317,7 +326,11 @@ private fun SendOrStop(
                 contentDescription = label
                 role = androidx.compose.ui.semantics.Role.Button
             }
-            .clickable(enabled = enabled) { if (isGenerating) onStop() else onSend() },
+            .combinedClickable(
+                enabled = enabled,
+                onClick = { if (isGenerating) onStop() else if (canSend) onSend() },
+                onLongClick = if (onSendLongPress != null && !isGenerating) onSendLongPress else null,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

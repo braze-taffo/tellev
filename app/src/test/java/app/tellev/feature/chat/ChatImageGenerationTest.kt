@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.*
 import app.tellev.core.media.*
 import app.tellev.core.model.*
@@ -91,7 +92,7 @@ class ChatImageGenerationTest {
             assertEquals(1, novel.requests.size)
             assertEquals(0, comfy.requests.size)
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()

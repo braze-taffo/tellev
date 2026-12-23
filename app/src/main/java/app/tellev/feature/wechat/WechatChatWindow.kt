@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,8 +34,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -43,13 +48,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -74,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +91,7 @@ import app.tellev.R
 import app.tellev.LocalTellevGraph
 import app.tellev.core.media.MediaRecord
 import app.tellev.core.wechat.WX_ME
+import app.tellev.core.wechat.WX_MEDIA_DELETED
 import app.tellev.core.wechat.WX_MEDIA_DONE
 import app.tellev.core.wechat.WX_MEDIA_ERROR
 import app.tellev.core.wechat.WX_MEDIA_GENERATING
@@ -89,6 +99,14 @@ import app.tellev.core.wechat.WX_ACTION_ACCEPTED
 import app.tellev.core.wechat.WX_ACTION_CLAIMED
 import app.tellev.core.wechat.WX_ACTION_RETURNED
 import app.tellev.core.wechat.WX_CHAT_GROUP
+import app.tellev.core.wechat.WX_CHAT_SINGLE
+import app.tellev.core.tts.TtsPlayPhase
+import app.tellev.core.tts.TtsTextCleaner
+import app.tellev.feature.tts.TtsEmotionSlider
+import app.tellev.feature.tts.TtsVoxCpm2Sliders
+import app.tellev.feature.tts.TtsWaveBars
+import app.tellev.feature.tts.ttsEmotionLabel
+import app.tellev.feature.tts.ttsErrorMessage
 import app.tellev.core.wechat.WX_MSG_IMAGE
 import app.tellev.core.wechat.WX_MSG_SYSTEM
 import app.tellev.core.wechat.WX_MSG_LOCATION
@@ -99,7 +117,10 @@ import app.tellev.core.wechat.WX_MSG_VOICE
 import app.tellev.core.wechat.WX_MSG_TEXT
 import app.tellev.core.wechat.WX_MSG_VIDEO
 import app.tellev.core.wechat.WechatData
+import app.tellev.core.wechat.WechatReplyAssembler
+import app.tellev.core.wechat.WechatReplyParser
 import app.tellev.core.wechat.WechatTimeFormat
+import app.tellev.core.wechat.WechatWalletOps
 import app.tellev.core.wechat.WxChat
 import app.tellev.core.wechat.WxContact
 import app.tellev.core.wechat.WxMessage
@@ -123,13 +144,17 @@ internal fun WechatChatWindow(
     generating: Boolean,
     onBack: () -> Unit,
     onSetTime: () -> Unit = {},
-    /** 从资料页「发消息」跳到另一个窗口（群成员 → 单聊）时切窗口用。 */
-    onOpenChat: (String) -> Unit = {},
+    /** 打开联系人资料页（屏幕级推入层，盖在窗口上）：⋯ 菜单「联系人资料」的入口。 */
+    onOpenProfile: (String) -> Unit = {},
+    /** 打开联系人的攻略进度页（屏幕级推入层）；单聊才有入口。 */
+    onOpenRelationship: (String) -> Unit = {},
 ) {
     val graph = LocalTellevGraph.current
     val dataRoot = remember { graph.dataStore.layout.root.toFile() }
     val context = LocalContext.current
-    var input by rememberSaveable { mutableStateOf("") }
+    // 草稿按聊天存在 ViewModel 里（不随窗口推入层卸载丢失，换聊天也各存各的）。
+    val drafts by viewModel.drafts.collectAsState()
+    val input = drafts[chat.id].orEmpty()
     val timeSync by viewModel.timeSync.collectAsState()
     val sessionInfo by viewModel.sessionInfo.collectAsState()
     // Before the clock is synced (S0) the window is read-only: nothing may be sent or generated.
@@ -152,6 +177,10 @@ internal fun WechatChatWindow(
     var innerOpenId by remember(chat.id) { mutableStateOf<String?>(null) }
     fun messageById(id: String?): WxMessage? = id?.let { want -> chat.messages.firstOrNull { it.id == want } }
     var topMenuOpen by remember(chat.id) { mutableStateOf(false) }
+    // ⋯ 菜单里的 TTS 情绪快捷调节弹窗（私聊/群聊共用，方便随时调试）。
+    var ttsEmotionOpen by remember(chat.id) { mutableStateOf(false) }
+    var ttsVoiceParamsOpen by remember(chat.id) { mutableStateOf(false) }
+    val ttsSettings by graph.ttsRuntime.settings.collectAsState()
     // 多选删除模式：勾选若干条后整批删除（逐条走 deleteMessage，导入记录同步清理）。
     var selecting by rememberSaveable(chat.id) { mutableStateOf(false) }
     val selectedIds = remember(chat.id) { androidx.compose.runtime.mutableStateListOf<String>() }
@@ -161,16 +190,54 @@ internal fun WechatChatWindow(
         selectedIds.clear()
     }
     BackHandler(enabled = selecting) { exitSelecting() }
-    // 正在看资料的联系人（⋯ 菜单「联系人资料」或点头像进来）；null = 关着。
-    var profileContact by remember(chat.id) { mutableStateOf<WxContact?>(null) }
     var groupInfo by remember(chat.id) { mutableStateOf(false) }
     var deleteChatConfirm by remember(chat.id) { mutableStateOf(false) }
+    // 「＋」面板的三个入口：发红包 / 转账 / AI 代发的对话框。
+    var redpacketOpen by remember(chat.id) { mutableStateOf(false) }
+    var transferOpen by remember(chat.id) { mutableStateOf(false) }
+    var composeOpen by remember(chat.id) { mutableStateOf(false) }
+    // 输入栏语音按钮 → 「发语音」对话框（输入这段语音说的话，落语音条）。
+    var voiceComposeOpen by remember(chat.id) { mutableStateOf(false) }
+    // 「＋」面板的视频通话 → 先弹开场白对话框（可填接通后的第一句，留空则对方先开口）。
+    var callOpenDialog by remember(chat.id) { mutableStateOf(false) }
+    // 群拼手气红包的领取详情（点红包气泡进来）：存消息 id，弹窗按实时数据找消息，
+    // 抢到 / 被抢完的结果立刻反映在弹窗里。
+    var packetDetailId by remember(chat.id) { mutableStateOf<String?>(null) }
+    val composingChats by viewModel.composingChats.collectAsState()
+    val wxSettings by viewModel.settings.collectAsState()
+    val replyDurations by viewModel.replyDurations.collectAsState()
+    // 视频通话状态：拨打中 / 进行中（本窗口）/ 帧生成中；快照页看的是哪一场记录。
+    val activeCall by viewModel.videoCall.collectAsState()
+    val dialingChatId by viewModel.dialingChatId.collectAsState()
+    // 本聊天有一场进行中的视频通话（最小化时也占着）：私聊不能发消息，先在通话页挂断。
+    val callInThisChat = activeCall?.let { it.chatId == chat.id && !it.endedNotice } == true
+    var snapshotCallId by remember(chat.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    // 离开聊天窗口（返回 / 切窗口 / 离开微信）即离开通话：拨打中取消、通话中自动挂断（§1.5）。
+    DisposableEffect(chat.id) {
+        onDispose { viewModel.onChatWindowClosed(chat.id) }
+    }
+
+    // 窗口层自己的报错条：聊天窗口是盖在微信页根 Scaffold 之上的推入层，根层的 snackbar
+    // 在窗口里看不见（发红包被拦时报错画了却没反应）。窗口开着时报错在这里显示；
+    // 与根层的消费逻辑各自独立，consumeError 幂等，重复消费无害。
+    val error by viewModel.error.collectAsState()
+    val windowSnackbar = remember { SnackbarHostState() }
+    LaunchedEffect(error) {
+        error?.let {
+            windowSnackbar.currentSnackbarData?.dismiss()
+            windowSnackbar.showSnackbar(it)
+            viewModel.consumeError()
+        }
+    }
+
     // A quote names who said what earlier; scroll back to the newest matching message.
+    // 通话内容消息（带 callId 的台词/帧）不在列表里，按可见列表算下标。
     fun jumpToQuote(from: WxMessage, quoteText: String, quoteSenderName: String) {
         if (quoteText.isBlank()) return
-        val index = chat.messages.indexOfLast { candidate ->
+        val visible = chat.messages.filter { it.callId == null || it.type == WX_MSG_SYSTEM }
+        val index = visible.indexOfLast { candidate ->
             candidate !== from && candidate.text == quoteText &&
                 (quoteSenderName.isBlank() || senderDisplayName(data, chat, candidate) == quoteSenderName)
         }
@@ -178,7 +245,7 @@ internal fun WechatChatWindow(
     }
 
     // 新消息一条条揭示：进窗口带着未读时，从「总数 - 未读」开始逐条放出；
-    // 看着窗口时新到达的也并入同一循环。间隔 0.9~1.5s 随机，纯显示层——数据始终是完整一批。
+    // 看着窗口时新到达的也并入同一循环。间隔 0.2~0.6s 随机，纯显示层——数据始终是完整一批。
     var revealed by remember(chat.id) { mutableStateOf(chat.messages.size) }
     // chat 参数在长驻协程里会过期（每次落地都是新对象，旧对象 size 永远不变）：
     // 把当前条数和「最后一条是谁发的」镜像进快照状态，下面的循环只观察它们。
@@ -199,7 +266,7 @@ internal fun WechatChatWindow(
                 revealed = visible
             }
             while (visible < liveCount) {
-                delay(Random.nextLong(900, 1501))
+                delay(Random.nextLong(200, 601))
                 visible++
                 revealed = visible
             }
@@ -212,7 +279,7 @@ internal fun WechatChatWindow(
             } else {
                 if (revealed < count) revealed++
                 while (revealed < count) {
-                    delay(Random.nextLong(900, 1501))
+                    delay(Random.nextLong(200, 601))
                     revealed++
                 }
             }
@@ -220,20 +287,30 @@ internal fun WechatChatWindow(
     }
 
     // 自上次回复以来用户发的条数：待回复条出现/消失会改变列表视口，滚到底时要算上它。
-    val pendingCount = WechatPromptKit.latestUserMessages(chat).size
+    // 视频通话里的消息全部不算——它们不由私聊轮次回答。
+    val pendingCount = WechatPromptKit.latestPrivateUserMessages(chat).size
 
-    LaunchedEffect(chat.messages.size, generating, revealed, pendingCount) {
-        val count = minOf(revealed, chat.messages.size)
-        // 生成中滚到「输入中」气泡那一项（下标 = 已揭示数），其余时候滚到最后一条已揭示的。
+    // 私聊列表可见消息：过滤视频通话的内容消息（callId != null 且非 system 的台词/帧），
+    // 只留普通消息与通话记录行（记录行 type=system 带 callId，必须放行——§3.4）。
+    val shownMessages = chat.messages.take(minOf(revealed, chat.messages.size))
+        .filter { it.callId == null || it.type == WX_MSG_SYSTEM }
+
+    LaunchedEffect(shownMessages.size, generating, pendingCount) {
+        // 生成中滚到「输入中」气泡那一项（下标 = 已揭示的可见条数），其余时候滚到最后一条已揭示的。
         if (generating) {
-            listState.animateScrollToItem(count)
-        } else if (count > 0) {
-            listState.animateScrollToItem(count - 1)
+            listState.animateScrollToItem(shownMessages.size)
+        } else if (shownMessages.size > 0) {
+            listState.animateScrollToItem(shownMessages.size - 1)
         }
     }
 
     // 输入框聚焦期间，键盘弹出/收起、待回复条出现等改变视口时把最后一条带回可见区。
+    // 效果只在聚焦切换时重启，闭包里捕获的 chat/generating 停在那一帧重组：
+    // 生成翻转、消息落地时视口再变化，若仍用旧值算目标，会滚到「窗口刚打开时」
+    // 的位置（用户看到的历史"跳回最开头"）。这里一律经 rememberUpdatedState 读最新值。
     var inputFocused by remember(chat.id) { mutableStateOf(false) }
+    val liveChat by rememberUpdatedState(chat)
+    val liveGenerating by rememberUpdatedState(generating)
     LaunchedEffect(inputFocused) {
         if (!inputFocused) return@LaunchedEffect
         var lastHeight = listState.layoutInfo.viewportSize.height
@@ -242,8 +319,9 @@ internal fun WechatChatWindow(
                 if (height == lastHeight) return@collectLatest
                 lastHeight = height
                 if (listState.canScrollForward) {
-                    val count = minOf(revealed, chat.messages.size)
-                    listState.animateScrollToItem(if (generating) count else count - 1)
+                    val visible = liveChat.messages.take(minOf(revealed, liveChat.messages.size))
+                        .count { it.callId == null || it.type == WX_MSG_SYSTEM }
+                    listState.animateScrollToItem(if (liveGenerating) visible else (visible - 1).coerceAtLeast(0))
                 }
             }
     }
@@ -253,7 +331,16 @@ internal fun WechatChatWindow(
             .fillMaxSize()
             .background(Wx.bg0)
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            // 定格耗时条「任何动作都消失」：窗口内第一次按下即碰掉——点消息、点输入框、
+            // 滑动、长按一律算（down 在子元素消费前就到达祖先，requireUnconsumed = false）。
+            // 只是进窗口不动手不消失；条不在时重复 dismiss 无害。
+            .pointerInput(chat.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    viewModel.dismissReplyDuration(chat.id)
+                }
+            },
     ) {
         WxTopBar(
             title = if (selecting) {
@@ -267,6 +354,8 @@ internal fun WechatChatWindow(
             } else {
                 stringResource(R.string.wx_time_unsynced_hint)
             },
+            // 提示语写着「点此手动设置」：未同步时副标题真的可点，直接进设置。
+            onSubtitleClick = if (!selecting && !synced) ({ onSetTime() }) else null,
             onBack = if (selecting) ({ exitSelecting() }) else onBack,
             actions = {
                 if (selecting) return@WxTopBar
@@ -281,7 +370,14 @@ internal fun WechatChatWindow(
                                 text = { Text(stringResource(R.string.wx_contact_edit)) },
                                 onClick = {
                                     topMenuOpen = false
-                                    data.contact(chat.contactId)?.let { profileContact = it }
+                                    data.contact(chat.contactId)?.let { onOpenProfile(it.id) }
+                                },
+                            )
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(R.string.wx_rel_title)) },
+                                onClick = {
+                                    topMenuOpen = false
+                                    onOpenRelationship(chat.contactId)
                                 },
                             )
                         }
@@ -301,6 +397,48 @@ internal fun WechatChatWindow(
                                 onSetTime()
                             },
                         )
+                        // 计时条收起开关：开着回复一落地就收（旧版行为），关着落地后定格
+                        // 显示总耗时、第一次触碰才消失（监听在根 Column 的 pointerInput）。
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.wx_menu_auto_hide_timer)) },
+                            trailingIcon = {
+                                androidx.compose.material3.Switch(
+                                    checked = wxSettings.autoHideReplyTimer,
+                                    onCheckedChange = null,
+                                )
+                            },
+                            onClick = {
+                                viewModel.saveSettings(wxSettings.copy(autoHideReplyTimer = !wxSettings.autoHideReplyTimer))
+                            },
+                        )
+                        // 情绪快捷调节是 IndexTTS 专属（VoxCPM2 用括号指令控制语气，给的是
+                        // 风格贴合强度 + 合成精细度两个滑块）。菜单上显示的当前值按私聊联系人
+                        // 档（没存过=全局）算，与点开后的滑块一致。
+                        if (ttsSettings.supportsEmotion()) {
+                            val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            R.string.wx_menu_tts_emotion,
+                                            ttsEmotionLabel(menuContact?.ttsEmotion ?: ttsSettings.emotion),
+                                        )
+                                    )
+                                },
+                                onClick = {
+                                    topMenuOpen = false
+                                    ttsEmotionOpen = true
+                                },
+                            )
+                        } else if (ttsSettings.supportsVoxCpm2Params()) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(stringResource(R.string.wx_menu_tts_voice_params)) },
+                                onClick = {
+                                    topMenuOpen = false
+                                    ttsVoiceParamsOpen = true
+                                },
+                            )
+                        }
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(stringResource(R.string.wx_menu_delete_chat)) },
                             onClick = {
@@ -318,8 +456,7 @@ internal fun WechatChatWindow(
                 state = listState,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
             ) {
-                // 只放到「已揭示」为止：未揭示的消息还在文档里，只是还没显示。
-                val shownMessages = chat.messages.take(minOf(revealed, chat.messages.size))
+                // 只放到「已揭示」为止：未揭示的消息还在文档里，只是还没显示（shownMessages 见上）。
                 itemsIndexed(shownMessages, key = { _, msg -> msg.id }) { index, msg ->
                     // A contact's reply is a run of their messages between two of the user's.
                     val prev = shownMessages.getOrNull(index - 1)
@@ -368,9 +505,16 @@ internal fun WechatChatWindow(
                             onMediaClick = { record -> lightboxRecord = record },
                             onRetryMedia = { viewModel.retryMedia(chat.id, msg.id) },
                             onClaimRedpacket = { viewModel.claimRedpacket(chat.id, msg.id) },
+                            onPacketDetail = { packetDetailId = msg.id },
+                            onCallRecordClick = { record -> record.callId?.let { snapshotCallId = it } },
                             onAnswerTransfer = { accept -> viewModel.answerTransfer(chat.id, msg.id, accept) },
                             onJumpToQuote = { quoteText, quoteSenderName -> jumpToQuote(msg, quoteText, quoteSenderName) },
-                            onAvatarTap = { target -> data.contact(target.senderId)?.let { profileContact = it } },
+                            onAvatarTap = { target ->
+                                // 点联系人头像进资料页（私聊/群聊共用；群聊进该成员资料页）。
+                                val id = target.senderId.takeIf { it.isNotBlank() && it != WX_ME }
+                                    ?: if (chat.type == WX_CHAT_SINGLE) chat.contactId else null
+                                if (id != null && data.contact(id) != null) onOpenProfile(id)
+                            },
                             menuOpen = menuForId == msg.id,
                             onOpenMenu = { menuForId = msg.id },
                             onDismissMenu = { menuForId = null },
@@ -401,9 +545,9 @@ internal fun WechatChatWindow(
                     if (replyEnd) {
                         // Every reply says when it came in — year, month, day, hour and minute.
                         var first = index
-                        while (first > 0 && theirs(chat.messages.getOrNull(first - 1))) first--
+                        while (first > 0 && theirs(shownMessages.getOrNull(first - 1))) first--
                         Text(
-                            formatPhoneClock(chat.messages[first].createdAtMillis),
+                            formatPhoneClock(shownMessages[first].createdAtMillis),
                             fontSize = 12.sp,
                             color = Wx.fg2,
                             maxLines = 1,
@@ -416,14 +560,54 @@ internal fun WechatChatWindow(
                     item(key = "typing") { WechatTypingRow(data = data, chat = chat) }
                 }
             }
+            // 窗口内的报错条：聊天窗口是盖在微信页根 Scaffold 之上的推入层，根层的
+            // snackbar 在窗口里看不见（发红包被拦、金额拆不开等报错画了却「没反应」）。
+            // 显示在消息区底部、输入栏上方；点任意处关闭。
+            SnackbarHost(
+                windowSnackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            ) { data ->
+                Snackbar(data, modifier = Modifier.clickable { data.dismiss() })
+            }
         }
 
+        // 「AI 代写」中：与「待回复」条同位的忙碌条（按钮位是转圈，无可点动作）；转圈旁同样计时。
+        if (chat.id in composingChats) {
+            var composeSec by remember(chat.id) { mutableIntStateOf(0) }
+            LaunchedEffect(chat.id in composingChats) {
+                composeSec = 0
+                while (true) {
+                    delay(1000)
+                    composeSec++
+                }
+            }
+            WxNoticeBar(
+                text = stringResource(R.string.wx_compose_running),
+                busy = true,
+                busyNote = stringResource(R.string.wx_typing_elapsed, composeSec),
+                compact = true,
+            )
+        }
         // What the user sent since the last reply waits here until they ask for one (or the
         // story answers it): sending does not request anything by itself. Unsynced there is
         // nothing to answer with — the bar and its button stay hidden. ([pendingCount] itself
         // is computed above, where the auto-scroll effect keys on it.)
+        val frozenSec = replyDurations[chat.id]
         if (pendingCount > 0 && synced) {
             // 生成中：文字换「对方正在输入…」、按钮位换转圈——点没点上，一眼可见，也无法再点。
+            // 转圈旁每秒 +1 的计时：一眼看出这轮请求跑了多久。秒数锚在 ViewModel 记下的
+            // 开始时间上：退出窗口再进来接着走，不从 0 重数。
+            val busySince = viewModel.busySince(chat.id)
+            var elapsedSec by remember(chat.id, busySince) { mutableIntStateOf(1) }
+            LaunchedEffect(generating, busySince) {
+                if (generating) {
+                    while (true) {
+                        elapsedSec = ((android.os.SystemClock.elapsedRealtime() - busySince) / 1000L)
+                            .toInt().coerceAtLeast(1)
+                        delay(1000)
+                    }
+                }
+            }
             WxNoticeBar(
                 text = if (generating) {
                     stringResource(R.string.wx_typing_indicator)
@@ -433,6 +617,18 @@ internal fun WechatChatWindow(
                 actionText = if (!generating) stringResource(R.string.wx_generate_reply) else null,
                 onAction = if (!generating) ({ viewModel.generateReply(chat.id) }) else null,
                 busy = generating,
+                busyNote = if (generating) stringResource(R.string.wx_typing_elapsed, elapsedSec) else null,
+                // 生成中可「停止」：卡住的网络请求当场中止，busy 解除后可重新点生成。
+                busyCancelText = if (generating) stringResource(R.string.wx_stop) else null,
+                onCancel = if (generating) ({ viewModel.cancelReply(chat.id) }) else null,
+                compact = true,
+            )
+        } else if (frozenSec != null && synced && !wxSettings.autoHideReplyTimer) {
+            // 定格耗时条（⋯ 菜单开关关着才有）：回复落地后不收起，定格显示这轮总耗时，
+            // 用户在窗口里的第一次触碰碰掉——监听在根 Column 的 pointerInput 上。
+            WxNoticeBar(
+                text = stringResource(R.string.wx_reply_done_elapsed, frozenSec),
+                compact = true,
             )
         }
         // Answering with a quote: the message being answered sits above the input until it is
@@ -470,18 +666,56 @@ internal fun WechatChatWindow(
             }
         } else WxInputBar(
             value = input,
-            onValueChange = { input = it },
+            onValueChange = { viewModel.setDraft(chat.id, it) },
             enabled = synced,
             placeholder = stringResource(if (synced) R.string.wx_input_hint else R.string.wx_time_input_disabled),
             sendLabel = stringResource(R.string.wx_send),
             onSend = {
-                val quoteTarget = messageById(quotingId)
-                viewModel.sendMessage(chat.id, input, quoteTarget, quoteTarget?.let { quotedExcerpt(context, it) }.orEmpty())
-                input = ""
-                quotingId = null
+                if (callInThisChat) {
+                    // 草稿不清：挂断后还能接着发。
+                    viewModel.reportError(context.getString(R.string.wx_call_chat_locked))
+                } else {
+                    val quoteTarget = messageById(quotingId)
+                    viewModel.sendMessage(chat.id, input, quoteTarget, quoteTarget?.let { quotedExcerpt(context, it) }.orEmpty())
+                    viewModel.setDraft(chat.id, "")
+                    quotingId = null
+                }
             },
-            onVoiceTap = { viewModel.reportError(context.getString(R.string.wx_voice_unsupported)) },
-            onPlusTap = { viewModel.reportError(context.getString(R.string.wx_plus_unsupported)) },
+            // 语音按钮：「我」也能发语音条——弹窗输入这段语音说的话，点开只看文字（没有可设置的音色）。
+            onVoiceTap = { voiceComposeOpen = true },
+            plusContent = { close ->
+                // 正版的「＋」宫格图标全是单色黑（彩色只出现在红包页等二级页面里）。
+                // 重新生成只在末尾是一轮 AI 回复时才有：最后一条是用户自己发的（待回复），
+                // 待回复条上的「生成回复」就是那个动作，不重复放。
+                val lastReplyIds = remember(chat.messages) { WechatPromptKit.lastReplyIds(chat) }
+                WxPlusPanel(
+                    listOfNotNull(
+                        WxPlusItem(
+                            stringResource(R.string.wx_plus_redpacket), WxIcRedpacket, Wx.fg0,
+                        ) { redpacketOpen = true },
+                        WxPlusItem(
+                            stringResource(R.string.wx_plus_transfer), WxIcTransfer, Wx.fg0,
+                        ) { transferOpen = true },
+                        // 视频通话入口（§1.1）：仅私聊 + SINGLE 槽当前档位为生图版；群聊不加。
+                        // 先弹开场白对话框：填了第一句由「我」先开口，留空则对方先开口。
+                        (if (viewModel.videoCallAvailable(chat)) {
+                            WxPlusItem(stringResource(R.string.wx_plus_video_call), WxIcCall, Wx.fg0) {
+                                close()
+                                callOpenDialog = true
+                            }
+                        } else null),
+                        WxPlusItem(
+                            stringResource(R.string.wx_plus_ai_compose), WxIcSparkle, Wx.fg0,
+                        ) { composeOpen = true },
+                        lastReplyIds.takeIf { it.isNotEmpty() }?.let {
+                            WxPlusItem(stringResource(R.string.wx_plus_regenerate), WxIcRefresh, Wx.fg0) {
+                                close()
+                                viewModel.regenerateReply(chat.id, it)
+                            }
+                        },
+                    )
+                )
+            },
             onInputFocus = {
                 inputFocused = true
                 // 滑在前面的消息时点输入框：带动画滚回最后一条，不要瞬跳。
@@ -493,31 +727,34 @@ internal fun WechatChatWindow(
         )
     }
 
-    profileContact?.let { contact ->
-        ContactEditDialog(
-            initial = contact,
-            onDismiss = { profileContact = null },
-            onSave = { viewModel.saveContact(it); profileContact = null },
-            onDelete = {
-                viewModel.deleteContact(contact.id)
-                profileContact = null
-            },
-            onOpenChat = {
-                viewModel.openSingleChat(contact.id) { chatId ->
-                    profileContact = null
-                    // 从群成员资料跳过去：当前窗口跟着切到那个单聊。
-                    onOpenChat(chatId)
-                }
-            },
-            onSaveAvatar = { bytes, onSaved -> viewModel.saveContactAvatar(contact.id, bytes, onSaved) },
-            onGenerateAvatar = { prompt, onDone ->
-                viewModel.generateContactAvatar(contact.id, prompt.trim().ifBlank { null }) { ok, avatarRel, originalRel ->
-                    onDone(ok, avatarRel, originalRel)
-                }
-            },
-            generatingAvatar = contact.id in viewModel.generatingAvatarIds.collectAsState().value,
+    // 视频通话覆盖层（§3.4）：挂在窗口页内，与主 Column 同层（同一父 Box 里后组合的盖在上面）。
+    if (dialingChatId == chat.id) {
+        WechatVideoCallPage(
+            state = VideoCallPageState.Dialing(chat.contactId),
+            data = data,
+            chat = chat,
+            dataRoot = dataRoot,
+            onOpenProfile = onOpenProfile,
+            onCancel = { viewModel.cancelDial() },
         )
     }
+    // 通话中/最小化浮层不在这里：已上移到 WechatScreen 根层（离开聊天窗口不挂断）。
+    // 快照回看（§1.6）：点私聊里的「通话时长 mm:ss」记录行进入。
+    snapshotCallId?.let { id ->
+        data.videoCalls.firstOrNull { it.id == id }?.let { call ->
+            WechatVideoCallPage(
+                state = VideoCallPageState.Snapshot(call),
+                data = data,
+                chat = chat,
+                dataRoot = dataRoot,
+                onOpenProfile = onOpenProfile,
+                onClose = { snapshotCallId = null },
+            )
+        }
+    }
+
+    // 联系人资料页是屏幕级推入层（WechatScreen 根层挂载，盖在窗口上）：⋯ 菜单走 onOpenProfile。
+
     if (groupInfo) {
         GroupEditDialog(
             initial = chat,
@@ -546,11 +783,332 @@ internal fun WechatChatWindow(
         )
     }
 
+    // TTS 情绪快捷调节：与设置页同一个五档滑块，改完立刻落档（下一次合成按新情绪，缓存按
+    // 情绪区分）。私聊读写联系人档（ttsEmotion，null=跟随全局，动了即成联系人独立值，与
+    // 联系人资料页是同一份）；群聊没有联系人档，维持读写 App 全局值。
+    if (ttsEmotionOpen) {
+        val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
+        WxDialog(
+            onDismiss = { ttsEmotionOpen = false },
+            title = stringResource(R.string.tts_emotion_header),
+            text = stringResource(R.string.tts_emotion_desc),
+            confirmText = stringResource(R.string.wx_ok),
+            onConfirm = { ttsEmotionOpen = false },
+            content = {
+                TtsEmotionSlider(
+                    emotion = menuContact?.ttsEmotion ?: ttsSettings.emotion,
+                    onEmotionChange = { next ->
+                        if (menuContact != null) {
+                            viewModel.updateContact(menuContact.id) { it.copy(ttsEmotion = next) }
+                        } else {
+                            graph.ttsRuntime.update { it.copy(emotion = next) }
+                        }
+                    },
+                    activeColor = Wx.brand,
+                    inactiveColor = Wx.fg1,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            },
+        )
+    }
+
+    // VoxCPM2 语音参数快捷调节：只给滑块（不带说明长文），滑块自带当前值、默认角标与风险
+    // 提示。私聊读写联系人档（ttsCfg / ttsTimesteps，与资料页同一份）；群聊维持全局。
+    if (ttsVoiceParamsOpen) {
+        val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
+        WxDialog(
+            onDismiss = { ttsVoiceParamsOpen = false },
+            title = stringResource(R.string.wx_menu_tts_voice_params),
+            confirmText = stringResource(R.string.wx_ok),
+            onConfirm = { ttsVoiceParamsOpen = false },
+            content = {
+                TtsVoxCpm2Sliders(
+                    cfgValue = menuContact?.ttsCfg ?: ttsSettings.cfgValue,
+                    timesteps = menuContact?.ttsTimesteps ?: ttsSettings.inferenceTimesteps,
+                    onCfgChange = { next ->
+                        if (menuContact != null) {
+                            viewModel.updateContact(menuContact.id) { it.copy(ttsCfg = next) }
+                        } else {
+                            graph.ttsRuntime.update { it.copy(cfgValue = next) }
+                        }
+                    },
+                    onTimestepsChange = { next ->
+                        if (menuContact != null) {
+                            viewModel.updateContact(menuContact.id) { it.copy(ttsTimesteps = next) }
+                        } else {
+                            graph.ttsRuntime.update { it.copy(inferenceTimesteps = next) }
+                        }
+                    },
+                    activeColor = Wx.brand,
+                    inactiveColor = Wx.fg1,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            },
+        )
+    }
+
+    // 群拼手气红包的领取详情：谁抢到了、各抢到多少，手气最佳标星；我的结果（抢到 / 手慢了）在最上面。
+    packetDetailId?.let { pid ->
+        chat.messages.firstOrNull { it.id == pid }?.let { packet ->
+            val best = packet.claims.maxOfOrNull { it.cents } ?: 0L
+            val myClaim = packet.claims.firstOrNull { it.contactId == WX_ME }
+            val header = when {
+                packet.senderId == WX_ME -> null
+                myClaim != null -> stringResource(R.string.wx_redpacket_your_amount, WechatWalletOps.amountText(myClaim.cents))
+                packet.shares.isNotEmpty() && packet.actionState == WX_ACTION_CLAIMED ->
+                    stringResource(R.string.wx_redpacket_missed)
+                else -> null
+            }
+            WxDialog(
+                onDismiss = { packetDetailId = null },
+                title = stringResource(R.string.wx_redpacket_detail_title),
+                confirmText = stringResource(R.string.wx_ok),
+                content = {
+                    Column {
+                        header?.let {
+                            Text(it, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Wx.fg0)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        if (packet.claims.isEmpty()) {
+                            Text(stringResource(R.string.wx_redpacket_nobody), fontSize = 14.sp, color = Wx.fg1)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                packet.claims.forEach { claim ->
+                                    val name = claim.contactId.takeIf { it.isNotBlank() }
+                                        ?.let { data.contact(it)?.displayName() } ?: claim.name
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            name + if (claim.cents == best) stringResource(R.string.wx_redpacket_best) else "",
+                                            fontSize = 14.sp, color = Wx.fg0,
+                                        )
+                                        Text(
+                                            stringResource(R.string.wx_redpacket_claim_amount, WechatWalletOps.amountText(claim.cents)),
+                                            fontSize = 14.sp, color = Wx.fg1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    // 「＋」面板的三个对话框。钱包已初始化时显示当前零钱（手发金额不足会在 VM 里拦截）。
+    if (redpacketOpen) {
+        val defaultNote = stringResource(R.string.wx_redpacket_note_default)
+        var amount by rememberSaveable { mutableStateOf("") }
+        var note by rememberSaveable { mutableStateOf(defaultNote) }
+        // 群聊红包 = 拼手气：份数自己定，可以少于群人数，抢不到是常态（同正版）。
+        val memberCount = remember(chat.id) { chat.memberIds.size }
+        var countText by rememberSaveable { mutableStateOf("1") }
+        val count = (countText.toIntOrNull() ?: 1).coerceIn(1, memberCount.coerceAtLeast(1))
+        WxDialog(
+            onDismiss = { redpacketOpen = false },
+            title = stringResource(R.string.wx_redpacket_send_title),
+            content = {
+                Column {
+                    WxTextField(
+                        amount, { amount = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.wx_redpacket_amount_hint),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    if (chat.type == WX_CHAT_GROUP) {
+                        Spacer(Modifier.height(10.dp))
+                        WxTextField(
+                            countText, { countText = it.filter { ch -> ch.isDigit() } },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = stringResource(R.string.wx_redpacket_count_hint, memberCount),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    WxTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    BalanceHint(data)
+                }
+            },
+            confirmText = stringResource(R.string.wx_redpacket_send),
+            onConfirm = {
+                viewModel.sendRedpacket(chat.id, amount, note, count)
+            },
+            dismissText = stringResource(R.string.wx_cancel),
+        )
+    }
+    if (transferOpen) {
+        var amount by rememberSaveable { mutableStateOf("") }
+        var note by rememberSaveable { mutableStateOf("") }
+        var recipientId by rememberSaveable { mutableStateOf("") }
+        var pickingRecipient by rememberSaveable { mutableStateOf(false) }
+        // 群聊要选收款人（单聊默认转给对方，targetName 留空）。
+        val members = remember(chat.id, data) {
+            if (chat.type == WX_CHAT_GROUP) {
+                chat.memberIds.mapNotNull { data.contact(it) }.filter { it.id != WX_ME }
+            } else {
+                emptyList()
+            }
+        }
+        val recipient = members.firstOrNull { it.id == recipientId }
+        if (pickingRecipient) {
+            WxActionSheet(
+                onDismiss = { pickingRecipient = false },
+                items = members.map { WxActionSheetItem(label = it.displayName()) },
+                cancelText = stringResource(R.string.wx_cancel),
+                onSelectItem = { index ->
+                    recipientId = members.getOrNull(index)?.id.orEmpty()
+                    pickingRecipient = false
+                },
+            )
+        }
+        WxDialog(
+            onDismiss = { transferOpen = false },
+            title = stringResource(R.string.wx_transfer_send_title),
+            content = {
+                Column {
+                    if (chat.type == WX_CHAT_GROUP) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Wx.bg1, RoundedCornerShape(4.dp))
+                                .clickable { pickingRecipient = true }
+                                .padding(horizontal = 10.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                recipient?.displayName()
+                                    ?: stringResource(R.string.wx_transfer_pick_recipient),
+                                fontSize = 17.sp,
+                                color = if (recipient == null) Wx.fg2 else Wx.fg0,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("›", fontSize = 17.sp, color = Wx.fg2)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    WxTextField(
+                        amount, { amount = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.wx_transfer_amount_hint),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    WxTextField(
+                        note, { note = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.wx_transfer_note_hint),
+                        singleLine = true,
+                    )
+                    BalanceHint(data)
+                }
+            },
+            confirmText = stringResource(R.string.wx_transfer_send),
+            confirmEnabled = amount.isNotBlank() && (chat.type != WX_CHAT_GROUP || recipientId.isNotBlank()),
+            onConfirm = { viewModel.sendTransfer(chat.id, amount, note, recipient?.displayName().orEmpty()) },
+            dismissText = stringResource(R.string.wx_cancel),
+        )
+    }
+    if (composeOpen) {
+        var instruction by rememberSaveable { mutableStateOf("") }
+        WxDialog(
+            onDismiss = { composeOpen = false },
+            title = stringResource(R.string.wx_compose_title),
+            content = {
+                Column {
+                    WxTextField(
+                        instruction, { instruction = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.wx_compose_hint),
+                        minLines = 4,
+                        maxLines = 8,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.wx_compose_note),
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = Wx.fg2,
+                    )
+                }
+            },
+            confirmText = stringResource(R.string.wx_compose_run),
+            confirmEnabled = instruction.isNotBlank(),
+            onConfirm = { viewModel.composeForMe(chat.id, instruction) },
+            dismissText = stringResource(R.string.wx_cancel),
+        )
+    }
+    if (voiceComposeOpen) {
+        var voiceText by rememberSaveable(chat.id) { mutableStateOf("") }
+        WxDialog(
+            onDismiss = { voiceComposeOpen = false },
+            title = stringResource(R.string.wx_voice_compose_title),
+            text = stringResource(R.string.wx_voice_compose_hint),
+            content = {
+                Column {
+                    WxTextField(
+                        voiceText, { voiceText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = stringResource(R.string.wx_voice_compose_placeholder),
+                        minLines = 3,
+                        maxLines = 8,
+                    )
+                    if (voiceText.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            // 时长按字数估（与联系人的语音条同一口径），对话框里先告诉用户会显示成多长。
+                            stringResource(
+                                R.string.wx_voice_compose_duration,
+                                WechatReplyAssembler.voiceDurationSec(voiceText.trim()),
+                            ),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = Wx.fg2,
+                        )
+                    }
+                }
+            },
+            confirmText = stringResource(R.string.wx_send),
+            confirmEnabled = voiceText.isNotBlank() && synced && !callInThisChat,
+            onConfirm = { viewModel.sendVoiceMessage(chat.id, voiceText) },
+            dismissText = stringResource(R.string.wx_cancel),
+        )
+    }
+    if (callOpenDialog) {
+        var openingLine by rememberSaveable(chat.id) { mutableStateOf("") }
+        WxDialog(
+            onDismiss = { callOpenDialog = false },
+            title = stringResource(R.string.wx_call_open_title),
+            text = stringResource(R.string.wx_call_open_hint),
+            content = {
+                WxTextField(
+                    openingLine, { openingLine = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = stringResource(R.string.wx_call_open_placeholder),
+                    minLines = 2,
+                    maxLines = 5,
+                )
+            },
+            // 留空 = 直接拨打（接通后对方先开口，和以前一样）；填了第一句 = 由「我」先开口。
+            dismissText = stringResource(R.string.wx_cancel),
+            middleText = stringResource(R.string.wx_call_open_direct),
+            onMiddle = {
+                callOpenDialog = false
+                viewModel.startVideoCall(chat.id)
+            },
+            confirmText = stringResource(R.string.wx_call_open_with_text),
+            confirmEnabled = openingLine.isNotBlank(),
+            onConfirm = { viewModel.startVideoCall(chat.id, openingLine) },
+        )
+    }
+
     // What the message menu started: the edit dialog, or the delete confirmation. Resolved from
     // the id against the current document, so a stale id (message already gone) shows nothing.
     messageById(editingId)?.let { target ->
         var text by remember(target.id) { mutableStateOf(target.text) }
-        // 文本消息多一个选填的内心栏：填什么存什么，清空即删掉内心。
+        // 文本 / 语音消息多一个选填的内心栏：填什么存什么，清空即删掉内心。
         var inner by remember(target.id) { mutableStateOf(target.inner) }
         WxDialog(
             onDismiss = { editingId = null },
@@ -562,7 +1120,7 @@ internal fun WechatChatWindow(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2, maxLines = 6,
                     )
-                    if (target.type == WX_MSG_TEXT) {
+                    if (target.type == WX_MSG_TEXT || target.type == WX_MSG_VOICE) {
                         Spacer(Modifier.height(10.dp))
                         WxTextField(
                             inner, { inner = it },
@@ -577,7 +1135,7 @@ internal fun WechatChatWindow(
             onConfirm = {
                 viewModel.editMessage(
                     chat.id, target.id, text,
-                    if (target.type == WX_MSG_TEXT) inner else null,
+                    if (target.type == WX_MSG_TEXT || target.type == WX_MSG_VOICE) inner else null,
                 )
                 editingId = null
             },
@@ -635,7 +1193,7 @@ internal fun formatPhoneClock(millis: Long): String =
  * 计时——手指不动时 Press 与 Release 之间没有任何事件，按「事件到达」计时的写法永远不会触发；
  * 等待期间列表滚动接管（move 被消费）即取消；长按触发后吃掉剩余的 up，气泡内不再当成一次点击。
  */
-private fun Modifier.messageLongPress(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+private fun Modifier.messageLongPress(onLongPress: (androidx.compose.ui.geometry.Offset) -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         // Final pass：气泡内 clickable 和列表滚动在这一轮有没有接管，这时都已见分晓。
@@ -651,7 +1209,7 @@ private fun Modifier.messageLongPress(onLongPress: () -> Unit): Modifier = point
         } == null
         if (!timedOut) return@awaitEachGesture
         down.consume()
-        onLongPress()
+        onLongPress(down.position)
         // 长按已开菜单：这次手势剩下的事件（尤其 up）在 Initial pass 先吃掉，气泡内的
         // clickable 就不会再把它当成一次点击。
         while (true) {
@@ -673,6 +1231,24 @@ private fun quotedExcerpt(context: android.content.Context, message: WxMessage):
     else -> message.text
 }
 
+/** 红包 / 转账对话框底部的一行零钱提示：未初始化提示先去建账（发送会被拦），已初始化显示当前余额。 */
+@Composable
+private fun BalanceHint(data: WechatData) {
+    Spacer(Modifier.height(10.dp))
+    Text(
+        if (data.wallet == null) {
+            stringResource(R.string.wx_wallet_not_initialized)
+        } else {
+            stringResource(
+                R.string.wx_wallet_balance_short,
+                WechatWalletOps.format(WechatWalletOps.balanceCents(data) ?: 0L),
+            )
+        },
+        fontSize = 12.sp,
+        color = Wx.fg2,
+    )
+}
+
 @Composable
 private fun WechatMessageRow(
     data: WechatData,
@@ -680,12 +1256,16 @@ private fun WechatMessageRow(
     message: WxMessage,
     dataRoot: File,
     sessionCharacterId: String?,
-    /** 内心描写展开与否，及点气泡切换（仅文本气泡带内心时生效）。 */
+    /** 内心描写展开与否，及点气泡切换（文本 / 语音气泡带内心时生效）。 */
     innerOpen: Boolean = false,
     onToggleInner: () -> Unit = {},
     onMediaClick: (MediaRecord) -> Unit,
     onRetryMedia: () -> Unit,
     onClaimRedpacket: () -> Unit,
+    /** 点我发的群拼手气红包：打开领取详情。 */
+    onPacketDetail: (WxMessage) -> Unit = {},
+    /** 点带 callId 的通话记录行（「通话时长 mm:ss」）：打开快照页。 */
+    onCallRecordClick: (WxMessage) -> Unit = {},
     onAnswerTransfer: (accept: Boolean) -> Unit,
     onJumpToQuote: (quoteText: String, quoteSenderName: String) -> Unit,
     onAvatarTap: (WxMessage) -> Unit = {},
@@ -701,7 +1281,13 @@ private fun WechatMessageRow(
     onEnterSelecting: () -> Unit = {},
 ) {
     when (message.type) {
-        WX_MSG_SYSTEM -> WxSystemNotice(message.text)
+        // 带 callId 的系统记录（通话时长）可点开快照：做成带图标和「查看通话 ›」的卡片，
+        // 一眼看出能点；未接来电等不带 callId，仍是不可点的灰字。
+        WX_MSG_SYSTEM -> if (message.callId != null) {
+            WxCallRecordNotice(text = message.text, onClick = { onCallRecordClick(message) })
+        } else {
+            WxSystemNotice(message.text)
+        }
         else -> {
             val mine = message.senderId == WX_ME
             Row(
@@ -715,7 +1301,7 @@ private fun WechatMessageRow(
                     Spacer(Modifier.width(10.dp))
                 }
                 if (!mine) {
-                    // 点联系人头像直接打开资料（群成员同名册里的也行）。
+                    // 点联系人头像进资料页（私聊/群聊一致）。
                     Box(
                         Modifier.clickable(
                             enabled = !selecting && message.senderId != WX_ME && message.senderId.isNotBlank(),
@@ -725,14 +1311,25 @@ private fun WechatMessageRow(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                // 气泡 bounds（窗口坐标），长按菜单贴它定位。
-                var bubbleAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                // 气泡所在列的 bounds 与长按按压点（窗口坐标），菜单贴着手指按压点显示。
+                var columnBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                var menuAnchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                val pressRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
                 Column(
                     modifier = Modifier
-                        .onGloballyPositioned { bubbleAnchor = it.boundsInRoot() }
+                        .onGloballyPositioned { columnBounds = it.boundsInRoot() }
                         .then(
                             if (selecting) Modifier.clickable { onToggleSelect() }
-                            else Modifier.messageLongPress(onOpenMenu)
+                            else Modifier.messageLongPress { press ->
+                                val bounds = columnBounds
+                                val x = (bounds?.left ?: 0f) + press.x
+                                val y = (bounds?.top ?: 0f) + press.y
+                                menuAnchor = androidx.compose.ui.geometry.Rect(
+                                    left = x - pressRadiusPx, top = y,
+                                    right = x + pressRadiusPx, bottom = y,
+                                )
+                                onOpenMenu()
+                            }
                         ),
                     horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
                 ) {
@@ -746,15 +1343,23 @@ private fun WechatMessageRow(
                     }
                     Box {
                         when (message.type) {
-                            WX_MSG_IMAGE, WX_MSG_VIDEO -> WechatMediaBubble(message, dataRoot, onMediaClick, onRetryMedia)
-                            WX_MSG_VOICE -> WxVoiceBubble(message, mine)
-                            WX_MSG_REDPACKET -> WxRedpacketBubble(message, mine, onClaimRedpacket)
-                            WX_MSG_TRANSFER -> WxTransferBubble(message, mine, onAnswerTransfer)
-                            WX_MSG_LOCATION -> WxLocationBubble(message, mine)
-                            WX_MSG_QUOTE -> WxQuoteBubble(data, message, mine) {
+                            WX_MSG_IMAGE, WX_MSG_VIDEO -> WechatMediaBubble(message, dataRoot, onMediaClick, onRetryMedia, interactive = !selecting)
+                            WX_MSG_VOICE -> WxVoiceBubble(
+                                message = message,
+                                mine = mine,
+                                interactive = !selecting,
+                                contact = if (mine) null else data.contact(message.senderId)
+                                    ?: if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null,
+                                innerOpen = innerOpen,
+                                onToggleInner = onToggleInner,
+                            )
+                            WX_MSG_REDPACKET -> WxRedpacketBubble(message, mine, onClaimRedpacket, interactive = !selecting, onDetail = { onPacketDetail(message) })
+                            WX_MSG_TRANSFER -> WxTransferBubble(message, mine, onAnswerTransfer, interactive = !selecting)
+                            WX_MSG_LOCATION -> WxLocationBubble(message, mine, interactive = !selecting)
+                            WX_MSG_QUOTE -> WxQuoteBubble(data, message, mine, interactive = !selecting) {
                                 onJumpToQuote(message.quoteText, message.quoteSenderName)
                             }
-                            else -> WechatTextBubble(message.text, message.inner, mine, innerOpen, onToggleInner)
+                            else -> WechatTextBubble(message.text, message.inner, mine, innerOpen, onToggleInner, interactive = !selecting)
                         }
                         // 菜单打开期间气泡加深（微信的选中态）。
                         if (menuOpen && !selecting) {
@@ -764,7 +1369,7 @@ private fun WechatMessageRow(
                     // The menu the long-press opens: WeChat's own dark bubble bar.
                     WxBubbleMenu(
                         expanded = menuOpen && !selecting,
-                        anchor = bubbleAnchor,
+                        anchor = menuAnchor,
                         mine = mine,
                         onDismiss = onDismissMenu,
                     ) {
@@ -792,10 +1397,44 @@ private fun WechatMessageRow(
     }
 }
 
+/**
+ * 视频通话记录行（「通话时长 mm:ss」）：居中胶囊卡片，视频通话图标 + 时长 +
+ * 「查看通话 ›」，整卡可点进快照回看。和普通系统灰字区分开，明确可点。
+ */
+@Composable
+private fun WxCallRecordNotice(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        val shape = RoundedCornerShape(8.dp)
+        Row(
+            Modifier
+                .clip(shape)
+                .background(Wx.bg2)
+                .border(1.dp, Wx.line, shape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WxIcon(WxIcCall, contentDescription = null, tint = Wx.link, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(text, fontSize = 13.sp, color = Wx.fg0)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.wx_call_view) + " ›",
+                fontSize = 12.sp,
+                color = Wx.link,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
 /** System notice ("你领取了…的红包"): plain grey text, centred, the same on both sides. */
 @Composable
-private fun WxSystemNotice(text: String) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+private fun WxSystemNotice(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(
             text,
             fontSize = 12.sp,
@@ -814,7 +1453,18 @@ private fun senderDisplayName(data: WechatData, chat: WxChat, message: WxMessage
 
 @Composable
 private fun WxMessageAvatar(data: WechatData, chat: WxChat, message: WxMessage) {
-    WxContactAvatar(data = data, contactId = message.senderId, size = WxDim.AVATAR_MESSAGE.dp)
+    // 语音条旁的头像亮光环（§8.2）：这句语音正在播放时呼吸——点了哪句、谁在说一眼可见。
+    // 合成中不亮（头像是对话的人，不是正在响的喇叭）；不做自动连播，光环跟着手点的那句走。
+    val graph = LocalTellevGraph.current
+    val ttsPlayback by graph.ttsPlayer.state.collectAsState()
+    val glow = if (ttsPlayback.key == "wx-voice-${message.id}" && ttsPlayback.phase == TtsPlayPhase.PLAYING) {
+        WxAvatarGlow.Speaking
+    } else {
+        WxAvatarGlow.None
+    }
+    WxAvatarRing(glow = glow, size = WxDim.AVATAR_MESSAGE.dp) {
+        WxContactAvatar(data = data, contactId = message.senderId, size = WxDim.AVATAR_MESSAGE.dp)
+    }
 }
 
 /** 气泡正文的最大宽：屏宽（减去两侧头像与间距）× 72%。 */
@@ -846,16 +1496,18 @@ private fun isEmojiOnly(text: String): Boolean {
 /**
  * 文本气泡。带内心描写（[inner] 非空）时默认只显示说出口的话，下面一行灰色「内心」折叠标记；
  * 点气泡展开——虚线之下是没说出口的那句话（淡色斜体），再点收起。长按菜单、多选不受影响。
+ * [interactive] 为 false（多选模式）时不挂折叠点击：enabled=false 的 clickable 照样吃 down
+ * 事件，外层负责勾选的 clickable 就收不到。
  */
 @Composable
-private fun WechatTextBubble(text: String, inner: String, mine: Boolean, expanded: Boolean, onToggleInner: () -> Unit) {
+internal fun WechatTextBubble(text: String, inner: String, mine: Boolean, expanded: Boolean, onToggleInner: () -> Unit, interactive: Boolean = true, alpha: Float = 1f) {
     val emojiOnly = inner.isBlank() && isEmojiOnly(text)
     val hasInner = inner.isNotBlank()
     Box(
         modifier = Modifier
             .widthIn(max = bubbleMaxWidth())
-            .clickable(enabled = hasInner, onClick = onToggleInner)
-            .background(if (mine) Wx.bubbleMine else Wx.bg2, remember(mine) { wxBubbleShape(mine) })
+            .then(if (hasInner && interactive) Modifier.clickable(onClick = onToggleInner) else Modifier)
+            .background((if (mine) Wx.bubbleMine else Wx.bg2).copy(alpha = alpha), remember(mine) { wxBubbleShape(mine) })
             .padding(bubbleInset(mine, 12.dp, if (emojiOnly) 5.dp else 9.dp)),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -921,9 +1573,14 @@ private fun WechatTypingRow(data: WechatData, chat: WxChat) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (chat.type == WX_CHAT_GROUP) {
-            WxAvatarBox(data = data, chat = chat, size = WxDim.AVATAR_MESSAGE.dp)
+            // 「对方正在输入…」 = 本轮回复确实在生成（§8.2）：头像亮思考弧。
+            WxAvatarRing(glow = WxAvatarGlow.Thinking, size = WxDim.AVATAR_MESSAGE.dp) {
+                WxAvatarBox(data = data, chat = chat, size = WxDim.AVATAR_MESSAGE.dp)
+            }
         } else {
-            WxContactAvatar(data = data, contactId = chat.contactId, size = WxDim.AVATAR_MESSAGE.dp)
+            WxAvatarRing(glow = WxAvatarGlow.Thinking, size = WxDim.AVATAR_MESSAGE.dp) {
+                WxContactAvatar(data = data, contactId = chat.contactId, size = WxDim.AVATAR_MESSAGE.dp)
+            }
         }
         Spacer(Modifier.width(8.dp))
         Box(
@@ -961,6 +1618,8 @@ private fun WechatMediaBubble(
     dataRoot: File,
     onMediaClick: (MediaRecord) -> Unit,
     onRetryMedia: () -> Unit,
+    /** 多选模式下为 false：位内不挂点击，整行只负责勾选。 */
+    interactive: Boolean = true,
 ) {
     // 宽度固定 180dp，高度按图片真实比例自适应（读不出比例时退回原来的 180×140）。
     val width = 180.dp
@@ -972,13 +1631,15 @@ private fun WechatMediaBubble(
         start = if (!mine) WxDim.BUBBLE_TAIL.dp else 0.dp,
         end = if (mine) WxDim.BUBBLE_TAIL.dp else 0.dp,
     )
+    // 简述板分割线下方显示的原始提示词：[image]…[/image] 标签里的内容。
+    val prompt = remember(message.text) { WechatPromptKit.mediaPrompt(message.text) }
     Box(alignWithBubbles) {
         when (message.mediaStatus) {
             WX_MEDIA_DONE -> {
                 val file = remember(message.mediaPath) { File(dataRoot, message.mediaPath) }
                 if (message.type == WX_MSG_VIDEO) {
                     // 视频是封面 + ▶，封面不随比例变高。
-                    WxMediaSlot(width, height, message.declare, onOpen = { onMediaClick(message.toMediaRecord()) }) {
+                    WxMediaSlot(width, height, message.declare, onOpen = { onMediaClick(message.toMediaRecord()) }, interactive = interactive) {
                     val poster = message.posterPath.takeIf { it.isNotBlank() }?.let { File(dataRoot, it) }
                     if (poster != null && poster.isFile) {
                         SubcomposeAsyncImage(
@@ -1002,6 +1663,8 @@ private fun WechatMediaBubble(
                     width, height, message.declare,
                     onOpen = { onMediaClick(message.toMediaRecord()) },
                     adaptTo = file,
+                    prompt = prompt,
+                    interactive = interactive,
                 ) {
                     SubcomposeAsyncImage(
                         model = file,
@@ -1012,8 +1675,26 @@ private fun WechatMediaBubble(
                 }
             }
         }
+        // 媒体库里物理删掉了：引用还在，但只显示占位，不给重试（重试会重新生成，等于没删）。
+        WX_MEDIA_DELETED -> Box(
+            modifier = Modifier.size(width, height).wxMediaFrame().background(Wx.bg1),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                WxIcon(WxIcDelete, contentDescription = null, tint = Wx.fg2, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(
+                        if (message.type == WX_MSG_VIDEO) R.string.wx_media_deleted_video
+                        else R.string.wx_media_deleted_image,
+                    ),
+                    fontSize = 11.sp,
+                    color = Wx.fg2,
+                )
+            }
+        }
         // 图没生成出来，简述还能告诉用户这本该是一张什么图（角标原地看）。
-        WX_MEDIA_ERROR -> WxMediaSlot(width, height, message.declare, onOpen = onRetryMedia) {
+        WX_MEDIA_ERROR -> WxMediaSlot(width, height, message.declare, onOpen = onRetryMedia, prompt = prompt, interactive = interactive) {
             Column(
                 modifier = Modifier.fillMaxSize().background(Wx.bg1).padding(8.dp),
                 verticalArrangement = Arrangement.Center,
@@ -1070,23 +1751,100 @@ private fun WxBubble(mine: Boolean, modifier: Modifier = Modifier, onClick: (() 
 }
 
 /**
- * Voice message. There is no speech synthesis in the app, so the bubble cannot play anything:
- * it shows a length (derived from the words) and tapping it reveals what was said, like
- * WeChat's "voice to text".
+ * Voice message. Tapping reveals the transcript (sticky: once shown it stays) and — when the
+ * sender contact has a bound voice and TTS is enabled + connected — synthesizes/plays the line
+ * with that voice. The sound-wave icon turns into a spinner while synthesizing and animates
+ * while playing; tapping again replays. A withheld thought (`[内心]`) rides the message apart
+ * from the spoken transcript: it is never sent to TTS, and once the transcript is revealed it
+ * sits below as the same collapsible 「内心」 row the text bubble uses.
  */
 @Composable
-private fun WxVoiceBubble(message: WxMessage, mine: Boolean) {
+private fun WxVoiceBubble(
+    message: WxMessage,
+    mine: Boolean,
+    interactive: Boolean = true,
+    contact: WxContact? = null,
+    innerOpen: Boolean = false,
+    onToggleInner: () -> Unit = {},
+) {
+    val graph = LocalTellevGraph.current
+    val context = LocalContext.current
+    val ttsSettings by graph.ttsRuntime.settings.collectAsState()
+    val ttsPlayback by graph.ttsPlayer.state.collectAsState()
+    val ttsSynthesis by graph.ttsRuntime.synthesisState.collectAsState()
+    val cacheRevision by graph.ttsRuntime.cacheRevision.collectAsState()
     var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
     // The bar's width encodes the duration. The revealed transcript sits below it and widens
     // the bubble up to the text limit — wrapping inside the bar's width turned it into a
     // narrow column with the icon drawn over the first line. The bar itself keeps its fixed
     // width (a fillMaxWidth row here would stretch the whole bubble to the limit).
     val barWidth = (60 + 6 * message.durationSec).dp.coerceIn(60.dp, 160.dp)
+    val key = "wx-voice-${message.id}"
+    // 转圈：当前正在调接口合成的（后台预生成或手动点播）+ 用户点了还在排队的；
+    // 后台预生成但尚未轮到的不转圈，显示待生成图标。
+    val synthesizing = ttsSynthesis.isSpinning(key) ||
+        (ttsPlayback.key == key && ttsPlayback.phase == TtsPlayPhase.SYNTHESIZING)
+    val playing = ttsPlayback.key == key && ttsPlayback.phase == TtsPlayPhase.PLAYING
+    // Parser-stored messages already keep the thought in [WxMessage.inner]; older raw lines
+    // may still carry the marker in the transcript, so split that form on the way out too.
+    val (spoken, inlineInner) = remember(message.text) { WechatReplyParser.splitInnerThought(message.text) }
+    val inner = listOf(message.inner, inlineInner).filter { it.isNotBlank() }.joinToString("\n")
+    val speakText = remember(spoken) { TtsTextCleaner.speechText(spoken) }
+    val voice = contact?.ttsVoice.orEmpty().takeIf {
+        !mine && interactive && it.isNotBlank() && ttsSettings.isReady()
+    }
+    // 已生成进缓存（可立即播放）还是还在等合成：静态图标区分两种状态。
+    val ready = remember(cacheRevision, ttsSettings, voice, spoken, contact?.ttsCfg, contact?.ttsTimesteps, contact?.ttsEmotion) {
+        voice != null && graph.ttsRuntime.isCached(
+            voice = voice,
+            rawText = spoken,
+            cfgValue = contact?.ttsCfg,
+            inferenceTimesteps = contact?.ttsTimesteps,
+            emotionOverride = contact?.ttsEmotion,
+        )
+    }
+    val pending = voice != null && !ready
     Column(
         modifier = Modifier
             .widthIn(min = barWidth, max = bubbleMaxWidth())
             .background(if (mine) Wx.bubbleMine else Wx.bg2, remember(mine) { wxBubbleShape(mine) })
-            .clickable { expanded = !expanded }
+            .then(
+                if (interactive) Modifier.clickable {
+                    expanded = true
+                    // 微信的逻辑：正在播（或正在合成）时再点一下是停止，不是暂停；下次点从头播。
+                    if (ttsPlayback.key == key && ttsPlayback.phase != TtsPlayPhase.IDLE) {
+                        graph.ttsPlayer.stop()
+                    } else if (voice != null) {
+                        if (speakText.isBlank()) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.tts_error_empty_text),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            // 传口语正文（剥掉 [内心]）：括号剥不剥由 TtsRuntime 按当前 provider 决定
+                            // （VoxCPM2 保留指令）。联系人语音设置里保存的情绪 / cfg / steps 覆盖 App
+                            // 全局值（null = 跟随全局）。
+                            graph.ttsPlayer.play(
+                                key = key,
+                                synthesize = {
+                                    graph.ttsRuntime.synthesizeInteractive(
+                                        key = key,
+                                        voice = voice,
+                                        rawText = spoken,
+                                        cfgValue = contact?.ttsCfg,
+                                        inferenceTimesteps = contact?.ttsTimesteps,
+                                        emotionOverride = contact?.ttsEmotion,
+                                    )
+                                },
+                                onError = { error ->
+                                    Toast.makeText(context, ttsErrorMessage(context, error), Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        }
+                    }
+                } else Modifier,
+            )
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(
@@ -1100,40 +1858,118 @@ private fun WxVoiceBubble(message: WxMessage, mine: Boolean) {
                 Text("${message.durationSec}″", fontSize = 17.sp, color = Wx.fg0)
                 Spacer(Modifier.width(4.dp))
             }
-            WxIcon(
-                WxIcVoice,
-                contentDescription = null,
-                tint = Wx.fg0,
-                // 「我」的声波图标镜像翻转，指向气泡内侧。
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer(scaleX = if (mine) -1f else 1f),
-            )
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                when {
+                    synthesizing -> CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Wx.fg0,
+                    )
+                    playing -> TtsWaveBars(color = Wx.fg0, modifier = Modifier.size(20.dp))
+                    else -> if (pending) {
+                        WxIcon(
+                            WxIcVoicePending,
+                            contentDescription = null,
+                            tint = Wx.fg0.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        WxIcon(
+                            WxIcVoice,
+                            contentDescription = null,
+                            tint = Wx.fg0,
+                            // 「我」的声波图标镜像翻转，指向气泡内侧。
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer(scaleX = if (mine) -1f else 1f),
+                        )
+                    }
+                }
+            }
             if (!mine) {
                 Spacer(Modifier.width(4.dp))
                 Text("${message.durationSec}″", fontSize = 17.sp, color = Wx.fg0)
             }
         }
-        if (expanded && message.text.isNotBlank()) {
+        if (expanded && spoken.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(message.text, fontSize = 14.sp, lineHeight = 20.sp, color = Wx.fg0)
+            Text(spoken, fontSize = 14.sp, lineHeight = 20.sp, color = Wx.fg0)
+        }
+        if (expanded && inner.isNotBlank()) {
+            val ink = Wx.fg0.copy(alpha = 0.45f)
+            val toggle = if (interactive) {
+                Modifier.clickable(onClick = onToggleInner).padding(vertical = 2.dp)
+            } else {
+                Modifier.padding(vertical = 2.dp)
+            }
+            if (innerOpen) {
+                Spacer(Modifier.height(4.dp))
+                WxDashedDivider(ink.copy(alpha = 0.5f))
+                Spacer(Modifier.height(6.dp))
+                Column(toggle) {
+                    Text(
+                        inner,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = Wx.fg0.copy(alpha = 0.6f),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(stringResource(R.string.wx_inner_collapse), fontSize = 11.sp, color = ink)
+                }
+            } else {
+                Spacer(Modifier.height(5.dp))
+                Row(toggle, verticalAlignment = Alignment.CenterVertically) {
+                    WxIcon(WxIcInner, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.wx_inner_label), fontSize = 12.sp, color = ink)
+                }
+            }
         }
     }
 }
 
-/** Red packet: orange envelope. The amount only shows after it has been opened. */
+/** Red packet: orange envelope, washed-out paper tones once it has been claimed. The amount only shows after it has been opened. */
 @Composable
-private fun WxRedpacketBubble(message: WxMessage, mine: Boolean, onClaim: () -> Unit) {
-    val opened = message.actionState == WX_ACTION_CLAIMED
+private fun WxRedpacketBubble(message: WxMessage, mine: Boolean, onClaim: () -> Unit, onDetail: () -> Unit, interactive: Boolean = true) {
+    val isShare = message.shares.isNotEmpty()
+    val full = isShare && message.claims.size >= message.shares.size
+    val fullyClaimed = message.actionState == WX_ACTION_CLAIMED
+    // 状态读真值：整额红包看 actionState（对方 [领取红包] 动作行或我的领取写入），
+    // 拼手气（不限谁发）看已领份数。
+    val claimed = if (isShare) full else fullyClaimed
+    val iGotOne = message.claims.any { it.contactId == WX_ME }
+    // 可点：我发的拼手气点开看谁抢了；对方发的拼手气点开抢一份（抢完了看详情）；
+    // 对方发的整额没领的才能点；我发的整额不可点。
+    val clickable = when {
+        mine -> isShare
+        isShare -> true
+        else -> !fullyClaimed
+    }
+    // 领取前后整只信封换色：未拆是亮橙红，拆开（领完 / 我抢到过一份 / 对方领了）变浅米橙纸色。
+    val gradient = if (claimed || (!mine && isShare && iGotOne)) {
+        Brush.horizontalGradient(listOf(Wx.redpacketOpenedTop, Wx.redpacketOpenedBottom))
+    } else {
+        Brush.horizontalGradient(listOf(Wx.redpacketTop, Wx.redpacketBottom))
+    }
     Column(
         modifier = Modifier
             .width(200.dp)
             .shadow(1.dp, RoundedCornerShape(WxDim.BUTTON_CORNER.dp))
-            .background(
-                Brush.horizontalGradient(listOf(Wx.redpacketTop, Wx.redpacketBottom)),
-                RoundedCornerShape(WxDim.BUTTON_CORNER.dp),
+            .background(gradient, RoundedCornerShape(WxDim.BUTTON_CORNER.dp))
+            // 多选模式下不挂点击（enabled=false 也吃 down 事件），整行只负责勾选。
+            .then(
+                if (clickable && interactive) Modifier.clickable {
+                    when {
+                        mine -> onDetail()
+                        isShare -> {
+                            onClaim()
+                            onDetail()
+                        }
+                        else -> onClaim()
+                    }
+                } else Modifier,
             )
-            .clickable(enabled = !mine && !opened, onClick = onClaim)
             .padding(14.dp),
     ) {
         Text(
@@ -1146,8 +1982,16 @@ private fun WxRedpacketBubble(message: WxMessage, mine: Boolean, onClaim: () -> 
         )
         Spacer(Modifier.height(22.dp))
         Text(
-            if (mine || opened) stringResource(R.string.wx_redpacket_opened_amount, message.amount.ifBlank { "?" })
-            else stringResource(R.string.wx_redpacket_open),
+            when {
+                // 群拼手气（不限谁发）：几人抢到几份，领完标注。
+                isShare ->
+                    if (full) stringResource(R.string.wx_redpacket_group_done)
+                    else stringResource(R.string.wx_redpacket_group_count, message.claims.size, message.shares.size)
+                mine -> if (claimed) stringResource(R.string.wx_redpacket_opened_amount, message.amount.ifBlank { "?" })
+                    else stringResource(R.string.wx_redpacket_pending)
+                claimed -> stringResource(R.string.wx_redpacket_opened_amount, message.amount.ifBlank { "?" })
+                else -> stringResource(R.string.wx_redpacket_open)
+            },
             color = Color.White,
             fontSize = 12.sp,
         )
@@ -1156,7 +2000,7 @@ private fun WxRedpacketBubble(message: WxMessage, mine: Boolean, onClaim: () -> 
 
 /** Transfer: yellow card with the amount. The recipient accepts or returns it once. */
 @Composable
-private fun WxTransferBubble(message: WxMessage, mine: Boolean, onAnswer: (Boolean) -> Unit) {
+private fun WxTransferBubble(message: WxMessage, mine: Boolean, onAnswer: (Boolean) -> Unit, interactive: Boolean = true) {
     Column(
         modifier = Modifier
             .width(230.dp)
@@ -1190,7 +2034,7 @@ private fun WxTransferBubble(message: WxMessage, mine: Boolean, onAnswer: (Boole
         }
         // Only a transfer made out to the user waits for an answer: one the user sent, or one
         // addressed to somebody else in a group, is simply shown.
-        if (!mine && message.targetName.isBlank() && message.actionState.isEmpty()) {
+        if (!mine && message.targetName.isBlank() && message.actionState.isEmpty() && interactive) {
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Wx.transferDivider))
             Row(
@@ -1224,13 +2068,13 @@ private fun WxTransferBubble(message: WxMessage, mine: Boolean, onAnswer: (Boole
 
 /** Shared location: place and address. Tapping hands the address to a maps app. */
 @Composable
-private fun WxLocationBubble(message: WxMessage, mine: Boolean) {
+private fun WxLocationBubble(message: WxMessage, mine: Boolean, interactive: Boolean = true) {
     val context = LocalContext.current
     val noMap = stringResource(R.string.wx_location_no_app)
     WxBubble(
         mine,
         modifier = Modifier.width(230.dp),
-        onClick = {
+        onClick = if (!interactive) null else ({
             val query = listOf(message.targetName, message.note).filter { it.isNotBlank() }.joinToString(" ")
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query)))
             if (intent.resolveActivity(context.packageManager) == null) {
@@ -1238,7 +2082,7 @@ private fun WxLocationBubble(message: WxMessage, mine: Boolean) {
             } else {
                 context.startActivity(intent)
             }
-        },
+        }),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             WxIcon(WxIcLocation, contentDescription = null, tint = Wx.brand, modifier = Modifier.size(18.dp))
@@ -1264,7 +2108,7 @@ private fun WxLocationBubble(message: WxMessage, mine: Boolean) {
 
 /** Reply to an earlier message: the quoted line on top, the answer right below it. */
 @Composable
-private fun WxQuoteBubble(data: WechatData, message: WxMessage, mine: Boolean, onJump: () -> Unit) {
+private fun WxQuoteBubble(data: WechatData, message: WxMessage, mine: Boolean, interactive: Boolean = true, onJump: () -> Unit) {
     val quotedName = message.quoteSenderName.ifBlank {
         when {
             message.quoteSenderId == WX_ME -> data.userInfo.nickname
@@ -1288,7 +2132,7 @@ private fun WxQuoteBubble(data: WechatData, message: WxMessage, mine: Boolean, o
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Wx.bg1, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                    .clickable(onClick = onJump)
+                    .then(if (interactive) Modifier.clickable(onClick = onJump) else Modifier)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

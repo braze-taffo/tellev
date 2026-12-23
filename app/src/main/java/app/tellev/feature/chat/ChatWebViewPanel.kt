@@ -63,6 +63,8 @@ internal data class TavernMessageRuntime(
     val sizes: ChatPanelSizes? = null,
     val onScrollEnd: () -> Unit = {},
     val contextFieldsJson: ((Set<String>) -> String)? = null,
+    /** 轻量 Markdown 文档里双击非交互文本：宿主用来切换沉浸三栏。 */
+    val onDoubleTap: () -> Unit = {},
 )
 
 /** How long the message WebView's JS thread waits for a main-thread draft read. */
@@ -114,6 +116,18 @@ internal class TavernMessageBridge(
     fun documentReady() {
         if (closed) return
         mainHandler.post { if (!closed) onDocumentReady() }
+    }
+
+    /**
+     * Markdown 文档里的双击转发：WebView 会消费落在其上的触摸，宿主列表的
+     * 双击判定（Final pass isConsumed 检查）永远不通过，沉浸三栏因此无法在
+     * 长文气泡上双击唤出。文档侧把非交互双击转到这里，交互元素（链接/按钮）
+     * 的点击不上报。
+     */
+    @JavascriptInterface
+    fun onMarkdownDoubleTap() {
+        if (closed) return
+        mainHandler.post { if (!closed) runtime.onDoubleTap() }
     }
 
     private var lastVariablesJson: String? = null
@@ -371,7 +385,7 @@ internal class TavernPanelController(private val view: WebView) {
 
     private fun installLayout() {
         val page = bridge ?: return
-        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript()
+        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript() + ";" + tavernTapScript()
         // loadDataWithBaseURL callbacks need not preserve the base URL. The document
         // itself supplies the identity; late blank/old callbacks cannot reset it.
         view.evaluateJavascript(tavernPanelInstallScript(page.documentId, viewportHeight, script), null)
@@ -851,6 +865,37 @@ internal fun tavernResizeScript(): String = """
             setTimeout(postHeight, 1000);
         }
         postHeightNow();
+    })();
+""".trimIndent()
+
+/**
+ * 只在轻量 Markdown 文档（window.__tellevMarkdown）安装：捕获阶段的 click
+ * 监听把非交互区域的双击经桥回传宿主。双击判定在文档侧做——桥回传的每一次
+ * 调用宿主都会当双击处理，单击转发会把沉浸切换退化成单击切换。交互元素
+ * （链接、按钮、表单控件）的点击不参与计时，不劫持文档自身的交互。
+ */
+internal fun tavernTapScript(): String = """
+    (function() {
+        if (!window.__tellevMarkdown || window.__tellevTapInstalled) return;
+        window.__tellevTapInstalled = true;
+        var lastTapTime = 0;
+        document.addEventListener('click', function(event) {
+            var target = event.target;
+            if (target && target.closest && target.closest(
+                'a,button,input,textarea,select,option,label,summary,[role="button"],[onclick]')) {
+                lastTapTime = 0;
+                return;
+            }
+            var now = Date.now();
+            if (now - lastTapTime <= 300) {
+                lastTapTime = 0;
+                if (window.TellevBridge && window.TellevBridge.onMarkdownDoubleTap) {
+                    window.TellevBridge.onMarkdownDoubleTap();
+                }
+            } else {
+                lastTapTime = now;
+            }
+        }, true);
     })();
 """.trimIndent()
 

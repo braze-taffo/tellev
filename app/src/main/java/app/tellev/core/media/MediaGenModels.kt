@@ -63,9 +63,22 @@ data class MediaBeautyPack(
     val items: Map<String, String> = emptyMap(),
 )
 
+/**
+ * One 配置档 = a complete independent configuration set: 基础 trigger behavior + ComfyUI
+ * connection (URL / auth / option lists) + workflow parameters + styles. Switching the active
+ * preset swaps all of it at once; nothing image-generation related lives outside the preset.
+ */
 @Serializable
 data class MediaGenPreset(
     val name: String,
+    // ── 连接：ComfyUI 服务器跟档走 ──
+    /** ComfyUI base URL, e.g. `http://192.168.1.10:8188`; blank falls back to the provider config. */
+    val comfyUrl: String = "",
+    /** Loaded from SecretStore for this profile and endpoint. Never part of a backup. */
+    @kotlinx.serialization.Transient
+    val comfyAuth: String = "",
+    /** Option lists pulled by the connect button; the URL they were fetched from is inside. */
+    val comfyListCache: ComfyListCache? = null,
     /** ComfyUI API-format workflow JSON with quoted `"%key%"` placeholders. */
     val workflowJson: String = "",
     // Generation parameters substituted into the workflow placeholders.
@@ -80,9 +93,6 @@ data class MediaGenPreset(
     /** Negative seed = random per generation. */
     val seed: Long = -1L,
     val forceRandomSeed: Boolean = false,
-    /** In memory only. MediaGenSettingsStore keeps credentials in SecretStore. */
-    @kotlinx.serialization.Transient
-    val comfyAuth: String = "",
     val styleCycle: Boolean = false,
     /** Style used when [styleCycle] is off; clamped into range at use time. */
     val activeStyleIndex: Int = 0,
@@ -93,7 +103,63 @@ data class MediaGenPreset(
     val styleCursorUsed: Int = 0,
     /** Empty = no upscale injection; non-empty = model name injected before terminal image nodes. */
     val upscaleModel: String = "",
-)
+    // ── 基础：触发行为全部随档 ──
+    val enabled: Boolean = true,
+    /** image / video single-select; legacy disabled values coerce at load ([MediaGenSettingsStore]). */
+    val mediaType: String = MEDIA_TYPE_IMAGE,
+    /** JS-style regex literal allowed (`/.../gi`); plain pattern bodies also accepted. */
+    val tagRegex: String = DEFAULT_MEDIA_TAG_REGEX,
+    /** `[video]` trigger regex; active while [mediaType] is video (display scans keep both). */
+    val videoRegex: String = DEFAULT_MEDIA_VIDEO_TAG_REGEX,
+    /**
+     * Comma-separated declare tag names (e.g. `img_Declare,video_Declare`): the description
+     * block captured into [MediaRecord.declare]. Blank = no capture.
+     */
+    val declareTags: String = DEFAULT_MEDIA_DECLARE_TAGS,
+    /** Prompt cooldown before the same (normalized) prompt triggers a new generation again. */
+    val cooldownMs: Long = DEFAULT_MEDIA_COOLDOWN_MS,
+    val fetchTimeoutSec: Int = DEFAULT_MEDIA_FETCH_TIMEOUT_SEC,
+    val imageGenTimeoutSec: Int = DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC,
+    val videoGenTimeoutSec: Int = DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC,
+    /** Chat/gallery/test video playback default: false = start muted, sound on user gesture. */
+    val videoDefaultSound: Boolean = false,
+    /** Character name → fixed tag list; injected as `Name, tag` on prompt mention. */
+    val characterTags: Map<String, String> = emptyMap(),
+    /** Legacy flat `[%beauty:name%]` map; stays the fallback when no named packs exist. */
+    val beautyPack: Map<String, String> = emptyMap(),
+    /** Named packs; empty = the legacy flat [beautyPack] map is still the effective one. */
+    val beautyPacks: List<MediaBeautyPack> = emptyList(),
+    /** Globally active pack name; falls back to the first pack, then the legacy map. */
+    val activeBeautyPack: String = "",
+) {
+    /** The beauty pack prompt expansion resolves against: active pack → first pack → legacy map. */
+    fun effectiveBeautyPack(): Map<String, String> =
+        beautyPacks.firstOrNull { it.name == activeBeautyPack }?.items
+            ?: beautyPacks.firstOrNull()?.items
+            ?: beautyPack
+
+    /** Parsed [declareTags]: trimmed non-empty names; empty list = declare capture disabled. */
+    fun effectiveDeclareTags(): List<String> =
+        declareTags.split(',', '，', '、', ';', '；').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Generation timeout seconds for the media type (plugin mediaGenTimeoutMs). */
+    fun genTimeoutSec(mediaType: String): Int = when (mediaType) {
+        MEDIA_TYPE_VIDEO -> videoGenTimeoutSec.takeIf { it > 0 } ?: DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC
+        else -> imageGenTimeoutSec.takeIf { it > 0 } ?: DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC
+    }
+
+    /**
+     * Media type of a tag whose match came from the [sourceIndex]-th entry of the merged
+     * display-scan source list (image regex first, video second, blanks dropped). The matched
+     * pattern decides the type — not a `[video]` literal prefix — so customized regexes keep
+     * routing to the right generator. No video regex = everything is an image tag.
+     */
+    fun tagMediaType(sourceIndex: Int): String {
+        if (videoRegex.trim().isEmpty()) return MEDIA_TYPE_IMAGE
+        val videoIndex = if (tagRegex.trim().isEmpty()) 0 else 1
+        return if (sourceIndex == videoIndex) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE
+    }
+}
 
 /**
  * Plugin duplicatePreset: unique `"${name} copy"` (then `"${base} 2"`, `"${base} 3"` …),
@@ -200,82 +266,54 @@ data class ComfyListCache(
     val upscaleModels: List<String> = emptyList(),
 )
 
+/**
+ * Media generation settings root: a list of fully independent 配置档 plus the active pointer.
+ * Everything — 基础 trigger behavior, ComfyUI connection, workflow parameters, styles — lives
+ * inside [MediaGenPreset], so switching presets swaps the whole configuration set at once.
+ *
+ * The `val`/fun members below keep the historic global-field names, delegating to the active
+ * preset (with preset defaults when none exists yet), so generation / scan / wechat call sites
+ * read `settings.comfyUrl`, `settings.tagRegex`, … unchanged while the values actually follow
+ * the active preset.
+ */
 @Serializable
 data class MediaGenSettings(
-    val enabled: Boolean = true,
-    /** JS-style regex literal allowed (`/.../gi`); plain pattern bodies also accepted. */
-    val tagRegex: String = DEFAULT_MEDIA_TAG_REGEX,
-    /**
-     * Comma-separated declare tag names (e.g. `img_Declare,video_Declare`): the Chinese
-     * description block captured into [MediaRecord.declare] and shown on the media card.
-     * Each name matches both `[name]…[/name]` and `<name>…</name>`; blank = no capture.
-     */
-    val declareTags: String = DEFAULT_MEDIA_DECLARE_TAGS,
-    val cooldownMs: Long = DEFAULT_MEDIA_COOLDOWN_MS,
-    val fetchTimeoutSec: Int = DEFAULT_MEDIA_FETCH_TIMEOUT_SEC,
-    val imageGenTimeoutSec: Int = DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC,
-    /** ComfyUI base URL, e.g. `http://192.168.1.10:8188`. */
-    val comfyUrl: String = "",
-    /** Option lists pulled by the connect button; keyed by the URL they were fetched from. */
-    val comfyListCache: ComfyListCache? = null,
     val presets: List<MediaGenPreset> = emptyList(),
     val activePresetName: String = "",
-    /** Character name → fixed tag list; injected as `Name, tag` on prompt mention. */
-    val characterTags: Map<String, String> = emptyMap(),
-    /** `[%beauty:name%]` token → replacement text; shared across presets. */
-    val beautyPack: Map<String, String> = emptyMap(),
-    /** ── video generation (plugin mediaType block) ── */
-    /** Global single-select (image / video): decides which tag set generates. No separate
-     * "disabled" — the master [enabled] switch owns that, legacy disabled values coerce to
-     * image at load ([MediaGenSettingsStore.load]). */
-    val mediaType: String = MEDIA_TYPE_IMAGE,
-    /** `[video]` trigger regex; active while [mediaType] is video (display scans keep both). */
-    val videoRegex: String = DEFAULT_MEDIA_VIDEO_TAG_REGEX,
-    val videoGenTimeoutSec: Int = DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC,
-    /** Chat/gallery/test video playback default: false = start muted, sound on user gesture. */
-    val videoDefaultSound: Boolean = false,
-    /** ── multi beauty packs (plugin beautyPacks) ── */
-    /** Named packs; empty = the legacy single [beautyPack] map is still the effective one. */
-    val beautyPacks: List<MediaBeautyPack> = emptyList(),
-    /** Globally active pack name; falls back to the first pack, then the legacy map. */
-    val activeBeautyPack: String = "",
 ) {
     fun activePreset(): MediaGenPreset? =
         presets.firstOrNull { it.name == activePresetName } ?: presets.firstOrNull()
 
+    /** Accessor basis: the active preset, or preset defaults when none exists yet. */
+    private fun effective(): MediaGenPreset = activePreset() ?: MediaGenPreset(name = "")
+
+    val enabled: Boolean get() = effective().enabled
+    val mediaType: String get() = effective().mediaType
+    val tagRegex: String get() = effective().tagRegex
+    val videoRegex: String get() = effective().videoRegex
+    val declareTags: String get() = effective().declareTags
+    val cooldownMs: Long get() = effective().cooldownMs
+    val fetchTimeoutSec: Int get() = effective().fetchTimeoutSec
+    val imageGenTimeoutSec: Int get() = effective().imageGenTimeoutSec
+    val videoGenTimeoutSec: Int get() = effective().videoGenTimeoutSec
+    val videoDefaultSound: Boolean get() = effective().videoDefaultSound
+    val characterTags: Map<String, String> get() = effective().characterTags
+    val beautyPack: Map<String, String> get() = effective().beautyPack
+    val beautyPacks: List<MediaBeautyPack> get() = effective().beautyPacks
+    val activeBeautyPack: String get() = effective().activeBeautyPack
+    val comfyUrl: String get() = effective().comfyUrl
+    val comfyListCache: ComfyListCache? get() = effective().comfyListCache
+
     /** True when ComfyUI generation can run: an active preset with a pasted workflow. */
     fun comfyGenerationReady(): Boolean = activePreset()?.workflowJson?.isNotBlank() == true
 
-    /**
-     * The beauty pack the pipeline expands tokens against: the active named pack, else the
-     * first pack, else the legacy flat map. Keeps old settings.json working without migration.
-     */
-    fun effectiveBeautyPack(): Map<String, String> =
-        beautyPacks.firstOrNull { it.name == activeBeautyPack }?.items
-            ?: beautyPacks.firstOrNull()?.items
-            ?: beautyPack
+    fun effectiveBeautyPack(): Map<String, String> = effective().effectiveBeautyPack()
 
-    /** Parsed [declareTags]: trimmed non-empty names; empty list = declare capture disabled. */
-    fun effectiveDeclareTags(): List<String> =
-        declareTags.split(',', '，', '、', ';', '；').map { it.trim() }.filter { it.isNotEmpty() }
+    fun effectiveDeclareTags(): List<String> = effective().effectiveDeclareTags()
 
-    /** Generation timeout seconds for the media type (plugin mediaGenTimeoutMs). */
-    fun genTimeoutSec(mediaType: String): Int = when (mediaType) {
-        MEDIA_TYPE_VIDEO -> videoGenTimeoutSec.takeIf { it > 0 } ?: DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC
-        else -> imageGenTimeoutSec.takeIf { it > 0 } ?: DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC
-    }
+    fun genTimeoutSec(mediaType: String): Int = effective().genTimeoutSec(mediaType)
 
-    /**
-     * Media type of a tag whose match came from the [sourceIndex]-th entry of the merged
-     * display-scan source list (image regex first, video second, blanks dropped). The matched
-     * pattern decides the type — not a `[video]` literal prefix — so customized regexes keep
-     * routing to the right generator. No video regex = everything is an image tag.
-     */
-    fun tagMediaType(sourceIndex: Int): String {
-        if (videoRegex.trim().isEmpty()) return MEDIA_TYPE_IMAGE
-        val videoIndex = if (tagRegex.trim().isEmpty()) 0 else 1
-        return if (sourceIndex == videoIndex) MEDIA_TYPE_VIDEO else MEDIA_TYPE_IMAGE
-    }
+    fun tagMediaType(sourceIndex: Int): String = effective().tagMediaType(sourceIndex)
 }
 
 enum class MediaGenStatus { IDLE, QUEUED, GENERATING, DONE, ERROR }

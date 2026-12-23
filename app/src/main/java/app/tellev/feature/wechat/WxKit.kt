@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,11 +41,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -63,13 +70,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.toArgb
@@ -77,6 +88,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -91,14 +103,26 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
 import app.tellev.LocalTellevGraph
 import app.tellev.R
+import app.tellev.core.media.MEDIA_TYPE_IMAGE
+import app.tellev.core.media.MediaRecord
 import app.tellev.core.wechat.WxChat
+import app.tellev.core.wechat.WxContact
 import app.tellev.core.wechat.WechatData
 import app.tellev.feature.chat.ChatSessionAssets
 import coil.compose.SubcomposeAsyncImage
 import java.io.File
+import kotlin.math.roundToInt
 
 // ----------------------------------------------------------------------
 // 图标
@@ -141,6 +165,8 @@ internal fun WxTopBar(
     subtitle: String? = null,
     /** 有值时替代 [title]（富文本：微信页标题带灰色未读数）。 */
     titleAnnotated: androidx.compose.ui.text.AnnotatedString? = null,
+    /** 副标题可点时提供（聊天窗的「时间未同步，点此手动设置」）。 */
+    onSubtitleClick: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     overlay: Boolean = false,
 ) {
@@ -149,26 +175,18 @@ internal fun WxTopBar(
     // 带副标题的顶栏加高 16dp：标题/副标题居中，底下留出呼吸空间（之前副标题贴着消息区）。
     val barHeight = WxDim.TOP_BAR + if (subtitle != null) 16 else 0
     Column(modifier = modifier.background(bg)) {
-        Row(
+        Box(
             modifier = Modifier
                 .statusBarsPadding()
                 .fillMaxWidth()
                 .height(barHeight.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) {
-                Box(
-                    modifier = Modifier
-                        .size(WxDim.TOP_BAR.dp)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    WxIcon(WxIcBack, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
-                }
-            } else {
-                Spacer(Modifier.width(8.dp))
-            }
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            // 标题按整条顶栏居中（正版的排法）：左右图标浮在两端，不挤占标题的居中区域。
+            // fillMaxSize + wrapContentSize 让长标题有完整宽度可省略，同时保持居中。
+            Column(
+                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 if (titleAnnotated != null) {
                     Text(
                         titleAnnotated,
@@ -190,10 +208,35 @@ internal fun WxTopBar(
                 }
                 if (subtitle != null) {
                     Spacer(Modifier.height(2.dp))
-                    Text(subtitle, fontSize = 11.sp, color = if (overlay) Color.White.copy(alpha = 0.8f) else Wx.fg1)
+                    Text(
+                        subtitle,
+                        fontSize = 11.sp,
+                        color = if (overlay) Color.White.copy(alpha = 0.8f) else Wx.fg1,
+                        modifier = if (onSubtitleClick != null) {
+                            Modifier.clickable(onClick = onSubtitleClick)
+                        } else {
+                            Modifier
+                        },
+                    )
                 }
             }
-            Row(modifier = Modifier.height(barHeight.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(WxDim.TOP_BAR.dp)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    WxIcon(WxIcBack, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .height(barHeight.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 actions()
             }
         }
@@ -278,6 +321,33 @@ internal fun WxCellsGroup(
         content()
         Box(Modifier.fillMaxWidth().height(1.dp).background(Wx.line))
     }
+}
+
+/** 大类之间的整宽分割线（1dp，用加深的 lineStrong）：上下文设置页这类多分类页里隔开各节。 */
+@Composable
+internal fun WxSectionDivider() {
+    Box(
+        Modifier
+            .padding(vertical = 8.dp)
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Wx.lineStrong),
+    )
+}
+
+/** 描边圆角卡片：圈住设置页里的子块（如私聊页里的「TA 所在的群聊」），让主/子层级一眼可分。 */
+@Composable
+internal fun WxBorderedCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, Wx.lineStrong, RoundedCornerShape(12.dp))
+            .padding(vertical = 4.dp),
+        content = content,
+    )
 }
 
 /** WeUI 单元格：56dp 高、16dp 边距、底部 hairline（从文字起点缩进）。 */
@@ -458,6 +528,27 @@ internal fun WxBadge(count: Int, modifier: Modifier = Modifier, dot: Boolean = f
 // 头像
 // ----------------------------------------------------------------------
 
+/**
+ * 头像的大图查看记录：优先原图（裁剪前的完整图），没有才用 256 裁切；提示词带上
+ * 角色特征提示词，查看器里可以复制。头像不是 AI 生成的（无任何图）返回 null。
+ */
+internal fun wxAvatarMediaRecord(contact: WxContact): MediaRecord? {
+    val rel = contact.avatarOriginalPath.ifBlank { contact.avatarPath }.takeIf { it.isNotBlank() } ?: return null
+    return MediaRecord(
+        id = contact.id,
+        sessionId = "",
+        messageId = contact.id,
+        occurrence = 0,
+        promptHash = "",
+        rawPrompt = contact.avatarPrompt,
+        status = app.tellev.core.media.MediaGenStatus.DONE,
+        relativePath = rel,
+        mediaType = MEDIA_TYPE_IMAGE,
+        format = rel.substringAfterLast('.', "png"),
+        prefixName = contact.displayName(),
+    )
+}
+
 /** 圆角方形头像：图片或首字占位。占位底色取 bg1（不复用 CharacterAvatar 的 primaryContainer）。 */
 @Composable
 internal fun WxAvatar(
@@ -498,6 +589,84 @@ internal fun WxAvatar(
     }
 }
 
+/**
+ * 头像光环的真实状态（§8.2 通话互动增强）：光环只由真实状态驱动，没有常驻动画。
+ * - [None]：不亮（列表里绝大多数头像都这样，不创建任何动画对象）；
+ * - [Thinking]：本轮回复生成中——贴着头像边缘转动的 270° 渐变弧（周期约 1.2s），像加载环长在头像上；
+ * - [Speaking]：该头像对应的台词正在 TTS 合成 / 播放——贴边柔光环呼吸（alpha 0.25↔0.75、
+ *   整体放大到 1.06，约 0.7s 往返）。
+ */
+internal enum class WxAvatarGlow { None, Thinking, Speaking }
+
+/**
+ * 带状态光环的头像容器（包住现有 [WxAvatar] / [WxContactAvatar]，不改它们本身）。
+ * [glow] 由调用方按真实状态算（谁在播谁的头像亮）；[tint] 是光环颜色——聊天页用品牌色，
+ * 通话页整页深色、传白色才看得见。[None] 分支不创建 InfiniteTransition。
+ */
+@Composable
+internal fun WxAvatarRing(
+    glow: WxAvatarGlow,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    corner: Dp = WxDim.AVATAR_CORNER.dp,
+    tint: Color = Wx.brand,
+    content: @Composable () -> Unit,
+) {
+    when (glow) {
+        WxAvatarGlow.None -> Box(modifier.size(size)) { content() }
+        WxAvatarGlow.Speaking -> {
+            // 呼吸光圈：贴着头像边框的柔光环，亮 0.25↔0.75、整体放大到 1.06，约 0.7s 往返。
+            val breath by rememberInfiniteTransition(label = "wx-avatar-glow").animateFloat(
+                initialValue = 0.25f,
+                targetValue = 0.75f,
+                animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
+                label = "wx-avatar-glow-alpha",
+            )
+            val shape = RoundedCornerShape(corner)
+            Box(modifier.size(size)) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            val s = 1f + 0.06f * breath
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(shape)
+                        .background(tint.copy(alpha = breath * 0.16f))
+                        .border(2.dp, tint.copy(alpha = breath), shape),
+                )
+                content()
+            }
+        }
+        WxAvatarGlow.Thinking -> {
+            // 思考弧：贴着头像边缘转动的 270° 渐变弧，像加载环长在头像上（不转圈放外面，占地大）。
+            val spin by rememberInfiniteTransition(label = "wx-avatar-think").animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
+                label = "wx-avatar-think-spin",
+            )
+            Box(modifier.size(size)) {
+                Canvas(Modifier.matchParentSize()) {
+                    val stroke = 2.5.dp.toPx()
+                    val inset = stroke / 2
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(tint.copy(alpha = 0f), tint)),
+                        startAngle = spin - 270f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(this.size.width - stroke, this.size.height - stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
+
 /** 群头像：白底圆角方形，成员九宫格（最多 9 格，不满左上对齐）。 */
 @Composable
 internal fun WxGroupAvatar(data: WechatData, chat: WxChat, size: Dp) {
@@ -506,25 +675,40 @@ internal fun WxGroupAvatar(data: WechatData, chat: WxChat, size: Dp) {
             .size(size)
             .clip(RoundedCornerShape(WxDim.AVATAR_CORNER.dp))
             .background(Wx.bg2),
+        contentAlignment = Alignment.Center,
     ) {
         val members = chat.memberIds.take(9)
-        val cell = (size - 4.dp) / 3
+        if (members.isEmpty()) return@Box
+        // 格子按成员数铺满整块头像（正版排法）：1/2/3 人各占一行铺满，4 人 2×2，
+        // 5 人起 3×3；不满一行时居中补位，小头像带圆角。
+        val gap = 2.dp
+        val pad = 2.dp
+        val cols = when (members.size) {
+            1 -> 1
+            2 -> 2
+            3 -> 3
+            4 -> 2
+            else -> 3
+        }
+        val cell = (size - pad * 2 - gap * (cols - 1)) / cols
         Column(
-            modifier = Modifier.padding(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(pad),
+            verticalArrangement = Arrangement.spacedBy(gap),
         ) {
-            members.chunked(3).forEach { rowMembers ->
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            members.chunked(cols).forEach { rowMembers ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
                     rowMembers.forEach { memberId ->
                         val contact = data.contact(memberId)
                         WxAvatar(
                             file = rememberWxAvatarFile(contact),
                             name = contact?.displayName().orEmpty(),
                             size = cell,
-                            corner = 0.dp,
+                            corner = 2.dp,
                         )
                     }
-                    // 不满 3 个时左上对齐（留空即可）
                 }
             }
         }
@@ -532,40 +716,61 @@ internal fun WxGroupAvatar(data: WechatData, chat: WxChat, size: Dp) {
 }
 
 /**
- * 「我」的内置默认头像（有设计感的固定配色矢量，仅「我」可选，不开放给联系人）。
- * userInfo.avatarPath 以 `builtin:<1-based 序号>` 存储；这是唯一的解析入口。
+ * 「我」的内置默认头像（仅「我」可选，不开放给联系人）：纯色块由明到暗排布，
+ * 不带任何图形。userInfo.avatarPath 以 `builtin:<id>` 存储，id 稳定不变，
+ * 列表扩容或重排都不会让已选头像错位；这是唯一的解析入口（[wxBuiltinAvatarRes]）。
  */
-internal val WX_DEFAULT_AVATARS: List<Int> = listOf(
-    app.tellev.R.drawable.wx_avatar_01,
-    app.tellev.R.drawable.wx_avatar_02,
-    app.tellev.R.drawable.wx_avatar_03,
-    app.tellev.R.drawable.wx_avatar_04,
-    app.tellev.R.drawable.wx_avatar_05,
-    app.tellev.R.drawable.wx_avatar_06,
-    app.tellev.R.drawable.wx_avatar_07,
-    app.tellev.R.drawable.wx_avatar_08,
+internal data class WxBuiltinAvatar(val id: String, val res: Int)
+
+internal val WX_DEFAULT_AVATARS: List<WxBuiltinAvatar> = listOf(
+    WxBuiltinAvatar("mono_01", app.tellev.R.drawable.wx_avatar_mono_01),
+    WxBuiltinAvatar("mono_02", app.tellev.R.drawable.wx_avatar_mono_02),
+    WxBuiltinAvatar("mono_03", app.tellev.R.drawable.wx_avatar_mono_03),
+    WxBuiltinAvatar("mono_04", app.tellev.R.drawable.wx_avatar_mono_04),
+    WxBuiltinAvatar("mono_05", app.tellev.R.drawable.wx_avatar_mono_05),
+    WxBuiltinAvatar("mono_06", app.tellev.R.drawable.wx_avatar_mono_06),
+    WxBuiltinAvatar("mono_07", app.tellev.R.drawable.wx_avatar_mono_07),
+    WxBuiltinAvatar("mono_08", app.tellev.R.drawable.wx_avatar_mono_08),
 )
 
 internal const val WX_AVATAR_BUILTIN_PREFIX = "builtin:"
+
+/** 旧版按序号存储（`builtin:<1..8>`）的迁移表：序号 i 对应原第 i 张矢量图的新 id。 */
+private val WX_AVATAR_LEGACY_INDEX_TO_ID: Map<String, String> =
+    (1..8).associate { it.toString() to "mono_%02d".format(it) }
+
+/** 全部内置头像 id → 资源，解析 [wxBuiltinAvatarRes] 用。 */
+internal val WX_AVATARS_BY_ID: Map<String, Int> =
+    WX_DEFAULT_AVATARS.associate { it.id to it.res }
+
+/** `builtin:<id>`（含旧版 `builtin:<序号>`）→ 规范 id；非内置或未知 id 返回 null。 */
+internal fun wxBuiltinAvatarId(stored: String): String? {
+    if (!stored.startsWith(WX_AVATAR_BUILTIN_PREFIX)) return null
+    val id = stored.removePrefix(WX_AVATAR_BUILTIN_PREFIX)
+    if (id in WX_AVATARS_BY_ID) return id
+    return WX_AVATAR_LEGACY_INDEX_TO_ID[id]?.takeIf { it in WX_AVATARS_BY_ID }
+}
+
+/** `builtin:<id>`（含旧版 `builtin:<序号>`）→ drawable 资源；非内置或未知 id 返回 null。 */
+internal fun wxBuiltinAvatarRes(stored: String): Int? =
+    wxBuiltinAvatarId(stored)?.let { WX_AVATARS_BY_ID[it] }
 
 /** 「我」的唯一头像来源：内置默认头像 / 上传的图片 / 绑定的角色卡图，否则品牌绿底白字首字。 */
 @Composable
 internal fun WxMeAvatar(data: WechatData, sessionCharacterId: String?, size: Dp, modifier: Modifier = Modifier) {
     val stored = data.userInfo.avatarPath
-    if (stored.startsWith(WX_AVATAR_BUILTIN_PREFIX)) {
-        val index = stored.removePrefix(WX_AVATAR_BUILTIN_PREFIX).toIntOrNull()
-        val res = index?.let { WX_DEFAULT_AVATARS.getOrNull(it - 1) }
-        if (res != null) {
-            androidx.compose.foundation.Image(
-                androidx.compose.ui.res.painterResource(res),
-                contentDescription = null,
-                modifier = modifier
-                    .size(size)
-                    .clip(RoundedCornerShape(WxDim.AVATAR_CORNER.dp)),
-            )
-            return
-        }
-    } else if (stored.isNotBlank()) {
+    val builtinRes = wxBuiltinAvatarRes(stored)
+    if (builtinRes != null) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(builtinRes),
+            contentDescription = null,
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(WxDim.AVATAR_CORNER.dp)),
+        )
+        return
+    }
+    if (!stored.startsWith(WX_AVATAR_BUILTIN_PREFIX) && stored.isNotBlank()) {
         val graph = LocalTellevGraph.current
         val file = remember(stored) { java.io.File(graph.dataStore.layout.root.toFile(), stored) }
         WxAvatar(file = file, name = data.userInfo.nickname, size = size, modifier = modifier)
@@ -664,6 +869,9 @@ internal fun WxTextField(
     enabled: Boolean = true,
     /** 只读展示：文字可选中复制但不能改（内置提示词），字色淡一档以示区别。 */
     readOnly: Boolean = false,
+    /** 键盘类型等（金额栏用数字键盘）；默认行为不变。 */
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    password: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -683,6 +891,12 @@ internal fun WxTextField(
             maxLines = maxLines,
             enabled = enabled,
             readOnly = readOnly,
+            keyboardOptions = if (password) {
+                KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
+            } else keyboardOptions,
+            visualTransformation = if (password) {
+                androidx.compose.ui.text.input.PasswordVisualTransformation()
+            } else androidx.compose.ui.text.input.VisualTransformation.None,
             textStyle = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, color = if (readOnly) Wx.fg1 else Wx.fg0),
             cursorBrush = SolidColor(Wx.brand),
             modifier = Modifier.fillMaxWidth(),
@@ -714,19 +928,26 @@ internal fun WxDialog(
     onMiddle: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        val configuration = LocalConfiguration.current
         Surface(
             shape = RoundedCornerShape(WxDim.DIALOG_CORNER.dp),
             color = Wx.bg2,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .widthIn(max = WxDim.DIALOG_WIDTH.dp),
+                .widthIn(max = WxDim.DIALOG_WIDTH.dp)
+                // 内容再长也不超过屏幕 85%，底栏按钮始终可见（超出部分内容区滚动）。
+                .heightIn(max = (configuration.screenHeightDp * 0.85f).dp),
         ) {
             Column {
                 Column(
-                    modifier = Modifier.padding(
-                        start = 24.dp, top = 32.dp, end = 24.dp, bottom = 16.dp,
-                    ).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = 24.dp, top = 32.dp, end = 24.dp, bottom = 16.dp,
+                        )
+                        .fillMaxWidth(),
                 ) {
                     if (!title.isNullOrBlank()) {
                         Text(
@@ -959,8 +1180,84 @@ internal fun WxNoticeBar(
     onAction: (() -> Unit)? = null,
     secondaryText: String? = null,
     onSecondary: (() -> Unit)? = null,
+    tertiaryText: String? = null,
+    onTertiary: (() -> Unit)? = null,
     busy: Boolean = false,
+    /** [busy] 时显示在转圈右侧的一句短注（如「已等待 12 秒」）；null = 只转圈。 */
+    busyNote: String? = null,
+    /** [busy] 时转圈旁的「停止」钮（取消这轮生成）；null = 不给取消。 */
+    busyCancelText: String? = null,
+    onCancel: (() -> Unit)? = null,
+    /**
+     * 紧凑悬浮样式（2026-12-22，聊天窗口待回复条 / AI 代写条）：单行圆角卡片、左右留边，
+     * 文字在左、操作按钮做成胶囊在右，同视频通话页 CallNoticeBar 的排版；配色跟随聊天主题。
+     */
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        val shape = RoundedCornerShape(14.dp)
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(shape)
+                .background(Wx.bg2)
+                .border(1.dp, Wx.lineStrong.copy(alpha = 0.55f), shape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = Wx.fg0,
+                modifier = Modifier.weight(1f),
+            )
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = Wx.brand,
+                )
+                if (busyNote != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        busyNote,
+                        fontSize = 12.sp,
+                        color = Wx.fg1,
+                    )
+                }
+                if (busyCancelText != null && onCancel != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        busyCancelText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Wx.fg0,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, Wx.lineStrong, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onCancel)
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                    )
+                }
+            } else if (actionText != null && onAction != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    actionText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Wx.brand)
+                        .clickable(onClick = onAction)
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                )
+            }
+        }
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -973,29 +1270,56 @@ internal fun WxNoticeBar(
             lineHeight = 18.sp,
             color = Wx.warnInk,
         )
-        if (busy || (actionText != null && onAction != null) || (secondaryText != null && onSecondary != null)) {
+        if (busy || (actionText != null && onAction != null) || (secondaryText != null && onSecondary != null) ||
+            (tertiaryText != null && onTertiary != null)
+        ) {
             Row(modifier = Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (busy) {
-                    // 生成中的待回复条：动作还在跑，转圈顶掉按钮——再点也没有了。
+                    // 生成中的待回复条：转圈 + 已等待时长；旁边给「停止」——卡住的请求要能中止。
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
                         color = Wx.brand,
                     )
+                    if (busyNote != null) {
+                        Text(
+                            busyNote,
+                            fontSize = 13.sp,
+                            color = Wx.warnInk,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                    if (busyCancelText != null && onCancel != null) {
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            busyCancelText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Wx.warnInk,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, Wx.warnInk.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onCancel)
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                        )
+                    }
                 }
                 if (!busy && actionText != null && onAction != null) {
+                    // 主动作做成实心胶囊按钮：纯色文字看起来像一句提示语，看不出能点
+                    // （生成回复）；实心底 + 反色字一眼就是按钮。
                     Text(
                         actionText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = Wx.brand,
+                        color = Color.White,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Wx.brand)
                             .clickable(onClick = onAction)
-                            .padding(horizontal = 2.dp, vertical = 4.dp),
+                            .padding(horizontal = 14.dp, vertical = 5.dp),
                     )
                 }
-                if (secondaryText != null && onSecondary != null) {
+                if (!busy && secondaryText != null && onSecondary != null) {
                     Text(
                         secondaryText,
                         fontSize = 13.sp,
@@ -1004,6 +1328,18 @@ internal fun WxNoticeBar(
                             .padding(start = 16.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .clickable(onClick = onSecondary)
+                            .padding(horizontal = 2.dp, vertical = 4.dp),
+                    )
+                }
+                if (!busy && tertiaryText != null && onTertiary != null) {
+                    Text(
+                        tertiaryText,
+                        fontSize = 13.sp,
+                        color = Wx.warnInk,
+                        modifier = Modifier
+                            .padding(start = 16.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(onClick = onTertiary)
                             .padding(horizontal = 2.dp, vertical = 4.dp),
                     )
                 }
@@ -1036,7 +1372,18 @@ internal fun WxSlideOver(
         enter = slideInHorizontally(WxPushSpec) { it },
         exit = slideOutHorizontally(WxPushSpec) { it },
     ) {
-        Box(Modifier.fillMaxSize().background(Wx.bg0)) { content() }
+        // 根容器要吃掉空白处的点击：背景不参与事件消费，推入层自身没接到点击时会
+        // 漏给底下 Scaffold 同位置的控件（实测：攻略页右上角空白点出了联系人页的「+」菜单）。
+        // 子控件自己的点击不受影响（命中测试先走更深的子节点）。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Wx.bg0)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {},
+        ) { content() }
     }
 }
 
@@ -1084,7 +1431,7 @@ internal fun WxSystemBars(
 // 聊天输入栏
 // ----------------------------------------------------------------------
 
-/** 常用 emoji（8 列 × 6 行），Unicode 字符常量，不用图片资源。 */
+/** 常用 emoji（48 个），Unicode 字符常量，不用图片资源。 */
 private val WxEmojiSet = listOf(
     "😀", "😄", "😅", "🤣", "😊", "😍", "🤔", "😎",
     "🥳", "😢", "😭", "😤", "😠", "🤯", "😱", "🥺",
@@ -1094,10 +1441,18 @@ private val WxEmojiSet = listOf(
     "🎉", "🎁", "🔥", "💡", "☕", "🍜", "🍰", "🍺",
 )
 
+/** 表情面板一页 8 列 × 3 行，48 个正好两页，左右滑动翻页（正版同款）。 */
+private const val WX_EMOJI_COLUMNS = 8
+private const val WX_EMOJI_ROWS = 3
+
 /**
  * 微信式输入栏：语音键 - 白色圆角输入框 - 表情键 -「＋」；有字时「＋」淡出、绿色「发送」
- * 淡入（150ms 缩放+透明过渡）。表情键展开/收起输入栏上方的 48 宫格 emoji 面板。
+ * 淡入（150ms 缩放+透明过渡）。表情键展开/收起输入栏上方的 emoji 面板（8 列 × 3 行一页，
+ * 左右滑动翻页、下方页点），展开时收起键盘（正版同款）；「＋」展开/收起 [plusContent]
+ * 面板（红包 / 转账 / AI 代发 / 重新生成），两者互斥，返回键先关面板。点输入框本身
+ * （面板开着时键盘已经收起，焦点不变、onFocusChanged 不会再来一次）把两个面板都收起。
  * [onInputFocus] 在输入框获得焦点时回调（聊天窗口用它把列表带回最底）。
+ * [plusContent] 收到一个 close 回调：项点完要关面板的（重新生成）调它，开对话框的不调。
  */
 @Composable
 internal fun WxInputBar(
@@ -1108,32 +1463,87 @@ internal fun WxInputBar(
     sendLabel: String,
     onSend: () -> Unit,
     onVoiceTap: () -> Unit,
-    onPlusTap: () -> Unit,
     onInputFocus: () -> Unit = {},
+    /** 「＋」面板的内容（红包 / 转账 / AI 代发 / 重新生成宫格）；null = 没有「＋」功能。 */
+    plusContent: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var emojiOpen by remember { mutableStateOf(false) }
+    var plusOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = plusOpen || emojiOpen) {
+        plusOpen = false
+        emojiOpen = false
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // 输入框按下的瞬间收面板：表情面板开着时键盘已收起、焦点还在输入框上，再点它不会有
+    // 焦点变化事件，只能看按压态。
+    val fieldInteraction = remember { MutableInteractionSource() }
+    val fieldPressed by fieldInteraction.collectIsPressedAsState()
+    LaunchedEffect(fieldPressed) {
+        if (!fieldPressed) return@LaunchedEffect
+        val hadPanel = emojiOpen || plusOpen
+        emojiOpen = false
+        plusOpen = false
+        if (hadPanel) keyboard?.show()
+    }
+    fun setInput(text: String) {
+        onValueChange(text)
+        // 开始打字就收起「＋」面板：发送键已经占住那个位置，面板没必要还开着。
+        if (text.isNotBlank()) plusOpen = false
+    }
     Column(modifier = Modifier.background(Wx.bg0)) {
-        if (emojiOpen) {
+        if (plusOpen && plusContent != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Wx.bg1)
-                    .heightIn(max = 240.dp)
-                    .padding(8.dp),
+                    .background(Wx.bg0)
+                    .heightIn(min = 168.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WxEmojiSet.chunked(8).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { emoji ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clickable { onValueChange(value + emoji) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(emoji, fontSize = 24.sp)
+                plusContent { plusOpen = false }
+            }
+        }
+        if (emojiOpen) {
+            val pages = remember { WxEmojiSet.chunked(WX_EMOJI_COLUMNS * WX_EMOJI_ROWS) }
+            val pagerState = rememberPagerState(pageCount = { pages.size })
+            Column(Modifier.fillMaxWidth().background(Wx.bg1)) {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        pages[page].chunked(WX_EMOJI_COLUMNS).forEach { row ->
+                            // 列宽平分屏宽：比 36dp 定宽格子大，窄屏也不挤。
+                            Row(Modifier.fillMaxWidth()) {
+                                row.forEach { emoji ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 40.dp)
+                                            .clickable { onValueChange(value + emoji) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(emoji, fontSize = 26.sp)
+                                    }
                                 }
+                                repeat(WX_EMOJI_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
                             }
+                        }
+                    }
+                }
+                // 页点：当前页用正文色，其余用分割线色（fg1/lineStrong 在暗色下几乎同色，分不清）；只有一页时不画。
+                if (pages.size > 1) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        repeat(pages.size) { index ->
+                            Box(
+                                Modifier
+                                    .padding(horizontal = 3.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (index == pagerState.currentPage) Wx.fg0 else Wx.lineStrong),
+                            )
                         }
                     }
                 }
@@ -1170,14 +1580,22 @@ internal fun WxInputBar(
                 )
                 BasicTextField(
                     value = value,
-                    onValueChange = onValueChange,
+                    onValueChange = ::setInput,
                     enabled = enabled,
                     maxLines = 4,
                     textStyle = textStyle,
                     cursorBrush = SolidColor(Wx.brand),
+                    interactionSource = fieldInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) onInputFocus() },
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                // 键盘弹出（焦点从别处回来）也收面板：两个面板都占着输入栏上方。
+                                emojiOpen = false
+                                plusOpen = false
+                                onInputFocus()
+                            }
+                        },
                 )
                 if (value.isEmpty()) {
                     Text(
@@ -1190,7 +1608,13 @@ internal fun WxInputBar(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clickable { emojiOpen = !emojiOpen },
+                    .clickable {
+                        emojiOpen = !emojiOpen
+                        plusOpen = false
+                        // 正版同款：表情面板顶替键盘的位置，开面板先收键盘；焦点留在输入框，
+                        // 再点输入框时由上面的按压态把面板收起并把键盘叫回来。
+                        if (emojiOpen) keyboard?.hide() else keyboard?.show()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 WxIcon(WxIcSticker, contentDescription = null, tint = Wx.fg0, modifier = Modifier.size(WxDim.TAB_ICON.dp))
@@ -1227,7 +1651,10 @@ internal fun WxInputBar(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clickable(onClick = onPlusTap),
+                            .clickable(enabled = plusContent != null) {
+                                plusOpen = !plusOpen
+                                emojiOpen = false
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         WxIcon(WxIcAdd, contentDescription = null, tint = Wx.fg0, modifier = Modifier.size(WxDim.TAB_ICON.dp))
@@ -1273,6 +1700,51 @@ internal fun wxBubbleShape(mine: Boolean): Shape = object : Shape {
             path.close()
         }
         return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
+
+/** [WxPlusPanel] 的一个入口。 */
+internal data class WxPlusItem(
+    val label: String,
+    val icon: WxIconData,
+    val tint: Color,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 「＋」面板（红包 / 转账 / AI 代发）：微信式宫格，对齐正版——每格 60dp 微灰圆角块
+ * （bg1，比面板底色浅一档，不是纯白）+ 单色图标（正版「＋」宫格全黑，彩色只在别处用）
+ * + 名称，一行最多四个；[WxInputBar] 负责展开与关闭，这里只画。
+ */
+@Composable
+internal fun WxPlusPanel(items: List<WxPlusItem>) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        items.chunked(4).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { item ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = item.onClick)
+                            .padding(vertical = 2.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .background(Wx.bg1, RoundedCornerShape(15.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WxIcon(item.icon, contentDescription = item.label, tint = item.tint, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(item.label, fontSize = 12.sp, color = Wx.fg1, maxLines = 1)
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
@@ -1370,14 +1842,18 @@ internal fun WxBubbleMenu(
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                 popupContentSize: androidx.compose.ui.unit.IntSize,
             ): androidx.compose.ui.unit.IntOffset {
+                // 定位完全按调用方传的 [anchor]（窗口坐标）：通讯录与聊天气泡的长按菜单都贴手指。
+                // 系统的 anchorBounds 是 Popup 父布局的 bounds（整行/整列），
+                // 拿它定位会让 x 跑到行首。
+                val maxX = (windowSize.width - popupContentSize.width - 8).coerceAtLeast(8)
                 val x = if (alignLeft) {
-                    anchorBounds.left.coerceAtLeast(8)
+                    anchor.left.roundToInt().coerceIn(8, maxX)
                 } else {
-                    (anchorBounds.right - popupContentSize.width).coerceAtMost(windowSize.width - popupContentSize.width - 8)
+                    (anchor.right - popupContentSize.width).roundToInt().coerceIn(8, maxX)
                 }
-                var y = anchorBounds.top - popupContentSize.height - 10
-                // 上方放不下（贴近顶栏）：翻到气泡下方。
-                if (y < 60) y = anchorBounds.bottom + 10
+                var y = anchor.top.roundToInt() - popupContentSize.height - 10
+                // 上方放不下（贴近顶栏）：翻到锚点下方。
+                if (y < 60) y = anchor.bottom.roundToInt() + 10
                 return androidx.compose.ui.unit.IntOffset(x, y)
             }
         },
@@ -1493,11 +1969,17 @@ internal fun Modifier.wxMediaFrame(): Modifier = composed {
         }
 }
 
+/** 简述板的高度上限：太长的提示词在板内上下滚动看，不把列表撑到没边。 */
+private val WxDeclareBoardMaxHeight = 420.dp
+
 /**
  * 一张图片位：宽固定、高按图片真实高宽比自适应（[adaptTo] 传图片文件；读不出比例时用
  * [fallbackHeight]），带 [wxMediaFrame] 外框和右下角「简述」角标。
  * 点图是 [onOpen]（大图查看器，里面不再重复简述）；点角标，图片位原地换成随主题的简述板
- * （亮色白板、暗色黑板，上面是 declare 全文），再点一下回到图。
+ * （亮色白板、暗色黑板）：上面是 declare 全文，分割线之下是图的原始提示词 [prompt]
+ * （`[image]…[/image]` 里的内容），板高有限、内容太长时板内滚动，再点一下回到图。
+ * [interactive] 为 false（多选模式）时位内的点击都不挂：气泡内 enabled=false 的 clickable
+ * 照样吃掉 down 事件，外层负责勾选的 clickable 收不到，多选就只能选到进多选的那一条。
  */
 @Composable
 internal fun WxMediaSlot(
@@ -1506,32 +1988,48 @@ internal fun WxMediaSlot(
     declare: String,
     onOpen: () -> Unit,
     adaptTo: File? = null,
+    prompt: String = "",
+    interactive: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val ratio = adaptTo?.let { remember(it) { wxImageHeightRatio(it) } }
     val imageHeight = ratio?.let { width * it.coerceIn(WX_IMAGE_MIN_RATIO, WX_IMAGE_MAX_RATIO) } ?: fallbackHeight
     var showDeclare by remember(declare) { mutableStateOf(false) }
+    val promptText = prompt.trim()
     Box(
         Modifier
             .width(width)
-            // 简述板至少占图的高度，文字更长时向下撑开，不截断。
-            .then(if (showDeclare) Modifier.heightIn(min = imageHeight) else Modifier.height(imageHeight))
+            // 简述板至少占图的高度，文字更长时向下撑开（到上限为止，板内滚动），不截断。
+            .then(
+                if (showDeclare) Modifier.heightIn(min = imageHeight, max = WxDeclareBoardMaxHeight)
+                else Modifier.height(imageHeight),
+            )
             .wxMediaFrame()
             .background(if (showDeclare) Wx.bg2 else Color.Transparent)
-            .clickable { if (showDeclare) showDeclare = false else onOpen() },
+            .then(
+                if (interactive) Modifier.clickable { if (showDeclare) showDeclare = false else onOpen() }
+                else Modifier,
+            ),
     ) {
         if (showDeclare) {
-            Text(
-                declare,
-                color = Wx.fg0,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                modifier = Modifier.padding(10.dp),
-            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+            ) {
+                Text(declare, color = Wx.fg0, fontSize = 13.sp, lineHeight = 19.sp)
+                if (promptText.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Wx.lineStrong))
+                    Spacer(Modifier.height(8.dp))
+                    Text(promptText, color = Wx.fg1, fontSize = 12.sp, lineHeight = 17.sp)
+                }
+            }
         } else {
             content()
         }
-        if (declare.isNotBlank()) {
+        if (declare.isNotBlank() && interactive) {
             WxDeclareChip(active = showDeclare, modifier = Modifier.align(Alignment.BottomEnd)) {
                 showDeclare = !showDeclare
             }

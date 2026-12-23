@@ -102,12 +102,13 @@ internal class ChatGenerationCoordinator(
         messageRole: MessageRole,
         regenerationMessageId: String? = null,
         regexIsEdit: Boolean = false,
+        replyForExistingInput: Boolean = false,
         uiState: MutableStateFlow<ChatUiState>,
         scope: CoroutineScope,
         characterScriptJob: Job?,
     ): Boolean {
         val messageText = text.trim()
-        if (regenerationMessageId == null && messageText.isBlank() && attachments.isEmpty()) return false
+        if (regenerationMessageId == null && !replyForExistingInput && messageText.isBlank() && attachments.isEmpty()) return false
 
         val state = uiState.value
         if (state.isGenerating || isGenerating) return false
@@ -121,23 +122,35 @@ internal class ChatGenerationCoordinator(
             uiState.update { it.copy(error = UiStrings.get(S.chatgenco_no_session)) }
             return false
         }
-        val regenerationIndex = regenerationMessageId?.let { messageId ->
-            state.messages.indexOfFirst { it.id == messageId }
+        val regenerationIndex = if (replyForExistingInput) {
+            // 输入复用模式：最新楼层是 user（回复生成后被删过），不落新输入、
+            // 直接为它再生成一条回复；与滑动重生成的差异是没有可改写的目标楼层。
+            state.messages.lastOrNull()
+                ?.takeIf { it.role == MessageRole.User && !it.isHidden }
+                ?.let { state.messages.lastIndex }
+        } else {
+            regenerationMessageId?.let { messageId ->
+                state.messages.indexOfFirst { it.id == messageId }
+            }
         }
-        if (regenerationMessageId != null &&
+        if (!replyForExistingInput && regenerationMessageId != null &&
             (regenerationIndex == null || !canRegenerateResponse(state.messages, regenerationIndex))
         ) {
             uiState.update { it.copy(error = UiStrings.get(S.chatgenco_regen_last_only)) }
             return false
         }
 
-        val regenerationInputIndex = regenerationIndex?.let { targetIndex ->
-            state.messages.take(targetIndex).indexOfLast { it.role == MessageRole.User }
+        val regenerationInputIndex = if (replyForExistingInput) {
+            regenerationIndex
+        } else {
+            regenerationIndex?.let { targetIndex ->
+                state.messages.take(targetIndex).indexOfLast { it.role == MessageRole.User }
+            }
         }
         val regenerationInput = regenerationInputIndex
             ?.takeIf { it >= 0 }
             ?.let(state.messages::get)
-        if (regenerationMessageId != null && regenerationInput == null) {
+        if ((regenerationMessageId != null || replyForExistingInput) && regenerationInput == null) {
             uiState.update { it.copy(error = UiStrings.get(S.chatgenco_regen_input_missing)) }
             return false
         }
@@ -202,7 +215,9 @@ internal class ChatGenerationCoordinator(
                     attachments = attachments,
                 ))
 
-                val isRegeneration = regenerationMessageId != null
+                // 滑动重生成改写已有楼层；输入复用模式是全新回复，只是不重复落输入。
+                val isSwipeRegeneration = regenerationMessageId != null
+                val isRegeneration = isSwipeRegeneration || replyForExistingInput
                 val baseSessionMessages = initializedSession.messages
                 val updatedMessages = if (isRegeneration) baseSessionMessages else baseSessionMessages + inputMessage
                 val updatedSession = initializedSession.copy(messages = updatedMessages,
@@ -233,7 +248,7 @@ internal class ChatGenerationCoordinator(
                 ChatTavernAdapter.emitStEvent(
                     extensionHost,
                     StEventCatalog.GENERATION_STARTED,
-                    if (isRegeneration) "swipe" else "normal",
+                    if (isSwipeRegeneration) "swipe" else "normal",
                     buildJsonObject {
                         put("chatId", updatedSession.id)
                         put("characterId", character.id)
@@ -399,7 +414,7 @@ internal class ChatGenerationCoordinator(
                                 if (now - lastStreamTriggerAt >= STREAM_TRIGGER_INTERVAL_MILLIS) {
                                     lastStreamTriggerAt = now
                                     val snapshot = streamScanText.toString()
-                                    streamHook(session, snapshot, isRegeneration, streamToken)
+                                    streamHook(session, snapshot, isSwipeRegeneration, streamToken)
                                 }
                             }
                         }
@@ -607,6 +622,43 @@ internal class ChatGenerationCoordinator(
             scope = scope,
             characterScriptJob = characterScriptJob,
         )
+    }
+
+    /**
+     * 长按发送键入口：重新生成最近一次回复。
+     * - 最新楼层是 AI 回复：按滑动重生成处理，旧回复保留为可切换的 swipe。
+     * - 最新楼层是 user（回复生成后被删过）：不落新输入，直接为它再生成一条回复。
+     */
+    fun regenerateLatestReply(
+        uiState: MutableStateFlow<ChatUiState>,
+        scope: CoroutineScope,
+        characterScriptJob: Job?,
+    ): Boolean {
+        val state = uiState.value
+        if (state.isGenerating || isGenerating) return false
+        val messages = state.messages
+        val last = messages.lastOrNull() ?: run {
+            uiState.update { it.copy(error = UiStrings.get(S.chatgenco_regen_last_only)) }
+            return false
+        }
+        return when {
+            canRegenerateResponse(messages, messages.lastIndex) ->
+                regenerateResponse(last.id, uiState, scope, characterScriptJob)
+            last.role == MessageRole.User && !last.isHidden ->
+                sendMessageWithRole(
+                    text = "",
+                    attachments = emptyList(),
+                    messageRole = MessageRole.User,
+                    replyForExistingInput = true,
+                    uiState = uiState,
+                    scope = scope,
+                    characterScriptJob = characterScriptJob,
+                )
+            else -> {
+                uiState.update { it.copy(error = UiStrings.get(S.chatgenco_regen_last_only)) }
+                false
+            }
+        }
     }
 
     fun stopGeneration(
