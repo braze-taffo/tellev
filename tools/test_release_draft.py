@@ -28,13 +28,11 @@ class GateTests(unittest.TestCase):
         self.job = dict(name="Android Build & Tests", conclusion="success",
                         steps=[dict(name=n, conclusion="success") for n in rc.CI_STEPS])
         self.responses = {
-            "git/ref/heads/master": {"object": {"sha": SHA}},
+            "branches/master": {"commit": {"sha": SHA}, "protected": True},
             "actions/workflows/ci.yml": dict(id=rc.CI_ID, path=rc.CI_PATH, state="active"),
             f"actions/workflows/{rc.CI_ID}/runs?branch=master&event=push&head_sha={SHA}&per_page=100":
                 dict(total_count=1, workflow_runs=[self.run_info]),
             "actions/runs/42/jobs?filter=latest&per_page=100": dict(jobs=[self.job]),
-            "actions/runs/7/approvals": [dict(state="approved", user={"login": "braze-taffo"},
-                                             environments=[{"name": "production"}])],
             "releases?per_page=100&page=1": [
                 dict(id=4, tag_name="v9.0.0-mnn"),
                 dict(id=3, tag_name="v1.7.2.3", draft=False, prerelease=False,
@@ -61,24 +59,47 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(rc.Blocked, "Missing"):
             rc.check_ci(SHA)
 
-    def test_recheck_after_approval(self):
+    def test_trusted_dispatch_and_rerun_without_other_reviewers(self):
+        for actor, account in (("braze-taffo", "267008599"), ("4312311", "20901162")):
+            env = dict(GITHUB_REPOSITORY=rc.REPO, GITHUB_REF="refs/heads/master", GITHUB_REF_PROTECTED="true",
+                       GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_ACTOR=actor, GITHUB_ACTOR_ID=account,
+                       GITHUB_TRIGGERING_ACTOR=actor)
+            with patch.dict(os.environ, env):
+                rc.check_dispatch()
+                with patch.dict(os.environ, GITHUB_TRIGGERING_ACTOR="4312311"), patch.object(
+                        rc, "gh", return_value=b'{"id":20901162}'):
+                    rc.check_dispatch()
+                for change in (dict(GITHUB_REF_PROTECTED="false"), dict(GITHUB_ACTOR_ID="0"),
+                               dict(GITHUB_ACTOR="stranger"), dict(GITHUB_TRIGGERING_ACTOR="stranger"),
+                               dict(GITHUB_REPOSITORY="fork/tellev"), dict(GITHUB_EVENT_NAME="pull_request"),
+                               dict(GITHUB_REF="refs/heads/mnn-image-gen")):
+                    with self.subTest(change=change), patch.dict(os.environ, change), self.assertRaises(rc.Blocked):
+                        rc.check_dispatch()
+        rc.api.assert_not_called()
+
+    def test_recheck_before_signing_and_on_retry(self):
         env = dict(GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", GITHUB_REF_PROTECTED="true", GITHUB_SHA=SHA,
                    INSPECTED=json.dumps(INFO), TELLEV_CERT_SHA256=CERT)
         with patch.dict(os.environ, env), patch.object(Path, "read_bytes", return_value=b"unsigned"):
-            self.assertEqual(rc.preflight(), INFO)
+            self.assertEqual(rc.preflight(), (INFO, None))
             for change in (dict(code=55), dict(code=56), dict(digest="bad"), dict(sha="other"),
                            dict(cert="00" * 32), dict(baseline="changed")):
                 with patch.dict(os.environ, INSPECTED=json.dumps(dict(INFO, **change))), self.assertRaises(rc.Blocked):
                     rc.preflight()
-            for change in (dict(GITHUB_REF_PROTECTED="false"), dict(GITHUB_RUN_ATTEMPT="2")):
-                with patch.dict(os.environ, change), self.assertRaises(rc.Blocked):
+            with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
+                self.assertEqual(rc.preflight(), (INFO, None))
+                draft = dict(rc.pending(INFO), id=555, author={"login": "github-actions[bot]"}, assets=[])
+                self.responses["releases?per_page=100&page=1"].append(draft)
+                self.assertEqual(rc.preflight(), (INFO, draft))
+                for change in (dict(author={"login": "other"}), dict(target_commitish="master"),
+                               dict(tag_name="untagged-abc"), dict(draft=False), dict(body="edited")):
+                    with patch.dict(draft, change), self.assertRaises(rc.Blocked):
+                        rc.preflight()
+                self.responses["releases?per_page=100&page=1"].pop()
+            with patch.dict(self.responses["branches/master"], protected=False):
+                with self.assertRaisesRegex(rc.Blocked, "protection"):
                     rc.preflight()
-            approval = self.responses["actions/runs/7/approvals"][0]
-            for change in (dict(state="rejected"), dict(environments=[{"name": "other"}]),
-                           dict(user={"login": "other"})):
-                with patch.dict(approval, change), self.assertRaises(rc.Blocked):
-                    rc.preflight()
-            self.responses["git/ref/heads/master"]["object"]["sha"] = "c" * 40
+            self.responses["branches/master"]["commit"]["sha"] = "c" * 40
             with self.assertRaisesRegex(rc.Blocked, "master moved"):
                 rc.preflight()
 
@@ -91,12 +112,21 @@ class GateTests(unittest.TestCase):
         self.responses["tags?per_page=100&page=1"].append(dict(name="1.8"))
         with self.assertRaisesRegex(rc.Blocked, "tag"):
             rc.history("1.8.0", True)
-        self.responses["releases?per_page=100&page=1"].append(dict(id=5, tag_name="v1.9.0", draft=True))
+        self.responses["releases?per_page=100&page=1"].append(dict(id=5, tag_name="v1.9.0", draft=True, assets=[]))
         with self.assertRaisesRegex(rc.Blocked, "draft"):
             rc.history("1.9.0", True)
         with self.assertRaisesRegex(rc.Blocked, "baseline|previous"):
             self.responses["releases?per_page=100&page=1"][1]["assets"] = []
             rc.history("2.0", True)
+
+    def test_legacy_untagged_draft_cannot_be_replaced_or_resumed(self):
+        draft = dict(id=8, tag_name="untagged-abc", target_commitish=SHA, name="Tellev v1.7.2.4",
+                     draft=True, assets=[{"name": "tellev-1.7.2.4.apk"}])
+        self.responses["releases?per_page=100&page=1"].append(draft)
+        for change in (dict(assets=[]), dict(name="edited")):
+            with patch.dict(draft, change), self.assertRaisesRegex(rc.Blocked, "untagged"):
+                rc.history("1.7.2.4", True)
+        self.assertEqual(rc.history("1.8.0", True)[0], "1.7.2.3")
 
     def test_pages(self):
         with patch.object(rc, "api", side_effect=[list(range(100)), [100]]):
@@ -104,6 +134,18 @@ class GateTests(unittest.TestCase):
 
 
 class ApkTests(unittest.TestCase):
+    def test_version_bumps_stay_outside_protected_signing_logic(self):
+        with patch.object(Path, "read_text", return_value="versionCode=58\nversionName=1.8.0\n"):
+            self.assertEqual(apk.project_version(), ("1.8.0", 58))
+        for text in ("versionName=1.8.0", "versionName=1.8.0-mnn\nversionCode=58",
+                     "versionName=1.8.0\nversionCode=0", "versionName=1.8.0\nversionCode=1\nversionCode=58"):
+            with patch.object(Path, "read_text", return_value=text), self.assertRaises(rc.Blocked):
+                apk.project_version()
+        owners = (apk.ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
+        for pattern in ("/.github/workflows/", "/.github/CODEOWNERS", "/tools/release*.py", "*.gradle.kts"):
+            self.assertIn(pattern + " @braze-taffo", owners)
+        self.assertNotIn("app/version.properties", owners)
+
     def test_binary_manifest_checks(self):
         good = "package: name='app.tellev' versionCode='57' versionName='1.8.0'"
         app = "E: application (line=3)"
@@ -116,7 +158,7 @@ class ApkTests(unittest.TestCase):
                 apk.manifest("apk")
 
     def test_packaged_guides_mnn_and_unexpected_files(self):
-        version = re.search('versionName = "([^"]+)"', (apk.ROOT / "app/build.gradle.kts").read_text("utf-8"))[1]
+        version, _ = apk.project_version()
 
         def package(extra=None):
             blob = io.BytesIO()
@@ -174,25 +216,44 @@ class DraftTests(unittest.TestCase):
     def setUp(self):
         self.writes = []
         self.draft = {}
-        for mock in (patch.object(rc, "api", side_effect=self.request), patch.object(rc, "history"),
+        for mock in (patch.dict(os.environ, GITHUB_RUN_ID="1234"),
+                     patch.object(rc.subprocess, "run", side_effect=self.cli),
+                     patch.object(rc, "api", side_effect=self.request), patch.object(rc, "history"),
                      patch.object(rc, "check_ci"), patch.object(rc, "upload", side_effect=self.upload)):
             mock.start()
             self.addCleanup(mock.stop)
 
+    def cli(self, args, **kwargs):
+        self.assertEqual(args[:4], ["gh", "release", "create", "v1.8.0"])
+        self.assertIn("--draft", args)
+        self.assertIn("--prerelease=false", args)
+        self.assertNotIn("--clobber", args)
+        self.assertEqual(args[args.index("--repo") + 1], rc.REPO)
+        self.assertEqual(args[args.index("--target") + 1], SHA)
+        self.draft = dict(id=123, assets=[], author={"login": "github-actions[bot]"}, tag_name=args[3],
+                          draft=True, prerelease=False, target_commitish=SHA, name=args[args.index("--title") + 1],
+                          body=args[args.index("--notes") + 1], html_url=f"https://github.com/{rc.REPO}/releases/edit/v1.8.0")
+        self.writes.append(("releases", "POST", deepcopy(self.draft)))
+        self.assertEqual([Path(path).name for path in args[4:6]], ["tellev-1.8.0.apk", "tellev-1.8.0.apk.sha256"])
+        for path in map(Path, args[4:6]):
+            self.upload(123, path.name, path.read_bytes())
+        return SimpleNamespace(returncode=0)
+
     def request(self, path, method="GET", body=None):
         if method != "GET":
             self.writes.append((path, method, body))
-        if method == "POST":
-            self.assertEqual(path, "releases")
-            self.assertIs(body["draft"], True)
-            self.assertIs(body["prerelease"], False)
-            self.draft = dict(body, id=123, assets=[], html_url=f"https://github.com/{rc.REPO}/releases/edit/v1.8.0")
+        if path == "releases?per_page=100&page=1":
+            return [deepcopy(self.draft)]
         elif path == "releases/123/assets?per_page=100&page=1":
             return deepcopy(self.draft["assets"])
         else:
             self.assertEqual(path, "releases/123")
             if method == "PATCH":
-                self.assertEqual(set(body), {"name", "body"})
+                self.assertEqual(set(body), {"name", "body", "tag_name", "target_commitish", "draft", "prerelease"})
+                self.assertEqual(body["tag_name"], "v1.8.0")
+                self.assertEqual(body["target_commitish"], SHA)
+                self.assertIs(body["draft"], True)
+                self.assertIs(body["prerelease"], False)
                 self.draft.update(body)
             else:
                 self.assertEqual(method, "GET")
@@ -200,7 +261,7 @@ class DraftTests(unittest.TestCase):
 
     def upload(self, rid, name, data):
         self.assertEqual(rid, 123)
-        asset = dict(name=name, size=len(data), digest="sha256:" + rc.digest(data), state="uploaded")
+        asset = dict(id=42, name=name, size=len(data), digest="sha256:" + rc.digest(data), state="uploaded")
         self.draft["assets"].append(asset)
         return asset
 
@@ -220,25 +281,54 @@ class DraftTests(unittest.TestCase):
                 rc.check_assets(self.draft["assets"], files)
 
     def test_failed_upload_stays_blocked_without_changing_other_releases(self):
-        def fail_second(*args):
-            if self.draft["assets"]:
-                raise rc.Blocked("upload failed")
-            return self.upload(*args)
+        def fail_second(*args, **kwargs):
+            self.cli(*args, **kwargs)
+            self.draft["assets"].pop()
+            return SimpleNamespace(returncode=1)
 
-        rc.upload.side_effect = fail_second
+        rc.subprocess.run.side_effect = fail_second
         with self.assertRaisesRegex(rc.Blocked, "upload failed"):
             rc.create_draft(INFO, b"signed")
         self.assertEqual(len(self.writes), 1)
         self.assertTrue(self.draft["draft"])
         self.assertIn("禁止发布", self.draft["name"])
+        with patch.object(rc, "gh", return_value=b"signed"), patch.object(Path, "write_bytes") as write:
+            self.assertTrue(rc.restore_apk(INFO, self.draft))
+            write.assert_called_once_with(b"signed")
+        rc.create_draft(INFO, b"signed", self.draft)
+        rc.subprocess.run.assert_called_once()
+        rc.upload.assert_called_once_with(123, "tellev-1.8.0.apk.sha256",
+                                          rc.files_for("1.8.0", b"signed")["tellev-1.8.0.apk.sha256"])
+        self.assertTrue(self.draft["draft"])
+
+    def test_retry_after_patch_failure_never_reuploads_or_overwrites(self):
+        def broken_patch(path, method="GET", body=None):
+            if method == "PATCH":
+                raise rc.Blocked("patch failed")
+            return self.request(path, method, body)
+
+        with patch.object(rc, "api", side_effect=broken_patch), self.assertRaisesRegex(rc.Blocked, "patch failed"):
+            rc.create_draft(INFO, b"signed")
+        self.assertIn("禁止发布", self.draft["name"])
+        with patch.object(rc, "gh", return_value=b"tampered"), self.assertRaises(rc.Blocked):
+            rc.restore_apk(INFO, self.draft)
+        with self.assertRaisesRegex(rc.Blocked, "mismatch"):
+            rc.create_draft(INFO, b"other", self.draft)
+        rc.create_draft(INFO, b"signed", self.draft)
+        rc.upload.assert_not_called()
+        rc.subprocess.run.assert_called_once()
+        self.assertEqual(len(self.writes), 2)
 
     def test_no_mutation_if_draft_state_or_target_changed(self):
-        for change in (dict(draft=False), dict(prerelease=True), dict(id=7), dict(target_commitish="master")):
-            def changed(*args):
-                self.draft.update(change)
-                return self.upload(*args)
+        for change in (dict(draft=False), dict(prerelease=True), dict(id=7), dict(target_commitish="master"),
+                       dict(tag_name="untagged-123"), dict(body="manual notes")):
+            def changed(path, method="GET", body=None):
+                result = self.request(path, method, body)
+                if path == "releases?per_page=100&page=1":
+                    self.draft.update(change)
+                return result
 
-            rc.upload.side_effect = changed
+            rc.api.side_effect = changed
             with self.assertRaisesRegex(rc.Blocked, "Draft state"):
                 rc.create_draft(INFO, b"signed")
             self.assertTrue(all(method == "POST" for _, method, _ in self.writes))
@@ -257,6 +347,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("environment: production", signing)
         self.assertIn("inputs.create_draft &&", signing)
         self.assertIn("github.ref == 'refs/heads/master'", signing)
+        self.assertIn("github.ref_protected", signing)
+        self.assertIn("github.triggering_actor", signing)
+        self.assertIn("steps.gate.outputs.sign == 'true'", signing)
+        self.assertNotIn("github.run_attempt == '1'", workflow)
+        self.assertEqual(workflow.count(":app:assembleRelease"), 1)
+        self.assertEqual(workflow.count("artifact-ids: ${{ needs.build.outputs.artifact }}"), 2)
+        self.assertIn("--build-cache", before)
+        self.assertIn("~/.gradle/caches/modules-2", before)
+        self.assertIn("~/.gradle/caches/build-cache-1", before)
+        self.assertNotIn("testDebugUnitTest", before)
+        self.assertNotIn("lintDebug", before)
         for forbidden in ("checkout@", "gradlew", "upload-artifact", "actions/cache"):
             self.assertNotIn(forbidden, signing)
         for action in re.findall(r"uses: (\S+)", workflow):

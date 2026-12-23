@@ -1,5 +1,5 @@
-"""Inspect an untrusted unsigned build on a clean, read-only runner before approval."""
-from datetime import datetime, timezone
+"""Inspect an untrusted unsigned build on a clean, read-only runner before signing."""
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -84,14 +84,22 @@ def check_entries(apk, version):
         require(z.testzip() is None, "APK CRC mismatch")
 
 
+def project_version():
+    lines = (ROOT / "app/version.properties").read_text(encoding="utf-8").splitlines()
+    fields = [line.partition("=") for line in lines]
+    require(len(fields) == 2 and {f[0] for f in fields} == {"versionName", "versionCode"},
+            "Expected exactly versionName and versionCode in app/version.properties")
+    values = {key: value for key, _, value in fields}
+    control.version_key(values["versionName"])
+    require(re.fullmatch("[1-9][0-9]{0,9}", values["versionCode"]), "Invalid project versionCode")
+    return values["versionName"], int(values["versionCode"])
+
+
 def inspect(apk):
     require(apk.is_file() and not apk.is_symlink() and 0 < apk.stat().st_size < 128 * 1024**2,
             "Expected one regular APK")
     version, code = manifest(apk)
-    gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
-    require(re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', gradle, re.M) == [version]
-            and re.findall(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, re.M) == [str(code)],
-            "Manifest disagrees with the project's version")
+    require((version, code) == project_version(), "Manifest disagrees with the project's version")
     check_entries(apk, version)
     require(sdk("zipalign", "-c", "-P", "16", "4", apk).returncode == 0, "APK alignment failed")
     result = sdk("apksigner", "verify", "--verbose", "--print-certs", apk)

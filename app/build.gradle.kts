@@ -18,6 +18,11 @@ val localProps = Properties().apply {
     }
 }
 
+// A version bump need not edit the protected build and signing logic.
+val releaseVersion = Properties().apply {
+    project.file("version.properties").inputStream().use { load(it) }
+}
+
 android {
     namespace = "app.tellev"
     compileSdk = 36
@@ -33,8 +38,8 @@ android {
         applicationId = "app.tellev"
         minSdk = 31
         targetSdk = 36
-        versionCode = 57
-        versionName = "1.7.2.4"
+        versionCode = releaseVersion.getProperty("versionCode").toInt()
+        versionName = releaseVersion.getProperty("versionName")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

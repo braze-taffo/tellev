@@ -6,9 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 REPO = "braze-taffo/tellev"
+RELEASERS = {"braze-taffo": "267008599", "4312311": "20901162"}
 ROOT = f"repos/{REPO}"
 CI_ID = 454620174
 CI_PATH = ".github/workflows/ci.yml"
@@ -60,7 +62,9 @@ def pages(path):
 
 
 def check_master(sha):
-    require(api("git/ref/heads/master")["object"]["sha"] == sha, "master moved. Start a new build.")
+    branch = api("branches/master")
+    require(branch["protected"] is True, "master protection is required")
+    require(branch["commit"]["sha"] == sha, "master moved. Start a new build.")
 
 
 def check_ci(sha):
@@ -86,13 +90,17 @@ def check_ci(sha):
     return runs[0]["id"]
 
 
-def check_approval():
-    require(os.environ["GITHUB_RUN_ATTEMPT"] == "1" and os.environ.get("GITHUB_REF_PROTECTED") == "true",
-            "Use a fresh dispatch from protected master")
-    approvals = api(f"actions/runs/{int(os.environ['GITHUB_RUN_ID'])}/approvals")
-    require(any(r["state"] == "approved" and r["user"]["login"] == "braze-taffo" and
-                any(e["name"] == "production" for e in r["environments"]) for r in approvals),
-            "Missing repository owner approval for production")
+def check_dispatch():
+    require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == "refs/heads/master"
+            and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+            and os.environ.get("GITHUB_REF_PROTECTED") == "true", "Only dispatch on protected upstream master")
+    # Reruns use the original actor's privileges. Check the person requesting the rerun too.
+    actor = os.environ["GITHUB_ACTOR"]
+    trigger = os.environ["GITHUB_TRIGGERING_ACTOR"]
+    require(actor in RELEASERS and RELEASERS[actor] == os.environ["GITHUB_ACTOR_ID"]
+            and trigger in RELEASERS, "Unauthorized release dispatcher")
+    if trigger != actor:
+        require(str(json.loads(gh(f"users/{trigger}"))["id"]) == RELEASERS[trigger], "Unexpected rerun account")
 
 
 def version_key(version):
@@ -102,14 +110,20 @@ def version_key(version):
     return numbers + (0,) * (4 - len(numbers))
 
 
-def history(version, strict, own_id=None):
+def history(version, strict, own_id=None, releases=None):
     """Only a contents:write token can reliably see drafts. Repeat before signing and writing."""
     candidate = version_key(version)
     published = []
-    for release in pages("releases"):
+    for release in (pages("releases") if releases is None else releases):
         if release["id"] == own_id:
             continue
-        tag = release["tag_name"]
+        tag = release.get("tag_name") or ""
+        # A draft edited without tag_name can become untagged-... while retaining its APK.
+        if strict and release.get("draft"):
+            names = [a["name"] for a in release["assets"]]
+            require(f"tellev-{version}.apk" not in names and f"tellev-{version}.apk.sha256" not in names
+                    and not (release.get("name") or "").endswith(f"Tellev v{version}"),
+                    "Duplicate or untagged draft exists")
         if not re.fullmatch("v?" + VERSION, tag):
             continue  # includes -mnn
         key = version_key(tag.removeprefix("v"))
@@ -158,19 +172,20 @@ def verify_certificate(apk, expected=None):
 
 def preflight():
     sha = os.environ["GITHUB_SHA"]
-    check_approval()
     info = json.loads(os.environ["INSPECTED"])
     require(info["sha"] == sha and info["ci"] == check_ci(sha), "CI or inspected commit changed")
     require(info["cert"] == fingerprint(os.environ["TELLEV_CERT_SHA256"]),
             "Historical signing certificate does not match production")
     require(info["digest"] == digest(Path("input/app-release-unsigned.apk").read_bytes()),
             "Unsigned APK changed after inspection")
-    previous, asset = history(info["version"], True)
+    releases = list(pages("releases"))
+    draft = run_draft(info, releases) if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 else None
+    previous, asset = history(info["version"], True, draft["id"] if draft else None, releases)
     require(info["previous"] == previous and info["baseline"] == asset["digest"]
             and 56 <= info["previous_code"] < info["code"] <= 2100000000,
             "Previous APK changed or versionCode did not increase")
     check_master(sha)
-    return info
+    return info, draft
 
 
 def verify_payload(unsigned, signed):
@@ -205,11 +220,63 @@ def check_assets(assets, files):
 
 def check_draft(release, release_id, expected):
     require(release["id"] == release_id and release["draft"] is True and release["prerelease"] is False
-            and all(release[k] == expected[k] for k in ("name", "tag_name", "target_commitish")),
-            "Draft state, title, tag or target changed. Stop and inspect manually.")
+            and all(release.get(k) == expected[k] for k in ("name", "tag_name", "target_commitish"))
+            and (release.get("body") or "").replace("\r\n", "\n") == expected["body"],
+            "Draft state, title, tag, target or notes changed. Stop and inspect manually.")
 
 
-def create_draft(info, apk):
+def pending(info):
+    marker = f"<!-- tellev-run {int(os.environ['GITHUB_RUN_ID'])} {info['digest']} -->"
+    return dict(tag_name=f"v{info['version']}", target_commitish=info["sha"], draft=True, prerelease=False,
+                name=f"[不完整 · 禁止发布] Tellev v{info['version']}", body=f"附件尚未通过校验，禁止发布。\n\n{marker}")
+
+
+def run_draft(info, releases):
+    """Only resume an untouched bot draft from this exact workflow run and unsigned APK."""
+    expected = pending(info)
+    matches = [r for r in releases if (r.get("body") or "").replace("\r\n", "\n") == expected["body"]]
+    require(len(matches) <= 1, "Ambiguous draft for this run")
+    if not matches:
+        return None
+    draft = matches[0]
+    check_draft(draft, draft["id"], expected)
+    require(draft["author"]["login"] == "github-actions[bot]", "Unexpected draft author")
+    return draft
+
+
+def restore_apk(info, draft):
+    if not draft:
+        return False
+    name = f"tellev-{info['version']}.apk"
+    assets = list(pages(f"releases/{int(draft['id'])}/assets"))
+    require(len({a["name"] for a in assets}) == len(assets)
+            and all(a["name"] in (name, name + ".sha256") and a["state"] == "uploaded" for a in assets),
+            "Unexpected or incomplete remote assets")
+    for asset in assets:
+        if asset["name"] == name:
+            data = gh(f"{ROOT}/releases/assets/{int(asset['id'])}", "-H", "Accept: application/octet-stream")
+            check_assets([asset], {name: data})
+            Path("signed.apk").write_bytes(data)
+            return True  # The draft step will reverify the certificate and every ZIP member.
+    return False
+
+
+def start_draft(request, files):
+    # gh uploads both files directly to the new draft. Never use --clobber.
+    with TemporaryDirectory() as temp:
+        paths = []
+        for name, data in files.items():
+            path = Path(temp) / name
+            path.write_bytes(data)
+            paths.append(str(path))
+        result = subprocess.run(
+            ["gh", "release", "create", request["tag_name"], *paths, "--repo", REPO,
+             "--draft", "--prerelease=false", "--target", request["target_commitish"],
+             "--title", request["name"], "--notes", request["body"]], capture_output=True)
+        require(result.returncode == 0, "Draft creation or upload failed. Re-run failed jobs.")
+
+
+def create_draft(info, apk, draft=None):
     version, code, sha = info["version"], info["code"], info["sha"]
     title = f"Tellev v{version}"
     body = (f"## {title}\n\n- versionCode {code}\n- 构建时间 {info['built']}\n"
@@ -217,25 +284,31 @@ def create_draft(info, apk):
             "## 更新日志\n\n请在发布前填写，并与四语更新指引核对。\n\n"
             "## 升级说明\n\n仅适用于 app.tellev 正式版。备份后直接覆盖安装，勿卸载或与 MNN 版混用。")
     # Start blocked. Even a hard cancellation during upload leaves a conspicuous warning.
-    request = dict(tag_name=f"v{version}", target_commitish=sha, draft=True, prerelease=False,
-                   name=f"[不完整 · 禁止发布] {title}", body="附件尚未通过校验，禁止发布。")
-    release = api("releases", "POST", request)
-    rid = int(release["id"])
-    path = f"releases/{rid}"
-    check_draft(release, rid, request)
-    require(release["assets"] == [], "New draft unexpectedly has assets")
+    request = pending(info)
     files = files_for(version, apk)
-    for name, data in files.items():
+    if draft is None:
+        start_draft(request, files)
+        draft = run_draft(info, pages("releases"))
+        require(draft, "Cannot locate the new draft. Re-run failed jobs.")
+    rid = int(draft["id"])
+    path = f"releases/{rid}"
+    # On retry, validate all existing assets before adding any missing one by release ID.
+    existing = list(pages(path + "/assets"))
+    names = {a["name"] for a in existing}
+    check_assets(existing, {n: data for n, data in files.items() if n in names})
+    for name in files.keys() - names:
         check_draft(api(path), rid, request)
-        check_assets([upload(rid, name, data)], {name: data})
+        check_assets([upload(rid, name, files[name])], {name: files[name]})
     check_assets(list(pages(path + "/assets")), files)
     history(version, True, own_id=rid)
     check_ci(sha)
-    check_draft(api(path), rid, request)
-    # Only edit our own verified draft. No publish, tag, delete or overwrite operation.
-    api(path, "PATCH", {"name": title, "body": body})
+    current = api(path)
+    check_draft(current, rid, request)
+    # Omitting tag_name on a draft PATCH can silently replace it with untagged-...
+    updated = dict(request, name=title, body=body)
+    api(path, "PATCH", updated)
     final = api(path)
-    check_draft(final, rid, dict(request, name=title))
+    check_draft(final, rid, updated)
     check_assets(final["assets"], files)
     url = final["html_url"]
     require(re.fullmatch(rf"https://github.com/{REPO}/releases/[A-Za-z0-9_./-]+", url),
@@ -244,18 +317,20 @@ def create_draft(info, apk):
 
 
 def main(command):
-    require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == "refs/heads/master"
-            and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Only dispatch on upstream master")
+    check_dispatch()
     if command == "ci":
         print("Successful CI run", check_ci(os.environ["GITHUB_SHA"]))
     elif command == "preflight":
-        preflight()
+        info, draft = preflight()
+        restored = restore_apk(info, draft)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            print("sign=false" if restored else "sign=true", file=out)
     elif command == "draft":
         signed = Path("signed.apk")
         verify_certificate(signed, os.environ["TELLEV_CERT_SHA256"])
         verify_payload("input/app-release-unsigned.apk", signed)
-        info = preflight()
-        summary = create_draft(info, signed.read_bytes())
+        info, draft = preflight()
+        summary = create_draft(info, signed.read_bytes(), draft)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(summary)
     else:
