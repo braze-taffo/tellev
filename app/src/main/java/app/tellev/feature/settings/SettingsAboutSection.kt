@@ -146,6 +146,11 @@ internal fun LazyListScope.aboutSectionItems(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = stringResource(R.string.setabout_wx_call_credits),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text(
                     text = stringResource(R.string.setabout_author),

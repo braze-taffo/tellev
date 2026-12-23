@@ -8,8 +8,10 @@ package app.tellev.core.wechat
  * the user's own edits to it (avatar, character link, blocking). The rules:
  *  - manual contacts always stay, and win over a generated contact with the same name;
  *  - an AI contact that is generated again gets its generated fields refreshed;
- *  - an AI contact that is not generated any more is removed together with its single chat
- *    (group chats stay; they simply no longer list that member as a contact).
+ *  - an AI contact that is not generated any more stays as it is: a generation only ever
+ *    adds and refreshes, it never removes. Keyword-triggered world books reveal the cast
+ *    gradually, so a later generation sees only part of the story and must not wipe the
+ *    contacts an earlier one produced. Taking a contact off the phone is a manual act.
  */
 object WechatContactMerge {
 
@@ -23,7 +25,7 @@ object WechatContactMerge {
         return if (name == WX_ME) "wxa-$name" else name
     }
 
-    fun replaceAiContacts(current: WechatData, generated: List<WxContact>): WechatData {
+    fun mergeAiContacts(current: WechatData, generated: List<WxContact>): WechatData {
         val manualNames = current.contacts
             .filter { it.source != "ai" }
             .flatMap { listOf(it.nickname.trim(), it.displayName().trim()) }
@@ -31,7 +33,7 @@ object WechatContactMerge {
         val incoming = generated
             .filter { it.nickname.isNotBlank() && it.nickname.trim() !in manualNames }
             .associateBy { it.id }
-        val kept = current.contacts.mapNotNull { old ->
+        val kept = current.contacts.map { old ->
             when {
                 old.source != "ai" -> old
                 else -> incoming[old.id]?.let { fresh ->
@@ -42,20 +44,49 @@ object WechatContactMerge {
                         relation = fresh.relation,
                         persona = fresh.persona,
                     )
-                }
+                } ?: old
             }
         }
         val added = incoming.values.filter { fresh -> kept.none { it.id == fresh.id } }
-        val removedIds = current.contacts
-            .filter { it.source == "ai" && it.id !in incoming }
-            .map { it.id }
-            .toSet()
-        val pruned = current.copy(
-            contacts = kept + added,
-            chats = current.chats.filterNot { it.type == WX_CHAT_SINGLE && it.contactId in removedIds },
+        return current.copy(contacts = kept + added)
+    }
+
+    /**
+     * 增量添加：现有联系人完全不动（同名的也不刷新、不覆盖），只把本次结果里
+     * 名字/ id 都不冲突的新联系人追加到末尾（结果内部也去重）。
+     */
+    fun appendNewContacts(current: WechatData, generated: List<WxContact>): WechatData {
+        val takenIds = current.contacts.mapTo(HashSet()) { it.id }
+        val takenNames = current.contacts
+            .flatMap { listOf(it.nickname.trim(), it.displayName().trim()) }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        val added = mutableListOf<WxContact>()
+        for (fresh in generated) {
+            val name = fresh.nickname.trim()
+            if (name.isEmpty() || fresh.id in takenIds || name in takenNames) continue
+            added += fresh
+            takenIds += fresh.id
+            takenNames += name
+            fresh.displayName().trim().takeIf { it.isNotEmpty() }?.let { takenNames += it }
+        }
+        if (added.isEmpty()) return current
+        return current.copy(contacts = current.contacts + added)
+    }
+
+    /**
+     * 全量替换：清空全部现有联系人（含手动添加）——对应的单聊、朋友圈内容、攻略记录
+     * 一并清理（与单个删除联系人同口径），再按本次 AI 结果重建联系人列表。
+     */
+    fun replaceAllContacts(current: WechatData, generated: List<WxContact>): WechatData {
+        val removed = current.contacts.mapTo(HashSet()) { it.id }
+        val withoutChats = current.copy(
+            chats = current.chats.filterNot { it.type == WX_CHAT_SINGLE && it.contactId in removed },
         )
-        // A contact that left takes its feed presence along: posts, likes, comments (and the
-        // replies to those comments).
-        return WechatMomentsOps.cleanupRemovedContacts(pruned, removedIds)
+        val cleaned = with(WechatRelationshipOps) {
+            WechatMomentsOps.cleanupRemovedContacts(withoutChats, removed)
+                .withoutRelationshipsOf(removed)
+        }
+        return cleaned.copy(contacts = generated.distinctBy { it.id })
     }
 }

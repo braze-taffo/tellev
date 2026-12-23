@@ -217,13 +217,39 @@ def main() -> None:
     ]
     for key in order:
         kt_lines.append(f'    const val {key} = "{key}"')
-    kt_lines += ["", "    /** 资源名 → R.string.* id，供 UiStrings 在运行期解析。 */", "    val idByName: Map<String, Int> = mapOf("]
-    for key in order:
-        kt_lines.append(f'        "{key}" to R.string.{key},')
-    kt_lines += ["    )", "", "    /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */", "    val fallbackZh: Map<String, String> = mapOf("]
-    for key in order:
-        kt_lines.append(f'        "{key}" to "{kotlin_escape(entries[key])}",')
-    kt_lines += ["    )", "}"]
+    # The two lookup maps are built in chunked helper functions: with >2100 keys a single
+    # mapOf initializer exceeds the JVM 64 KB method limit ("Method too large" in <clinit>).
+    chunk_size = 300
+    order_chunks = [order[i:i + chunk_size] for i in range(0, len(order), chunk_size)]
+    kt_lines += [
+        "",
+        "    /** 资源名 → R.string.* id，供 UiStrings 在运行期解析。 */",
+        "    val idByName: Map<String, Int> = buildIdByName()",
+        "",
+        "    /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */",
+        "    val fallbackZh: Map<String, String> = buildFallbackZh()",
+        "",
+        f"    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>({len(order)}).apply {{",
+    ]
+    for i in range(len(order_chunks)):
+        kt_lines.append(f"        putAll(idByNameChunk{i}())")
+    kt_lines.append("    }")
+    for i, chunk in enumerate(order_chunks):
+        kt_lines.append(f"    private fun idByNameChunk{i}(): Map<String, Int> = mapOf(")
+        for key in chunk:
+            kt_lines.append(f'        "{key}" to R.string.{key},')
+        kt_lines.append("    )")
+    kt_lines.append("")
+    kt_lines.append(f"    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>({len(order)}).apply {{")
+    for i in range(len(order_chunks)):
+        kt_lines.append(f"        putAll(fallbackZhChunk{i}())")
+    kt_lines.append("    }")
+    for i, chunk in enumerate(order_chunks):
+        kt_lines.append(f"    private fun fallbackZhChunk{i}(): Map<String, String> = mapOf(")
+        for key in chunk:
+            kt_lines.append(f'        "{key}" to "{kotlin_escape(entries[key])}",')
+        kt_lines.append("    )")
+    kt_lines.append("}")
     output(GEN_KT, kt_lines)
 
     print(f"OK: {len(order)} keys, {len(translations)} translated")

@@ -12,7 +12,14 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -84,6 +91,7 @@ import app.tellev.core.prompt.worldInfoBudgetFor
 import app.tellev.core.guide.StartupGuide
 import app.tellev.core.guide.decideStartupGuide
 import app.tellev.core.guide.hasAnyUserData
+import app.tellev.core.wechat.WechatStoryBridge
 import app.tellev.feature.characters.CharacterDetailScreen
 import app.tellev.feature.characters.CharactersListScreen
 import app.tellev.feature.characters.CharactersViewModel
@@ -92,6 +100,7 @@ import app.tellev.feature.creation.CreationEditorScreen
 import app.tellev.feature.creation.CreationHomeScreen
 import app.tellev.feature.creation.CreationViewModel
 import app.tellev.feature.creation.CreationViewModelFactory
+import app.tellev.feature.chat.ChatPickerLayoutSheet
 import app.tellev.feature.chat.ChatScreen
 import app.tellev.feature.chat.ChatViewModel
 import app.tellev.feature.chat.ChatViewModelFactory
@@ -99,6 +108,7 @@ import app.tellev.feature.extensions.ExtensionsScreen
 import app.tellev.feature.extensions.ExtensionsViewModel
 import app.tellev.feature.extensions.ExtensionsViewModelFactory
 import app.tellev.feature.wechat.WxGlobalBannerHost
+import app.tellev.feature.wechat.WechatIncomingCallHost
 import app.tellev.feature.wechat.WechatScreen
 import app.tellev.feature.wechat.WechatViewModel
 import app.tellev.feature.wechat.WechatViewModelFactory
@@ -136,6 +146,7 @@ private enum class TellevTab(
     Settings("settings", "设置", Icons.Default.Settings),
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TellevRoot() {
     val graph = LocalTellevGraph.current
@@ -151,8 +162,13 @@ fun TellevRoot() {
             extensionHost = graph.extensionHost,
             permissionManager = graph.permissionManager,
             externalChatWritePort = graph.apiRouter.externalChatWrites,
-            // The WeChat phone's rules and state go into every story request as a world book.
-            extraActiveWorldBooks = { id -> listOfNotNull(graph.wechatStoryBridge.storyWorldBook(id)) },
+            // The WeChat phone's rules and state go into every story request as a world book;
+            // a picture's wording follows the story's own books when they have image rules.
+            extraActiveWorldBooks = { id, enabledBooks ->
+                listOfNotNull(
+                    graph.wechatStoryBridge.storyWorldBook(id, WechatStoryBridge.booksHaveImageRules(enabledBooks)),
+                )
+            },
             // 设置页媒体设置保存 → 聊天侧补扫最新楼层（错误模式自愈）。
             mediaSettingsChanges = graph.mediaSettingsChanges,
         ),
@@ -216,6 +232,8 @@ fun TellevRoot() {
             // The phone's injection is counted in the story's world-book budget.
             storyWorldInfoBudget = { worldInfoBudgetFor(chatViewModel.uiState.value.selectedPreset?.maxContextTokens) },
             enabled = graph.wechatEnabledFlow,
+            ttsRuntime = graph.ttsRuntime,
+            ttsPlayer = graph.ttsPlayer,
         ),
     )
 
@@ -327,8 +345,16 @@ fun TellevRoot() {
     }
     LaunchedEffect(Unit) {
         chatViewModel.onSessionDeleted = { wechatViewModel.deletePhone(it) }
+        // 手动设置 / AI 生成的时间要写回正文楼层（横幅的判定读楼层）：通道在这接线。
+        wechatViewModel.storyFloorRewriter = { sessionId, messageId, previousContent, content ->
+            chatViewModel.rewriteFloorText(sessionId, messageId, previousContent, content)
+        }
+        // 微信相册里删正文媒体：让正文聊天页的内存媒体列表同步移除，不留旧图。
+        wechatViewModel.storyMediaDeleter = chatViewModel::detachLibraryRecords
     }
     var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
+    // 长按底栏「聊天」弹出的选角网格布局设置层。
+    var showChatPickerLayoutSheet by rememberSaveable { mutableStateOf(false) }
     val pageBackEnabled = !currentDestination?.route.isNullOrBlank() &&
         startupGuide == null && manualGuide == null &&
         !showPresetLimitUpgradeNotice && !showQqGroupNotice
@@ -405,6 +431,11 @@ fun TellevRoot() {
                             onClick = {
                                 if (tab == TellevTab.Wechat) wechatOpen = true else navigateToTab(tab.route)
                             },
+                            modifier = if (tab == TellevTab.Chat) {
+                                Modifier.chatLayoutShortcut(stringResource(R.string.chat_picker_layout_title)) {
+                                    showChatPickerLayoutSheet = true
+                                }
+                            } else Modifier,
                             icon = {
                                 Icon(
                                     tab.icon,
@@ -678,6 +709,18 @@ fun TellevRoot() {
                     onOpenImageGenSettings = {
                         navController.navigate("settings/imagegen")
                     },
+                    onOpenTtsSettings = {
+                        navController.navigate("settings/tts")
+                    },
+                )
+            }
+            appPage("settings/tts") {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    updateViewModel = updateViewModel,
+                    onOpenProviderSettings = {},
+                    ttsDetailsOnly = true,
+                    onBack = { navController.popBackStack() },
                 )
             }
             appPage("settings/imagegen") {
@@ -704,6 +747,9 @@ fun TellevRoot() {
     // 微信覆盖层：盖在 app 内容（含底栏位置）之上。back 先被子页（聊天窗口/朋友圈）
     // 的 BackHandler 吃掉，这里兜底关层。无会话时微信页的遮罩是半透明的，
     // 底下这个真实 app 页面就是透出来的内容。
+    if (showChatPickerLayoutSheet) {
+        ChatPickerLayoutSheet(onDismiss = { showChatPickerLayoutSheet = false })
+    }
     if (wechatOpen) {
         BackHandler { wechatOpen = false }
     }
@@ -762,6 +808,12 @@ fun TellevRoot() {
         viewModel = wechatViewModel,
         data = wechatData,
         onNavigateToWechat = { wechatOpen = true },
+    )
+    // 微信视频来电（正文 `[视频来电]` 产生的待处理来电）：app 级全屏覆盖层，挂在根导航层
+    // 才能盖住正文页等任何界面；接听后打开微信并进入该私聊的通话页（§1.4/§3.4）。
+    WechatIncomingCallHost(
+        viewModel = wechatViewModel,
+        onOpenWechat = { wechatOpen = true },
     )
     }
 
@@ -921,3 +973,30 @@ fun TellevRoot() {
         )
     }
 }
+
+/**
+ * NavigationBarItem consumes the down event as a selectable. Observe the initial pass
+ * without stealing taps from it. Only a stationary hold consumes the final up event.
+ */
+private fun Modifier.chatLayoutShortcut(label: String, open: () -> Unit): Modifier =
+    semantics { onLongClick(label) { open(); true } }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val movedOrReleased = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    var holding = true
+                    while (holding) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull()
+                        holding = change != null && change.pressed && change.id == down.id &&
+                            (change.position - down.position).getDistance() <= viewConfiguration.touchSlop
+                    }
+                    true
+                }
+                if (movedOrReleased != null) return@awaitEachGesture
+                open()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }

@@ -4,6 +4,7 @@ import app.tellev.core.media.DEFAULT_MEDIA_TAG_REGEX
 import app.tellev.core.media.DEFAULT_MEDIA_VIDEO_TAG_REGEX
 import app.tellev.core.media.MEDIA_TYPE_IMAGE
 import app.tellev.core.media.MEDIA_TYPE_VIDEO
+import app.tellev.core.media.MediaGenPreset
 import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenStatus
 import app.tellev.core.media.MediaRecord
@@ -214,7 +215,7 @@ class MediaPreviewModelTest {
     fun `media type mapping follows the settings like the trigger`() {
         // image regex blank → the filtered source list holds the video pattern at index 0,
         // and settings.tagMediaType maps that index to video (trigger parity).
-        val settings = MediaGenSettings(tagRegex = "", videoRegex = DEFAULT_MEDIA_VIDEO_TAG_REGEX)
+        val settings = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", tagRegex = "", videoRegex = DEFAULT_MEDIA_VIDEO_TAG_REGEX)))
         val sources = listOf(settings.tagRegex, settings.videoRegex)
             .map { it.trim() }
             .filter { it.isNotEmpty() }

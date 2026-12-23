@@ -65,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.tellev.R
 import app.tellev.core.media.MEDIA_TYPE_VIDEO
+import app.tellev.core.wechat.WechatMediaFiles
 import app.tellev.core.media.MediaGenStatus
 import app.tellev.core.media.MediaRecord
 import coil.compose.AsyncImage
@@ -79,8 +80,9 @@ import kotlinx.coroutines.launch
  * Fullscreen media preview (plugin media preview modal, rewritten as a Material 3 fullscreen
  * dialog): floors newest→oldest, per-floor copy/regenerate actions, meta row with style badge /
  * timestamp / dual prompt copy, declare above the media, plus the「只看未生成/失败」filter whose
- * entries include record-less dormant tags (retry creates the slot). The library tab shows only
- * the current session's records, driven live so freshly generated media appears without reload.
+ * entries include record-less dormant tags (retry creates the slot). When WeChat is off,
+ * [sessionMedia] keeps the current chat's library accessible here. Otherwise the shared
+ * library is in Discover, and the preview has no extra tab bar.
  */
 @Composable
 fun MediaPreviewScreen(
@@ -97,7 +99,7 @@ fun MediaPreviewScreen(
     onRetryPending: (MediaPreviewItem.Pending) -> Unit,
     onRegenerateFloor: (MediaPreviewFloor) -> Unit,
     onCopyFloor: (MediaPreviewFloor) -> Unit,
-    sessionMedia: List<MediaRecord>,
+    sessionMedia: List<MediaRecord>?,
     onDeleteMedia: (List<MediaRecord>) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -129,7 +131,7 @@ fun MediaPreviewScreen(
                             Icon(Icons.Filled.Close, contentDescription = null)
                         }
                     }
-                    TabRow(selectedTabIndex = tab) {
+                    if (sessionMedia != null) TabRow(selectedTabIndex = tab) {
                         Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = {
                             Text(stringResource(R.string.mediagen_preview))
                         })
@@ -137,7 +139,7 @@ fun MediaPreviewScreen(
                             Text(stringResource(R.string.mediagen_gallery))
                         })
                     }
-                    if (tab == 0) {
+                    if (tab == 0 || sessionMedia == null) {
                         PreviewList(
                             model = model,
                             pendingOnly = pendingOnly,
@@ -436,13 +438,13 @@ internal fun MediaBox(
 ) {
     val file = remember(record.relativePath, dataRoot) {
         record.relativePath?.takeIf { it.isNotBlank() }?.let { rel ->
-            dataRoot.resolve(rel).takeIf { f -> f.isFile }
+            WechatMediaFiles.resolve(dataRoot, rel)?.takeIf { f -> f.isFile }
         }
     }
     val isVideo = record.mediaType == MEDIA_TYPE_VIDEO
     val poster = remember(record.posterPath, dataRoot) {
         record.posterPath?.takeIf { it.isNotBlank() }?.let { rel ->
-            dataRoot.resolve(rel).takeIf { f -> f.isFile }
+            WechatMediaFiles.resolve(dataRoot, rel)?.takeIf { f -> f.isFile }
         }
     }
     Box(
@@ -652,7 +654,7 @@ private fun GalleryTab(
     var lightbox by remember { mutableStateOf<MediaRecord?>(null) }
     // 最新生成的排前面，方便刚出的图直接可见。
     val done = sessionMedia
-        .filter { it.status == MediaGenStatus.DONE }
+        .filter { it.status == MediaGenStatus.DONE && WechatMediaFiles.owned(it.relativePath.orEmpty()) }
         .sortedByDescending { it.createdAtMillis }
     if (done.isEmpty()) {
         Column(
@@ -724,7 +726,7 @@ private fun GalleryTab(
                                 }
                                 val meta = remember(record.relativePath, record.createdAtMillis) {
                                     val file = record.relativePath?.let { rel ->
-                                        dataRoot.resolve(rel).takeIf { f -> f.isFile }
+                                        WechatMediaFiles.resolve(dataRoot, rel)?.takeIf { f -> f.isFile }
                                     }
                                     buildString {
                                         file?.let { append(formatMediaSize(it.length())) }
@@ -766,7 +768,7 @@ private fun GalleryThumb(record: MediaRecord, dataRoot: File, modifier: Modifier
     val file = remember(record.relativePath, record.posterPath) {
         val rel = record.posterPath?.takeIf { it.isNotBlank() && record.mediaType == MEDIA_TYPE_VIDEO }
             ?: record.relativePath
-        rel?.let { dataRoot.resolve(it).takeIf { f -> f.isFile } }
+        rel?.let { WechatMediaFiles.resolve(dataRoot, it)?.takeIf { f -> f.isFile } }
     }
     if (file == null) {
         Box(modifier, contentAlignment = Alignment.Center) {

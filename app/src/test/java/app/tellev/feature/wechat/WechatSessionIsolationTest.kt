@@ -1,6 +1,7 @@
 package app.tellev.feature.wechat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.media.MediaGenPreset
 import app.tellev.core.media.MediaGenSettings
@@ -57,7 +58,7 @@ class WechatSessionIsolationTest {
 
     @Test fun `disabled auto generation covers chat pictures and moments`() = runBlocking {
         disk.bootstrap()
-        media.save(MediaGenSettings(enabled = false, presets = listOf(MediaGenPreset("test", workflowJson = "{}"))))
+        media.save(MediaGenSettings(presets = listOf(MediaGenPreset("test", enabled = false, workflowJson = "{}"))))
         store.write("s1", WechatData(
             chats = listOf(WxChat("c", WX_CHAT_SINGLE, messages = listOf(
                 WxMessage("m", "peer", type = WX_MSG_IMAGE, text = "[image]cloud[/image]"),
@@ -70,6 +71,39 @@ class WechatSessionIsolationTest {
         val data = store.read("s1")
         assertEquals(WX_MEDIA_ERROR, data.chats.single().messages.single().mediaStatus)
         assertEquals(WX_MEDIA_ERROR, data.moments.single().images.single().status)
+    }
+
+    @Test fun aFailedStreamCannotInitializeAWalletWithPartialText() = runBlocking {
+        disk.bootstrap()
+        settings.save(WechatSettings(apiMode = WX_API_CUSTOM, customBaseUrl = "https://one.invalid"))
+        store.write("s1", WechatData(nowMillis = 1_790_000_000_000L))
+        val adapter = object : ProviderAdapter {
+            override val id = ProviderCatalog.OPENAI_COMPATIBLE
+            override val displayName = "test"
+            override val capabilities = setOf(ProviderCapability.Chat)
+            override suspend fun checkStatus(config: ProviderConfig) = ProviderStatus(true, "test")
+            override suspend fun listModels(config: ProviderConfig) = emptyList<ProviderModel>()
+            override fun streamGenerate(config: ProviderConfig, request: GenerateRequest) =
+                flowOf(GenerateChunk.Completed("""{"balance":"50"}"""),
+                    GenerateChunk.Failed(TellevError("interrupted", "stream closed"))).also { requests++ }
+        }
+        val testRegistry = ProviderRegistry(listOf(adapter))
+        val client = WechatComms(disk, testRegistry, secrets, settings, store,
+            MediaGenerationRunner(disk, testRegistry, secrets, media), media)
+        assertFalse(client.initializeWallet("s1").ok)
+        assertEquals(1, requests)
+        assertNull(store.read("s1").wallet)
+    }
+
+    @Test fun anAbsolutePathCannotSendTheProfileToAnotherOrigin() = runBlocking {
+        val profile = WxCustomApiProfile("a", "a", baseUrl = "https://one.invalid",
+            chatPath = "https://two.invalid/chat/completions")
+        val config = WechatSettings(apiMode = WX_API_CUSTOM, customApiProfiles = listOf(profile))
+        assertNull(comms.resolveProviderConfig(config))
+        val edited = comms.customApiConfig(profile.baseUrl, "test", "test", profile.chatPath, profile.chatPath)
+        assertFalse(comms.testCustomApi(edited).available)
+        assertTrue(comms.fetchCustomModels(edited).isFailure)
+        assertEquals(0, requests)
     }
 
     @Test fun `a pending sync cannot change the next phone clock`() = runBlocking {
@@ -92,7 +126,12 @@ class WechatSessionIsolationTest {
             val oldTime = withTimeout(5000) { vm.data.first { it.timeSynced }.nowMillis }
             withContext(main) {
                 vm.onStoryChanged(a)
+                vm.setDraft("same-chat", "session A draft")
+                vm.requestOpenChat("same-chat")
+                assertTrue(vm.drafts.value.isNotEmpty())
                 vm.bindTo(b)
+                assertTrue(vm.drafts.value.isEmpty())
+                assertNull(vm.openChatRequest.value)
                 vm.onStoryChanged(b)
             }
             val expected = withTimeout(5000) { vm.data.first { it.timeSynced && it.nowMillis != oldTime }.nowMillis }
@@ -101,7 +140,7 @@ class WechatSessionIsolationTest {
             assertEquals(expected, vm.data.value.nowMillis)
             assertEquals(oldTime, store.read("s1").nowMillis)
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
         }

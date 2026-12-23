@@ -138,3 +138,15 @@ nav_update_message	新版本 %1$s 已发布，当前版本 v%2$s。
 nav_update_apk_size	安装包约 %1$s MB
 nav_update_now	立即更新
 nav_update_download_started	开始下载新版本…
+chat_picker_layout_title	聊天页布局
+chat_picker_columns_label	%1$d列
+chat_picker_sort_title	排序方式
+chat_picker_sort_import_newest	导入时间·新→旧
+chat_picker_sort_import_oldest	导入时间·旧→新
+chat_picker_sort_name_asc	名称 A→Z
+chat_picker_sort_name_desc	名称 Z→A
+chat_picker_pin	置顶
+chat_picker_unpin	取消置顶
+chat_picker_pinned_badge	已置顶
+chat_regen_last_title	重新生成最近回复
+chat_regen_last_message	按最新一条消息重新生成：已有回复会追加一条新变体（左右滑动切换），回复被删过则直接补一条新回复。

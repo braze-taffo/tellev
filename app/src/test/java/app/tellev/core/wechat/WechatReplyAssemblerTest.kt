@@ -3,6 +3,7 @@ package app.tellev.core.wechat
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.MessageRole
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -115,6 +116,30 @@ class WechatReplyAssemblerTest {
             singleChat("c1", "p1"), d, lines, clock = at(2026, 12, 4, 21, 10), mediaTier = WX_TIER_TEXT,
         )
         assertTrue(out.isEmpty())
+    }
+
+    @Test fun `a leading square-bracket action is not scanned for embedded media tags`() {
+        val d = data(contacts = listOf(contact("p1", "江棠")))
+        val lines = WechatReplyParser.parseLines("[21:05] [视频通话·语音]江棠: [想发[image]又算了](平静)没事")
+        val out = WechatReplyAssembler.messagesFromLines(
+            singleChat("c1", "p1"), d, lines, clock = at(2026, 12, 4, 21, 10), mediaTier = WX_TIER_TEXT,
+        )
+        assertEquals(1, out.size)
+        assertEquals(WX_MSG_TEXT, out[0].type)
+        assertEquals("[想发[image]又算了](平静)没事", out[0].text)
+    }
+
+    @Test fun `interleaved square-bracket actions are not scanned for embedded media tags`() {
+        val d = data(contacts = listOf(contact("p1", "江棠")))
+        val lines = WechatReplyParser.parseLines(
+            "[21:05] [视频通话·语音]江棠: (轻快)你好[顺手发了张[image]x[/image]又撤回](疑惑)嗯？",
+        )
+        val out = WechatReplyAssembler.messagesFromLines(
+            singleChat("c1", "p1"), d, lines, clock = at(2026, 12, 4, 21, 10), mediaTier = WX_TIER_TEXT,
+        )
+        assertEquals(1, out.size)
+        assertEquals(WX_MSG_TEXT, out[0].type)
+        assertEquals("(轻快)你好[顺手发了张[image]x[/image]又撤回](疑惑)嗯？", out[0].text)
     }
 
     @Test fun `unstamped lines take the clock and never precede the window's last message`() {
@@ -338,6 +363,90 @@ class WechatReplyAssemblerTest {
         assertEquals(true, merge.data.clockMigrated)
     }
 
+    @Test fun `a video call line sets the pending call instead of a message`() {
+        val d = data(contacts = listOf(contact("p1", "江棠")), chats = listOf(singleChat("c1", "p1")))
+        val floor = taggedFloor(
+            "f1",
+            block("江棠", "私聊", "[视频来电]", "[21:05] [文本]江棠: 喂，想你了"),
+        )
+        val merge = WechatReplyAssembler.mergeStory(d, listOf(floor))
+        assertNotNull(merge.pendingVideoCall)
+        assertEquals("p1", merge.pendingVideoCall?.contactId)
+        assertTrue(merge.changed)
+        // 来电行不是消息：落库的只有台词，没有 callId。
+        val chat = merge.data.chat("c1")!!
+        assertEquals(1, chat.messages.size)
+        assertNull(chat.messages[0].callId)
+        // 纯来电块（没有消息行）已置标记，不算未路由。
+        val pure = WechatReplyAssembler.mergeStory(d, listOf(taggedFloor("f2", block("江棠", "私聊", "[视频来电]"))))
+        assertNotNull(pure.pendingVideoCall)
+        assertEquals(0, pure.unrouted)
+        // 群聊块里不识别来电行。
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf("p1"))
+        val dGroup = data(contacts = listOf(contact("p1", "江棠")), chats = listOf(group))
+        val groupMerge = WechatReplyAssembler.mergeStory(
+            dGroup,
+            listOf(taggedFloor("f3", block("群", "群聊", "[视频来电]", "[21:05] [文本]江棠: 大家好"))),
+        )
+        assertNull(groupMerge.pendingVideoCall)
+    }
+
+    @Test fun `a phone reply may start a call on the text and image tier single chat`() {
+        val callLines = WechatReplyParser.parseLines(
+            "<wechat date=\"2026-12-05\" chatType=\"私聊\" chatName=\"江棠\">\n[视频来电]\n</wechat>",
+        )
+        val single = singleChat("c1", "p1")
+        assertTrue(WechatReplyAssembler.acceptsIncomingCall(single, WX_TIER_IMAGE, callLines))
+        assertTrue(WechatReplyAssembler.acceptsIncomingCall(single, WX_TIER_TEXT, callLines))
+        assertFalse(WechatReplyAssembler.acceptsIncomingCall(single, WX_TIER_VIDEO, callLines))
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf("p1"))
+        assertFalse(WechatReplyAssembler.acceptsIncomingCall(group, WX_TIER_IMAGE, callLines))
+        val plain = WechatReplyParser.parseLines(
+            "<wechat date=\"2026-12-05\" chatType=\"私聊\" chatName=\"江棠\">\n[21:05] [文本]江棠: 在吗\n</wechat>",
+        )
+        assertFalse(WechatReplyAssembler.acceptsIncomingCall(single, WX_TIER_IMAGE, plain))
+    }
+
+    @Test fun `every settled call frame is appended to the call frame list`() {
+        val call = WxVideoCall(
+            id = "call-1", contactId = "p1", direction = WX_CALL_DIRECTION_OUT,
+            startedAtMillis = 1L, endedAtMillis = 0L, durationSec = 0,
+        )
+        var d = data(contacts = listOf(contact("p1", "江棠")), chats = listOf(singleChat("c1", "p1")))
+            .copy(videoCalls = listOf(call))
+        d = WechatReplyAssembler.withCallLastFrame(d, "call-1", "user/images/f1.png")
+        d = WechatReplyAssembler.withCallLastFrame(d, "call-1", "user/images/f2.png")
+        assertEquals(listOf("user/images/f1.png", "user/images/f2.png"), d.videoCalls[0].framePaths)
+        assertEquals("user/images/f2.png", d.videoCalls[0].lastFramePath)
+        // 别场通话不受影响。
+        d = WechatReplyAssembler.withCallLastFrame(d, "call-2", "user/images/other.png")
+        assertEquals(listOf("user/images/f1.png", "user/images/f2.png"), d.videoCalls[0].framePaths)
+    }
+
+    @Test fun `a story block that copies the window's recent lines is deduplicated`() {
+        val old = listOf(
+            WxMessage(id = "old1", senderId = "p1", type = WX_MSG_TEXT, text = "今天被客户 气死了真的", createdAtMillis = at(2026, 12, 3, 20, 0)),
+            WxMessage(id = "old2", senderId = WX_ME, type = WX_MSG_TEXT, text = "嗯", createdAtMillis = at(2026, 12, 3, 20, 1)),
+        )
+        val d = data(contacts = listOf(contact("p1", "江棠")), chats = listOf(singleChat("c1", "p1", old)))
+        val copied = taggedFloor(
+            "f1",
+            block(
+                "江棠", "私聊",
+                // Same sender and words as old1: dropped. Only the whitespace run apart: dropped too.
+                "[21:05] [文本]江棠: 今天被客户 气死了真的",
+                "[21:06] [文本]江棠: 今天被客户  气死了真的",
+                // Short texts repeat naturally between people: kept.
+                "[21:07] [文本]江棠: 嗯",
+                "[21:08] [文本]江棠: 新的消息来了",
+            ),
+        )
+        val merge = WechatReplyAssembler.mergeStory(d, listOf(copied))
+        val chat = merge.data.chat("c1")!!
+        assertEquals(4, chat.messages.size)
+        assertEquals(listOf("今天被客户 气死了真的", "嗯", "嗯", "新的消息来了"), chat.messages.map { it.text })
+    }
+
     @Test fun `a regenerated floor whose time moved is withdrawn and read again`() {
         val d = data(contacts = listOf(contact("p1", "江棠")), chats = listOf(singleChat("c1", "p1")))
         val original = taggedFloor("f1", block("江棠", "私聊", "[21:05] 旧内容"))
@@ -421,6 +530,59 @@ class WechatReplyAssemblerTest {
         val second = WechatReplyAssembler.mergeStory(first.data, listOf(floor))
         assertEquals(false, second.changed)
         assertEquals(first.data, second.data)
+    }
+
+    @Test fun `a story floor's claim action opens my single red packet`() {
+        val packet = WxMessage(
+            id = "m0", senderId = WX_ME, type = WX_MSG_REDPACKET,
+            amount = "66.66", note = "恭喜发财", createdAtMillis = at(2026, 12, 4, 20, 0),
+        )
+        val d = data(
+            contacts = listOf(contact("p1", "江棠")),
+            chats = listOf(singleChat("c1", "p1", listOf(packet))),
+        )
+        // The action line itself must not become a message — only the claim it lands.
+        val floor = taggedFloor(
+            "f1",
+            block("江棠", "私聊", "[21:05] [领取红包]", "[21:06] [文本]江棠: 谢谢老板！"),
+        )
+        val merge = WechatReplyAssembler.mergeStory(d, listOf(floor))
+        assertTrue(merge.changed)
+        val chat = merge.data.chat("c1")!!
+        // One text message (the thank-you); the action line produced nothing extra.
+        assertEquals(1, chat.messages.count { it.type == WX_MSG_TEXT })
+        val claimed = chat.messages.first { it.id == "m0" }
+        assertEquals(WX_ACTION_CLAIMED, claimed.actionState)
+        assertEquals(1, claimed.claims.size)
+        assertEquals("p1", claimed.claims.single().contactId)
+        assertEquals(6666L, claimed.claims.single().cents)
+    }
+
+    @Test fun `a story floor's grab action takes group shares in order`() {
+        val packet = WxMessage(
+            id = "m0", senderId = WX_ME, type = WX_MSG_REDPACKET,
+            amount = "6", note = "开会啦", shares = listOf(500L, 100L),
+            createdAtMillis = at(2026, 12, 4, 20, 0),
+        )
+        val d = data(
+            contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳")),
+            chats = listOf(
+                WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "周末爬山群", memberIds = listOf("p1", "p2"), messages = listOf(packet)),
+            ),
+        )
+        val floor = taggedFloor(
+            "f1",
+            block("周末爬山群", "群聊", "[21:05] [抢红包]林雨、陈阳", "[21:06] [文本]陈阳: 手气不行啊"),
+        )
+        val merge = WechatReplyAssembler.mergeStory(d, listOf(floor))
+        assertTrue(merge.changed)
+        val chat = merge.data.chat("g1")!!
+        // Both shares taken, in claim order and against the pre-split sequence.
+        val claimed = chat.messages.first { it.id == "m0" }
+        assertEquals(WX_ACTION_CLAIMED, claimed.actionState)
+        assertEquals(listOf("林雨" to 500L, "陈阳" to 100L), claimed.claims.map { it.name to it.cents })
+        // The grab line is not a message either.
+        assertEquals(1, chat.messages.count { it.type == WX_MSG_TEXT })
     }
 
     // ----------------------------------------------------------------------
@@ -943,5 +1105,457 @@ class WechatReplyAssemblerTest {
         val kept = WechatReplyAssembler.editedMessage(d, "c1", "m1", "好的")
         assertEquals("其实很在意", kept.chat("c1")!!.messages[0].inner)
         assertEquals("好的", kept.chat("c1")!!.messages[0].text)
+    }
+
+    // ----------------------------------------------------------------------
+    // 时间写回的目标楼层（手动设置时间 / AI 生成时间）
+    // ----------------------------------------------------------------------
+
+    @Test fun `time target floor skips trailing user floors and lands on the greeting alone`() {
+        val messages = listOf(
+            floor("greet", "开场白"),
+            floor("u1", "你好", MessageRole.User),
+            floor("a1", "第一段回复"),
+            floor("u2", "继续", MessageRole.User),
+        )
+        assertEquals("a1", WechatReplyAssembler.timeTargetFloor(messages)!!.id)
+        // 只有开场白（也是 Character 楼层）时，写回落在它上面。
+        assertEquals("greet", WechatReplyAssembler.timeTargetFloor(messages.take(1))!!.id)
+        // 连开场白都没有（空会话 / 只有系统层）：没有可写目标。
+        assertNull(WechatReplyAssembler.timeTargetFloor(emptyList()))
+        assertNull(WechatReplyAssembler.timeTargetFloor(listOf(floor("s0", "系统", MessageRole.System))))
+    }
+
+    // ----------------------------------------------------------------------
+    // 动作行 → 状态回写
+    // ----------------------------------------------------------------------
+
+    private fun moneyMsg(id: String, senderId: String, type: String, amount: String, time: Long = 1000L) = WxMessage(
+        id = id, senderId = senderId, type = type, amount = amount, createdAtMillis = time,
+    )
+
+    @Test fun `claim action writes back to my pending red packet in a single chat`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val chat = singleChat("chat1", "p1", listOf(
+            moneyMsg("m1", WX_ME, WX_MSG_REDPACKET, "66.66"),
+            moneyMsg("m0", "p1", WX_MSG_REDPACKET, "8.88", time = 500L),
+        ))
+        val actions = WechatReplyAssembler.actionsFromLines(
+            chat, d, WechatReplyParser.parseLines("[领取红包]"),
+        )
+        assertEquals(1, actions.size)
+        assertEquals("m1", actions[0].targetMessageId)
+        assertEquals("p1", actions[0].contactId)
+        assertEquals("林雨", actions[0].contactName)
+        val updated = WechatReplyAssembler.applyActions(d.copy(chats = listOf(chat)), "chat1", actions)
+        val claimed = updated.chats[0].messages.first { it.id == "m1" }
+        assertEquals(WX_ACTION_CLAIMED, claimed.actionState)
+        assertEquals(1, claimed.claims.size)
+        // 金额取自消息本身（份额为空时全额）
+        assertEquals(6666L, claimed.claims[0].cents)
+    }
+
+    @Test fun `grab line fills shares in order and marks the packet claimed when full`() {
+        val d = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳"), contact("p3", "老王")))
+        val group = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1", "p2", "p3"),
+            messages = listOf(
+                moneyMsg("m1", WX_ME, WX_MSG_REDPACKET, "10", time = 1000L)
+                    .copy(shares = listOf(500L, 300L, 200L)),
+            ),
+        )
+        // 只写两个人：按先后领前两份，红包不标已领完
+        var actions = WechatReplyAssembler.actionsFromLines(
+            group, d, WechatReplyParser.parseLines("[抢红包]林雨、陈阳"),
+        )
+        assertEquals(listOf("p1", "p2"), actions.map { it.contactId })
+        var updated = WechatReplyAssembler.applyActions(d.copy(chats = listOf(group)), "g1", actions)
+        var packet = updated.chats[0].messages.first()
+        assertEquals("", packet.actionState)
+        assertEquals(listOf(500L, 300L), packet.claims.map { it.cents })
+        assertEquals(listOf("林雨", "陈阳"), packet.claims.map { it.name })
+
+        // 再抢最后一份：份额拿满，整条标已领取
+        actions = WechatReplyAssembler.actionsFromLines(
+            updated.chats[0], d, WechatReplyParser.parseLines("[抢红包]老王"),
+        )
+        assertEquals("m1", actions[0].targetMessageId)
+        updated = WechatReplyAssembler.applyActions(updated, "g1", actions)
+        packet = updated.chats[0].messages.first()
+        assertEquals(WX_ACTION_CLAIMED, packet.actionState)
+        assertEquals(3, packet.claims.size)
+
+        // 抢满了再写动作行：没有可回写的目标，动作被忽略
+        assertTrue(WechatReplyAssembler.actionsFromLines(updated.chats[0], d, WechatReplyParser.parseLines("[抢红包]老王")).isEmpty())
+    }
+
+    @Test fun `transfer actions write accepted and returned states`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val chat = singleChat("chat1", "p1", listOf(
+            moneyMsg("t1", WX_ME, WX_MSG_TRANSFER, "500"),
+            moneyMsg("t2", WX_ME, WX_MSG_TRANSFER, "200", time = 2000L),
+        ))
+        var actions = WechatReplyAssembler.actionsFromLines(
+            chat, d, WechatReplyParser.parseLines("[退转账]"),
+        )
+        // 目标是最新的那条（t2）
+        assertEquals("t2", actions[0].targetMessageId)
+        val updated = WechatReplyAssembler.applyActions(d.copy(chats = listOf(chat)), "chat1", actions)
+        assertEquals(WX_ACTION_RETURNED, updated.chats[0].messages.first { it.id == "t2" }.actionState)
+        assertEquals("", updated.chats[0].messages.first { it.id == "t1" }.actionState)
+
+        // 剩下 t1 未处理：收转账落在它上面
+        actions = WechatReplyAssembler.actionsFromLines(
+            updated.chats[0], d, WechatReplyParser.parseLines("[收转账]"),
+        )
+        assertEquals("t1", actions[0].targetMessageId)
+        val updated2 = WechatReplyAssembler.applyActions(updated, "chat1", actions)
+        assertEquals(WX_ACTION_ACCEPTED, updated2.chats[0].messages.first { it.id == "t1" }.actionState)
+    }
+
+    @Test fun `multiple pending packets are consumed newest first, or picked by amount`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val chat = singleChat("chat1", "p1", listOf(
+            moneyMsg("old", WX_ME, WX_MSG_REDPACKET, "8.88", time = 500L),
+            moneyMsg("new", WX_ME, WX_MSG_REDPACKET, "66.66", time = 900L),
+        ))
+        // 两行动作：按从新到旧依次消费，一条对应一个
+        var actions = WechatReplyAssembler.actionsFromLines(
+            chat, d, WechatReplyParser.parseLines("[领取红包]\n[领取红包]"),
+        )
+        assertEquals(listOf("new", "old"), actions.map { it.targetMessageId })
+        // 写了金额就指定那条，不按新旧
+        actions = WechatReplyAssembler.actionsFromLines(
+            chat, d, WechatReplyParser.parseLines("[领取红包]8.88"),
+        )
+        assertEquals(listOf("old"), actions.map { it.targetMessageId })
+        // 指定的金额不存在：不猜，忽略这一行
+        assertTrue(WechatReplyAssembler.actionsFromLines(
+            chat, d, WechatReplyParser.parseLines("[领取红包]999"),
+        ).isEmpty())
+    }
+
+    @Test fun `group grab lines refill the same packet, skipping names already queued`() {
+        val d = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳"), contact("p3", "老王")))
+        val group = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1", "p2", "p3"),
+            messages = listOf(
+                moneyMsg("m1", WX_ME, WX_MSG_REDPACKET, "10", time = 1000L)
+                    .copy(shares = listOf(600L, 400L, 100L)),
+            ),
+        )
+        // 两行动作行都补抢同一条：第二行里已写过的人跳过（不占份额），新名字补上，写多了的忽略
+        val actions = WechatReplyAssembler.actionsFromLines(
+            group, d, WechatReplyParser.parseLines("[抢红包]林雨、陈阳\n[抢红包]林雨、老王、陈阳"),
+        )
+        assertEquals(listOf("m1", "m1", "m1"), actions.map { it.targetMessageId })
+        assertEquals(listOf("p1", "p2", "p3"), actions.map { it.contactId })
+    }
+
+    @Test fun `contact group red packets split lucky shares by the written count`() {
+        val d = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳")))
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1", "p2"))
+        // 份数写在行里：拆出的份数 = 写的份数，金额守恒
+        val shares = WechatReplyAssembler.messagesFromLines(
+            group, d, WechatReplyParser.parseLines("[23:17] [红包]林雨: 8.88元|3份|沾沾喜气"), 1000L,
+            random = kotlin.random.Random(42),
+        ).single().shares
+        assertEquals(3, shares.size)
+        assertEquals(888L, shares.sum())
+        // 份数夹在群人数内：群里 3 人（含我），写 5 份只拆 3 份
+        val clamped = WechatReplyAssembler.messagesFromLines(
+            group, d, WechatReplyParser.parseLines("[红包]林雨: 8.88元|5份|喜"), 1000L,
+            random = kotlin.random.Random(42),
+        ).single().shares
+        assertEquals(3, clamped.size)
+        // 没写份数 = 1 份整额
+        val plain = WechatReplyAssembler.messagesFromLines(
+            group, d, WechatReplyParser.parseLines("[红包]林雨: 8.88元|沾沾喜气"), 1000L,
+            random = kotlin.random.Random(42),
+        ).single().shares
+        assertEquals(listOf(888L), plain)
+        // 单聊不拆
+        val single = WechatReplyAssembler.messagesFromLines(
+            singleChat("c1", "p1"), d, WechatReplyParser.parseLines("[红包]林雨: 8.88元|3份|沾沾喜气"), 1000L,
+            random = kotlin.random.Random(42),
+        ).single().shares
+        assertEquals(emptyList<Long>(), single)
+    }
+
+    @Test fun `grab line targets the newest unfinished packet whoever sent it, skipping me and repeats`() {
+        val d = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳")))
+        val group = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1", "p2"),
+            messages = listOf(
+                moneyMsg("mine", WX_ME, WX_MSG_REDPACKET, "10", time = 800L).copy(shares = listOf(600L, 400L)),
+                moneyMsg("hers", "p1", WX_MSG_REDPACKET, "6.66", time = 1000L).copy(shares = listOf(666L)),
+            ),
+        )
+        // 落在最新没抢完的那条（林雨发的）上；名单里的「我」跳过、不占名额
+        val actions = WechatReplyAssembler.actionsFromLines(
+            group, d, WechatReplyParser.parseLines("[抢红包]阿测、林雨"),
+        )
+        assertEquals(1, actions.size)
+        assertEquals("hers", actions[0].targetMessageId)
+        assertEquals("p1", actions[0].contactId)
+    }
+
+    @Test fun `a grab in the same reply reaches the packet that reply just sent`() {
+        val d = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳")))
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1", "p2"))
+        // appendReply 的拼法：新消息先落，动作行对着带上它们的窗口解析
+        val fresh = WechatReplyAssembler.messagesFromLines(
+            group, d, WechatReplyParser.parseLines("[23:17] [红包]陈阳: 8.88元|2份|喜"), 1000L,
+            random = kotlin.random.Random(1),
+        )
+        val actions = WechatReplyAssembler.actionsFromLines(
+            group.copy(messages = group.messages + fresh), d, WechatReplyParser.parseLines("[抢红包]林雨"),
+        )
+        assertEquals(1, actions.size)
+        assertEquals(fresh.single().id, actions[0].targetMessageId)
+    }
+
+    @Test fun `claimByMe takes the next share and notices the grab, or warns once when late`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val notice = { cents: Long -> "领了${cents}分" }
+        val missed = { "手慢了" }
+        val group = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1"),
+            messages = listOf(
+                moneyMsg("p", "p1", WX_MSG_REDPACKET, "6.66", time = 1000L).copy(shares = listOf(666L, 334L)),
+            ),
+        )
+        // 领一份：追加我的领取 + 系统行；没领满不标已领取
+        var updated = WechatReplyAssembler.claimByMe(
+            d.copy(chats = listOf(group)), "g1", "p",
+            claimedNotice = { _, cents -> notice(cents) }, missedNotice = { missed() }, nowMillis = 2000L,
+        )
+        var packet = updated.chats[0].messages.first { it.id == "p" }
+        assertEquals(listOf(WX_ME to 666L), packet.claims.map { it.contactId to it.cents })
+        assertEquals("", packet.actionState)
+        assertEquals("领了666分", updated.chats[0].messages.last().text)
+
+        // 领第二份：份额拿满，整条标已领取
+        updated = WechatReplyAssembler.claimByMe(
+            updated, "g1", "p",
+            claimedNotice = { _, cents -> notice(cents) }, missedNotice = { missed() }, nowMillis = 3000L,
+        )
+        packet = updated.chats[0].messages.first { it.id == "p" }
+        assertEquals(WX_ACTION_CLAIMED, packet.actionState)
+        assertEquals(2, packet.claims.size)
+
+        // 有我的份再点：不动
+        assertEquals(updated, WechatReplyAssembler.claimByMe(
+            updated, "g1", "p",
+            claimedNotice = { _, cents -> notice(cents) }, missedNotice = { missed() }, nowMillis = 4000L,
+        ))
+    }
+
+    @Test fun `claimByMe on a sold out packet adds the late notice once`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val group = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf(WX_ME, "p1"),
+            messages = listOf(
+                moneyMsg("p", "p1", WX_MSG_REDPACKET, "6.66", time = 1000L)
+                    .copy(shares = listOf(666L), claims = listOf(WxPacketClaim("p1", "林雨", 666L)), actionState = WX_ACTION_CLAIMED),
+            ),
+        )
+        // 没我的份：补一条「手慢了」系统行
+        val updated = WechatReplyAssembler.claimByMe(
+            d.copy(chats = listOf(group)), "g1", "p",
+            claimedNotice = { _, _ -> "领了" }, missedNotice = { sender -> "$sender 的被抢完了" }, nowMillis = 2000L,
+        )
+        val messages = updated.chats[0].messages
+        assertEquals(2, messages.size)
+        assertEquals(WX_MSG_SYSTEM, messages.last().type)
+        assertEquals("林雨 的被抢完了", messages.last().text)
+
+        // 再点：同文案已存在，不再插
+        assertEquals(updated, WechatReplyAssembler.claimByMe(
+            updated, "g1", "p",
+            claimedNotice = { _, _ -> "领了" }, missedNotice = { sender -> "$sender 的被抢完了" }, nowMillis = 3000L,
+        ))
+    }
+
+    @Test fun `claimByMe leaves my packets and whole amount packets alone`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val chat = singleChat("c1", "p1", listOf(
+            moneyMsg("mine", WX_ME, WX_MSG_REDPACKET, "66.66"),
+            moneyMsg("whole", "p1", WX_MSG_REDPACKET, "8.88", time = 500L),
+        ))
+        val d0 = d.copy(chats = listOf(chat))
+        assertEquals(d0, WechatReplyAssembler.claimByMe(
+            d0, "c1", "mine",
+            claimedNotice = { _, _ -> "领了" }, missedNotice = { "完了" }, nowMillis = 2000L,
+        ))
+        // 整额红包（shares 空）走 actOnMessage 原路，claimByMe 不碰
+        assertEquals(d0, WechatReplyAssembler.claimByMe(
+            d0, "c1", "whole",
+            claimedNotice = { _, _ -> "领了" }, missedNotice = { "完了" }, nowMillis = 2000L,
+        ))
+    }
+
+    // ----------------------------------------------------------------------
+    // 发送人归属 / 引用反转 / 旧数据归一
+    // ----------------------------------------------------------------------
+
+    @Test fun `an inverted quote in a single chat AI reply is re-attributed to the peer`() {
+        val original = "闻着可香了，有些人喝两罐啤酒就饱了，真是没福气消受哈哈😂"
+        val d = data(
+            nickname = "赵阳",
+            contacts = listOf(contact("p1", "江棠")),
+            chats = listOf(singleChat("c1", "p1", listOf(
+                WxMessage(id = "u1", senderId = WX_ME, type = WX_MSG_TEXT, text = original, createdAtMillis = at(2026, 10, 15, 20, 0)),
+            ))),
+        )
+        val lines = WechatReplyParser.parseBlock(
+            WechatReplyParser.extractReplyBlock(
+                block("江棠", "私聊", "[20:03] [引用]赵阳: $original|少来这套，故意馋我是吧？🙄"),
+            ),
+        )
+        val out = WechatReplyAssembler.messagesFromLines(
+            d.chats.single(), d, lines, clock = at(2026, 10, 15, 20, 4), aiReply = true,
+        )
+        assertEquals(1, out.size)
+        val msg = out.single()
+        assertEquals("p1", msg.senderId)
+        assertEquals(WX_MSG_QUOTE, msg.type)
+        assertEquals("少来这套，故意馋我是吧？🙄", msg.text)
+        assertEquals(WX_ME, msg.quoteSenderId)
+        assertEquals("赵阳", msg.quoteSenderName)
+        assertEquals(original, msg.quoteText)
+    }
+
+    @Test fun `a quote without the quoted sender resolves it from the window or the user`() {
+        val d = data(
+            nickname = "赵阳",
+            contacts = listOf(contact("p1", "江棠")),
+            chats = listOf(singleChat("c1", "p1", listOf(
+                WxMessage(id = "u1", senderId = WX_ME, type = WX_MSG_TEXT, text = "在吗", createdAtMillis = 1L),
+                WxMessage(id = "m1", senderId = "p1", type = WX_MSG_TEXT, text = "刚到家", createdAtMillis = 2L),
+            ))),
+        )
+        val lines = WechatReplyParser.parseBlock(
+            WechatReplyParser.extractReplyBlock(block(
+                "江棠", "私聊",
+                "[20:03] [引用]江棠: 在吗|怎么突然问这个",
+                "[20:04] [引用]江棠: 没找到的原话|嗯？",
+            )),
+        )
+        val out = WechatReplyAssembler.messagesFromLines(
+            d.chats.single(), d, lines, clock = 10L, aiReply = true,
+        )
+        assertEquals("p1", out[0].senderId)
+        assertEquals(WX_ME, out[0].quoteSenderId)
+        assertEquals("赵阳", out[0].quoteSenderName)
+        // 找不到原话时，私聊 AI 回复仍默认引用的是用户。
+        assertEquals(WX_ME, out[1].quoteSenderId)
+    }
+
+    @Test fun `an AI reply addressing the user is re-attributed only with aiReply`() {
+        val d = data(nickname = "赵阳", contacts = listOf(contact("p1", "江棠")))
+        val lines = WechatReplyParser.parseBlock(
+            WechatReplyParser.extractReplyBlock(block("江棠", "私聊", "[21:05] [文本]赵阳: 我到了")),
+        )
+        val chat = singleChat("c1", "p1")
+        val reply = WechatReplyAssembler.messagesFromLines(chat, d, lines, clock = 10L, aiReply = true)
+        assertEquals("p1", reply.single().senderId)
+        // 正文导入（aiReply = false）里 {{wxMe}} 是合法的，不动。
+        val story = WechatReplyAssembler.messagesFromLines(chat, d, lines, clock = 10L)
+        assertEquals(WX_ME, story.single().senderId)
+        assertEquals("赵阳", story.single().senderName)
+    }
+
+    @Test fun `normalizeLegacy repairs old inverted quotes and drops action-only call lines`() {
+        val original = "闻着可香了"
+        val d = data(
+            nickname = "赵阳",
+            contacts = listOf(contact("p1", "江棠")),
+            chats = listOf(singleChat("c1", "p1", listOf(
+                WxMessage(id = "u1", senderId = WX_ME, type = WX_MSG_TEXT, text = original, createdAtMillis = 1L),
+                WxMessage(
+                    id = "bad-quote", senderId = WX_ME, senderName = "赵阳", type = WX_MSG_QUOTE,
+                    text = "少来这套", quoteText = original, quoteSenderId = "", quoteSenderName = "",
+                    fromAi = true, createdAtMillis = 2L,
+                ),
+                WxMessage(
+                    id = "bad-call", senderId = "p1", senderName = "江棠", type = WX_MSG_TEXT,
+                    text = "（屏幕一晃，画面切过来）", fromAi = true, callId = "call-1", createdAtMillis = 3L,
+                ),
+                // AI 代发 / 手发的用户消息（senderName 为空）不动。
+                WxMessage(
+                    id = "proxy", senderId = WX_ME, type = WX_MSG_QUOTE, text = "嗯",
+                    quoteText = original, fromAi = true, createdAtMillis = 4L,
+                ),
+            ))),
+            storyImports = listOf(WxStoryImport(storyMessageId = "f1", messageIds = listOf("story-user"))),
+        )
+        val withStory = d.copy(chats = d.chats.map {
+            it.copy(messages = it.messages + WxMessage(
+                id = "story-user", senderId = WX_ME, senderName = "赵阳", type = WX_MSG_TEXT,
+                text = "正文里的我", fromAi = true, createdAtMillis = 5L,
+            ))
+        })
+        val fixed = WechatReplyAssembler.normalizeLegacy(withStory)
+        val msgs = fixed.chats.single().messages
+        assertEquals(listOf("u1", "bad-quote", "proxy", "story-user"), msgs.map { it.id })
+        val quote = msgs.first { it.id == "bad-quote" }
+        assertEquals("p1", quote.senderId)
+        assertEquals("", quote.senderName)
+        assertEquals(WX_ME, quote.quoteSenderId)
+        assertEquals("赵阳", quote.quoteSenderName)
+        assertEquals(original, quote.quoteText)
+        assertEquals(WX_ME, msgs.first { it.id == "proxy" }.senderId)
+        assertEquals(WX_ME, msgs.first { it.id == "story-user" }.senderId)
+        assertEquals("赵阳", msgs.first { it.id == "story-user" }.senderName)
+        // 幂等
+        assertEquals(fixed, WechatReplyAssembler.normalizeLegacy(fixed))
+    }
+
+    @Test fun `normalizeLegacy keeps AI prop and action call messages`() {
+        val d = data(
+            contacts = listOf(contact("p1", "江棠")),
+            chats = listOf(singleChat("c1", "p1", listOf(
+                WxMessage(
+                    id = "prop", senderId = "p1", type = WX_MSG_TEXT, text = "[prop:戳一戳:2]",
+                    act = "prop:戳一戳:2", fromAi = true, callId = "call-1", createdAtMillis = 1L,
+                ),
+                WxMessage(
+                    id = "act", senderId = "p1", type = WX_MSG_TEXT, text = "（凑近镜头）",
+                    act = WX_CALL_ACT_LINE, fromAi = true, callId = "call-1", createdAtMillis = 2L,
+                ),
+            ))),
+        )
+        val fixed = WechatReplyAssembler.normalizeLegacy(d)
+        // 道具/动作行的 text 可能是整串方括号或纯括号动作，但不该被当误写台词清掉。
+        assertEquals(listOf("prop", "act"), fixed.chats.single().messages.map { it.id })
+    }
+
+    @Test fun `a user voice message is a voice bubble with a text-length duration`() {
+        val d = data(nickname = "zyy")
+        val short = WechatReplyAssembler.userVoiceMessage(d, "v1", "嗯", 10L)
+        assertEquals(WX_MSG_VOICE, short.type)
+        assertEquals(WX_ME, short.senderId)
+        assertEquals("嗯", short.text)
+        // 每 4 字 1 秒，夹在 1~60 秒（与联系人的语音条同一口径）。
+        assertEquals(1, short.durationSec)
+        assertEquals(5, WechatReplyAssembler.voiceDurationSec("字".repeat(20)))
+        assertEquals(60, WechatReplyAssembler.voiceDurationSec("字".repeat(400)))
+    }
+
+    @Test fun `a voice line stores its inner thought apart and times only the spoken words`() {
+        val d = data(contacts = listOf(contact("p1", "江棠")))
+        val spoken = "(轻笑，语速快，尾音扬)看清楚没？就倒了这么小半杯。"
+        val lines = WechatReplyParser.parseBlock(
+            WechatReplyParser.extractReplyBlock(
+                block("江棠", "私聊", "[21:00] [语音]江棠: $spoken[内心]刚才心跳那么快")
+            )
+        )
+        val out = WechatReplyAssembler.messagesFromLines(singleChat("c1", "p1"), d, lines, clock = at(2026, 12, 4, 21, 1))
+        val msg = out.single()
+        assertEquals(WX_MSG_VOICE, msg.type)
+        assertEquals(spoken, msg.text)
+        assertEquals("刚才心跳那么快", msg.inner)
+        assertEquals(WechatReplyAssembler.voiceDurationSec(spoken), msg.durationSec)
     }
 }

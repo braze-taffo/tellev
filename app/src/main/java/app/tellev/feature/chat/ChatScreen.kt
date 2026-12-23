@@ -164,11 +164,24 @@ fun ChatScreen(
         modifier = modifier,
     ) { padding ->
         if (state.selectedCharacter == null) {
+            // 选角网格的列数/排序/置顶是全局快捷偏好（长按底栏「聊天」弹层里改），
+            // 从依赖图镜像流读取，改动即时生效。
+            val graph = LocalTellevGraph.current
+            val pickerColumns by graph.chatPickerColumnsFlow.collectAsState()
+            val pickerSort by graph.chatPickerSortFlow.collectAsState()
+            val pickerPinned by graph.chatPickerPinnedFlow.collectAsState()
             CharacterPickerScreen(
                 characters = state.characters,
                 avatarFiles = state.characterAvatarFiles,
                 isLoading = state.isLoading,
                 onCharacterSelected = { viewModel.selectCharacter(it) },
+                columns = pickerColumns,
+                sort = pickerSort,
+                pinnedIds = pickerPinned,
+                onTogglePinned = { id ->
+                    val current = graph.chatPickerPinnedFlow.value
+                    graph.setChatPickerPinned(if (id in current) current - id else current + id)
+                },
                 modifier = Modifier.padding(padding),
             )
         } else {
@@ -244,9 +257,9 @@ private fun ChatContentScreen(
     var editingMessageIndex by remember { mutableStateOf<Int?>(null) }
     var editTextField by remember { mutableStateOf("") }
     var pendingAttachments by rememberSaveable(stateSaver = ChatAttachmentStateSaver) { mutableStateOf(listOf<Attachment>()) }
-    var showMediaPreview by remember { mutableStateOf(false) }
-    // 全屏媒体预览的状态在重开之间保持（tab / 过滤态）；模型由数据变化触发后台重建。
-    var mediaPreviewTab by remember { mutableStateOf(0) }
+    var showMediaPreview by remember(state.currentSession?.id) { mutableStateOf(false) }
+    var mediaPreviewTab by remember(state.currentSession?.id) { mutableStateOf(0) }
+    // 全屏媒体预览的状态在重开之间保持（过滤态）；模型由数据变化触发后台重建。
     var mediaPreviewPendingOnly by remember { mutableStateOf(false) }
     var mediaPreviewModel by remember { mutableStateOf<MediaPreviewModel?>(null) }
     val mediaPreviewSnackbar = remember { SnackbarHostState() }
@@ -278,6 +291,8 @@ private fun ChatContentScreen(
     var quickReplyMenuFolder by remember { mutableStateOf<QuickReplyNode?>(null) }
     var showQuickReplyEdit by remember { mutableStateOf(false) }
     var quickReplyPromptNode by remember { mutableStateOf<QuickReplyNode?>(null) }
+    // 长按发送键：先确认再重新生成最近一次回复。
+    var showRegenerateConfirm by remember { mutableStateOf(false) }
     var showImageDialog by remember { mutableStateOf(false) }
     var showImageGallery by remember(state.currentSession?.id) { mutableStateOf(false) }
     // 画廊删空后必须复位标志：否则下次生成新图时对话框会凭空自动弹出。
@@ -435,7 +450,11 @@ private fun ChatContentScreen(
     // 状态机是唯一事实来源：顶部/输入栏直接读 barsVisible，底部导航栏由
     // onBarsVisibleChange 同步到 TellevRoot（转换发生在手势处理里，同步回调
     // 落在下一帧重组之前，三栏同帧联动，不会错帧）。
-    val barsVisibility = remember(state.currentSession?.id) { ChatBarsVisibility() }
+    // 双击退出的钉住态镜像在 app 级 chatBarsPinnedFlow：切页/退出会话再进时
+    // 在新建的状态机上还原，否则一滚动就又被自动收起（等于悄悄回到沉浸模式）。
+    val barsVisibility = remember(state.currentSession?.id) {
+        ChatBarsVisibility().apply { if (graph.chatBarsPinnedFlow.value) restoreManualShow() }
+    }
     var barsVisible by remember(state.currentSession?.id) { mutableStateOf(true) }
     val onBarsVisibleChangeState = rememberUpdatedState(onBarsVisibleChange)
     LaunchedEffect(barsVisibility) {
@@ -461,6 +480,14 @@ private fun ChatContentScreen(
     }
     // 沉浸模式下的手势监听只对「非键盘弹出」时的用户拖动/点击生效。
     val barsGestureEnabled = rememberUpdatedState(immersive && !imeOpen.value)
+    // 双击切换三栏 = 沉浸模式开关本身：切换后把结果写穿到外观设置（落盘 + app 级流），
+    // 设置页开关与下次启动的初始布局都跟着这次双击走。滚到底部 / 键盘 / 输入框写入
+    // 引发的「临时恢复显示」不走这里，不落盘。
+    val toggleChatBars = {
+        barsVisibility.onTap()
+        graph.chatBarsPinnedFlow.value = barsVisibility.isManualShow
+        graph.setChatImmersive(!barsVisibility.visible)
+    }
 
     // 三栏显隐的滚动补偿：顶栏收起/展开会让列表顶边移动 56dp，内容在屏幕上跟着
     // 跳，用等量反向滚动把内容钉回原位。停在最底部时的显隐由 scrollToItem 钉底
@@ -770,22 +797,24 @@ private fun ChatContentScreen(
                             try {
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (barsGestureEnabled.value) {
-                                        // 拖动（含长卡片内被 WebView 接管的触摸）→ 通知状态机；
-                                        // 程序化滚动（流式跟随）不会进入这里。位移按手势累计，
-                                        // 慢速拖动（单帧位移小于 slop）也能被识别。
-                                        event.changes.forEach { travelled += it.positionChange().getDistance() }
-                                        if (!dragged && travelled > slop) {
-                                            dragged = true
-                                            settleJob?.cancel()
-                                            settleJob = null
-                                            barsVisibility.onDragStart(!listState.canScrollForward)
-                                        }
-                                        if (dragged) barsVisibility.onDragMove(!listState.canScrollForward)
+                                    // 拖动（含长卡片内被 WebView 接管的触摸）→ 通知状态机；
+                                    // 程序化滚动（流式跟随）不会进入这里。位移按手势累计，
+                                    // 慢速拖动（单帧位移小于 slop）也能被识别。累计本身不限
+                                    // 沉浸开关：非沉浸也要区分「真拖动」和「双击」，否则
+                                    // 快速滚两下会被误判成双击、意外开启沉浸模式。
+                                    event.changes.forEach { travelled += it.positionChange().getDistance() }
+                                    if (!dragged && travelled > slop) {
+                                        dragged = true
+                                        settleJob?.cancel()
+                                        settleJob = null
+                                        if (barsGestureEnabled.value) barsVisibility.onDragStart(!listState.canScrollForward)
                                     }
+                                    if (dragged && barsGestureEnabled.value) barsVisibility.onDragMove(!listState.canScrollForward)
                                 } while (event.changes.any { it.pressed })
-                                if (barsGestureEnabled.value) {
-                                    if (!dragged) {
+                                if (!dragged) {
+                                    // 双击不要求已在沉浸模式：沉浸开关关闭时，双击就是把它
+                                    // 打开的入口（写穿到设置）。键盘弹出时不抢。
+                                    if (!imeOpen.value) {
                                         // 读取收尾事件在 Final pass 的消费情况：图片、按钮
                                         // 等子节点吃掉的点击不触发沉浸切换。
                                         val upEvent = awaitPointerEvent(PointerEventPass.Final)
@@ -793,27 +822,27 @@ private fun ChatContentScreen(
                                             val now = SystemClock.uptimeMillis()
                                             if (now - lastTapAt <= viewConfiguration.doubleTapTimeoutMillis) {
                                                 lastTapAt = 0L
-                                                barsVisibility.onTap()
+                                                toggleChatBars()
                                             } else {
                                                 lastTapAt = now
                                             }
                                         }
-                                    } else {
-                                        // 等惯性滚动结束再判定停点是否在最底部。
-                                        // awaitEachGesture 是受限挂起作用域，等待要放到
-                                        // 子协程里做。
-                                        settleJob = scope.launch {
-                                            // 松手时「拖动」先结束、惯性下一拍才起跑，中间有一拍
-                                            // 是停止状态：那一拍不算停点，隔一帧确认仍是停止
-                                            // 才判定，否则惯性已经起跑就继续等它结束。
-                                            do {
-                                                snapshotFlow { listState.isScrollInProgress }.first { !it }
-                                                withFrameNanos { }
-                                            } while (listState.isScrollInProgress)
-                                            // 停点判定放宽到距底端 nearEndPx 以内：惯性停在
-                                            // 底端前几十像素也算「到底」，不再漏触发退出。
-                                            barsVisibility.onDragSettled(listState.settledNearEnd(nearEndPx))
-                                        }
+                                    }
+                                } else if (barsGestureEnabled.value) {
+                                    // 等惯性滚动结束再判定停点是否在最底部。
+                                    // awaitEachGesture 是受限挂起作用域，等待要放到
+                                    // 子协程里做。
+                                    settleJob = scope.launch {
+                                        // 松手时「拖动」先结束、惯性下一拍才起跑，中间有一拍
+                                        // 是停止状态：那一拍不算停点，隔一帧确认仍是停止
+                                        // 才判定，否则惯性已经起跑就继续等它结束。
+                                        do {
+                                            snapshotFlow { listState.isScrollInProgress }.first { !it }
+                                            withFrameNanos { }
+                                        } while (listState.isScrollInProgress)
+                                        // 停点判定放宽到距底端 nearEndPx 以内：惯性停在
+                                        // 底端前几十像素也算「到底」，不再漏触发退出。
+                                        barsVisibility.onDragSettled(listState.settledNearEnd(nearEndPx))
                                     }
                                 }
                             } finally { listTouch = false }
@@ -881,6 +910,9 @@ private fun ChatContentScreen(
                                         token = runtimeToken,
                                     )
                                 },
+                                // Markdown 长文气泡整体是 WebView，宿主列表的双击判定
+                                // 被它的触摸消费挡掉；文档侧转发的双击在这里并回状态机。
+                                onDoubleTap = { if (!imeOpen.value) toggleChatBars() },
                             ),
                             onHtmlBoundaryDrag = onHtmlBoundaryDrag,
                             onSwipeLeft = { viewModel.swipeMessage(index, 1) },
@@ -932,6 +964,7 @@ private fun ChatContentScreen(
                                 request = { operation, payload, callback ->
                                     viewModel.handleTavernMessageRequest(operation, payload, { inputText = it }, callback, runtimeToken)
                                 },
+                                onDoubleTap = { if (!imeOpen.value) toggleChatBars() },
                             ),
                             onHtmlBoundaryDrag = onHtmlBoundaryDrag,
                         )
@@ -1005,6 +1038,22 @@ private fun ChatContentScreen(
                     },
                 )
             }
+        }
+        if (showRegenerateConfirm) {
+            AlertDialog(
+                onDismissRequest = { showRegenerateConfirm = false },
+                title = { Text(stringResource(R.string.chat_regen_last_title)) },
+                text = { Text(stringResource(R.string.chat_regen_last_message)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showRegenerateConfirm = false
+                        viewModel.regenerateLatestReply()
+                    }) { Text(stringResource(R.string.chat_regenerate)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRegenerateConfirm = false }) { Text(stringResource(R.string.chat_cancel)) }
+                },
+            )
         }
         if (sessionsPendingDelete.isNotEmpty()) {
             AlertDialog(
@@ -1107,6 +1156,7 @@ private fun ChatContentScreen(
                 }
             },
             onStop = { viewModel.stopGeneration() },
+            onRegenerateLast = { showRegenerateConfirm = true },
             onStopImage = { viewModel.stopImageGeneration() },
             useDsh = useDsh,
             onOpenModelSettings = onOpenProviderSettings,
@@ -1172,10 +1222,13 @@ private fun ChatContentScreen(
             )
         }
         if (showMediaPreview) {
+            val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
             MediaPreviewScreen(
                 model = mediaPreviewModel,
-                tab = mediaPreviewTab,
+                tab = if (wechatEnabled) 0 else mediaPreviewTab,
                 onTabChange = { mediaPreviewTab = it },
+                sessionMedia = if (wechatEnabled) null else mediaRecords.filter { it.sessionId == state.currentSession?.id },
+                onDeleteMedia = { viewModel.deleteMediaRecords(it, graph.wechatStore::pruneMedia) },
                 pendingOnly = mediaPreviewPendingOnly,
                 onPendingOnlyChange = { mediaPreviewPendingOnly = it },
                 dataRoot = dataRoot,
@@ -1213,8 +1266,6 @@ private fun ChatContentScreen(
                         }
                     }
                 },
-                sessionMedia = mediaRecords,
-                onDeleteMedia = { viewModel.deleteMediaRecords(it) },
                 onClose = { showMediaPreview = false },
             )
         }

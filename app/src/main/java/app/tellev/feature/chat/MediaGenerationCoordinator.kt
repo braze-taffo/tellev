@@ -125,7 +125,10 @@ internal class MediaGenerationCoordinator(
 
     fun removeForMessages(sessionId: String, messageIds: Set<String>) = sessions.removeForMessages(sessionId, messageIds)
 
-    fun deleteMedia(records: List<MediaRecord>) = sessions.deleteMedia(records)
+    suspend fun deleteMedia(records: List<MediaRecord>, pruneMedia: suspend (Set<String>) -> Unit) =
+        sessions.deleteMedia(records, pruneMedia)
+
+    suspend fun detachLibraryRecords(records: List<MediaRecord>) = sessions.detach(records)
 
     fun onStreamingText(sessionId: String, text: String, isRegeneration: Boolean, token: Any = sessionId) {
         if (isRegeneration || loadedSessionId != sessionId) return

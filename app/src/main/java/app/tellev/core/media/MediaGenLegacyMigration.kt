@@ -34,8 +34,7 @@ suspend fun migrateLegacyComfyImageConfig(secretStore: SecretStore, settingsStor
     )
     settingsStore.save(
         media.copy(
-            comfyUrl = secretStore.readSecret("provider-${ProviderCatalog.COMFYUI}-baseurl").orEmpty(),
-            presets = listOf(preset),
+            presets = listOf(preset.copy(comfyUrl = secretStore.readSecret("provider-${ProviderCatalog.COMFYUI}-baseurl").orEmpty())),
             activePresetName = preset.name,
         ),
     )

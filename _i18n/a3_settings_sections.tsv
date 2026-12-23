@@ -127,3 +127,4 @@ setimg_novelai_relay_key	中转 API 密钥
 setimg_novelai_relay_key_help	使用中转站提供的密钥，与官方 Token 分开保存。
 setimg_novelai_relay_model	中转模型名称（可选）
 setimg_novelai_relay_model_help	留空使用上方模型；中转站要求别名时填写。
+setimg_media_saved	生图配置已保存并生效

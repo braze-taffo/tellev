@@ -48,6 +48,7 @@ class WechatSettingsStoreTest {
             storyContextFilterTags = "content, dream_body",
             historyMessageLimit = 20,
             temperature = 0.9,
+            topP = 0.95,
             maxTokens = 512,
         )
         store.save(settings)
@@ -79,5 +80,143 @@ class WechatSettingsStoreTest {
             base.getSettings("other_ext")["keep"]!!.toString().toInt(),
         )
         assertTrue(base.getSettings("wechat")["settings"].toString().contains("example.com"))
+    }
+
+    @Test fun `legacy stored default of 40 chat history messages migrates to 200 once`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        // 旧版存档：聊天窗口注入条数只有旧默认 40 可存（没有 UI），且没有朋友圈时间范围字段。
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("historyMessageLimit", JsonPrimitive(40))
+            })
+        })
+        assertEquals(200, WechatSettingsStore(base).load().historyMessageLimit)
+        // 用户在本版里自己存的 40（朋友圈时间范围字段已在盘上）不再被动。
+        WechatSettingsStore(base).save(WechatSettings(historyMessageLimit = 40, momentsHistoryDays = 1))
+        assertEquals(40, WechatSettingsStore(base).load().historyMessageLimit)
+    }
+
+    @Test fun `legacy zero media prompt count migrates to the switch being off`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("mediaPromptFullCount", JsonPrimitive(0))
+            })
+        })
+        val migrated = WechatSettingsStore(base).load()
+        assertEquals(false, migrated.mediaPromptFullEnabled)
+        assertEquals(3, migrated.mediaPromptFullCount)
+        assertEquals(0, migrated.effectiveMediaPromptFullCount)
+    }
+
+    @Test fun `legacy media prompt count in range stays on`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("mediaPromptFullCount", JsonPrimitive(5))
+            })
+        })
+        val loaded = WechatSettingsStore(base).load()
+        assertEquals(true, loaded.mediaPromptFullEnabled)
+        assertEquals(5, loaded.mediaPromptFullCount)
+        assertEquals(5, loaded.effectiveMediaPromptFullCount)
+        // 开关关掉后请求组装拿到的有效条数是 0（不截断）。
+        assertEquals(0, loaded.copy(mediaPromptFullEnabled = false).effectiveMediaPromptFullCount)
+    }
+
+    @Test fun `legacy single custom api fields migrate into the first profile`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("apiMode", JsonPrimitive(WX_API_CUSTOM))
+                put("customBaseUrl", JsonPrimitive("https://relay.example.com/v1"))
+                put("customModel", JsonPrimitive("gpt-x"))
+                put("customModelsPath", JsonPrimitive("/v1/models"))
+                put("customChatPath", JsonPrimitive("/v1/chat/completions"))
+            })
+        })
+        val settings = WechatSettingsStore(base).load()
+        assertEquals(1, settings.customApiProfiles.size)
+        val profile = settings.customApiProfiles.single()
+        assertEquals(WX_API_LEGACY_PROFILE_ID, profile.id)
+        assertEquals("https://relay.example.com/v1", profile.baseUrl)
+        assertEquals("gpt-x", profile.model)
+        assertEquals(WX_API_LEGACY_PROFILE_ID, settings.customActiveProfileId)
+        // 旧字段原样保留：降级回旧版仍能读到同一份配置。
+        assertEquals("gpt-x", settings.customModel)
+    }
+
+    @Test fun `legacy call prompt tier follows the single chat tier`() = runBlocking {
+        val imageStore = ExtensionSettingsStore(root)
+        imageStore.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("promptTiers", buildJsonObject {
+                    put(WechatPromptSlot.SINGLE.id, JsonPrimitive(WX_TIER_IMAGE))
+                    put(WechatPromptSlot.GROUP.id, JsonPrimitive(WX_TIER_IMAGE))
+                })
+            })
+        })
+        // 生图版老用户：call 槽分档位前没有记录，升级后按单聊档位补成生图版（通话照旧有画面）。
+        val imageLoaded = WechatSettingsStore(imageStore).load()
+        assertEquals(WX_TIER_IMAGE, imageLoaded.slotTier(WechatPromptSlot.CALL))
+        assertTrue(imageLoaded.promptText(WechatPromptSlot.CALL).contains("[img_Declare]"))
+
+        val textStore = ExtensionSettingsStore(root)
+        textStore.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("promptTiers", buildJsonObject {
+                    put(WechatPromptSlot.SINGLE.id, JsonPrimitive(WX_TIER_TEXT))
+                })
+            })
+        })
+        assertEquals(WX_TIER_TEXT, WechatSettingsStore(textStore).load().slotTier(WechatPromptSlot.CALL))
+
+        val pickedStore = ExtensionSettingsStore(root)
+        pickedStore.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("promptTiers", buildJsonObject {
+                    put(WechatPromptSlot.SINGLE.id, JsonPrimitive(WX_TIER_IMAGE))
+                    put(WechatPromptSlot.CALL.id, JsonPrimitive(WX_TIER_TEXT))
+                })
+            })
+        })
+        // 已经自己选过 call 档位的存档不动。
+        assertEquals(WX_TIER_TEXT, WechatSettingsStore(pickedStore).load().slotTier(WechatPromptSlot.CALL))
+    }
+
+    @Test fun `existing custom api profiles are never re-migrated`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        val store = WechatSettingsStore(base)
+        val profile = WxCustomApiProfile(id = "abc", name = "配置 2", baseUrl = "https://a/v1", model = "m")
+        store.save(WechatSettings(
+            apiMode = WX_API_CUSTOM,
+            customApiProfiles = listOf(profile),
+            customActiveProfileId = "abc",
+        ))
+        val loaded = store.load()
+        assertEquals(listOf(profile), loaded.customApiProfiles)
+        assertEquals("abc", loaded.customActiveProfileId)
+    }
+
+    @Test fun `custom api key secret ids isolate profiles but reuse the legacy id`() {
+        assertEquals("wechat-custom-api-key", customApiSecretId(WX_API_LEGACY_PROFILE_ID))
+        assertEquals("wechat-custom-api-key-abc", customApiSecretId("abc"))
+    }
+
+    @Test fun `extra body json roundtrips per profile and old archives default to blank`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        val store = WechatSettingsStore(base)
+        store.save(WechatSettings(
+            apiMode = WX_API_CUSTOM,
+            customApiProfiles = listOf(
+                WxCustomApiProfile(id = "a", name = "A", extraBodyJson = "{\"reasoning_effort\":\"low\"}"),
+                WxCustomApiProfile(id = "b", name = "B"),
+            ),
+            customActiveProfileId = "a",
+        ))
+        val loaded = store.load()
+        assertEquals("{\"reasoning_effort\":\"low\"}", loaded.customApiProfiles[0].extraBodyJson)
+        // 旧存档（写入该字段之前）不带 extraBodyJson，反序列化落默认空串。
+        assertEquals("", loaded.customApiProfiles[1].extraBodyJson)
     }
 }

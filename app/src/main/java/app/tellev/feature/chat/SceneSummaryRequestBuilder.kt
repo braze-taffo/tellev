@@ -51,7 +51,7 @@ object SceneSummaryRequestBuilder {
     /** Strip nonvisual markup only in this extraction request; never alter stored chat or displayed text. */
     internal fun narrativeText(input: String): String {
         var text = input.replace(Regex("(?is)<!--.*?-->"), " ")
-        text = text.replace(Regex("(?is)<(think|thinking|reasoning|analysis|script|style)\\b[^>]*>.*?</\\1\\s*>"), " ")
+        text = text.replace(Regex("(?is)<(${MessageReasoning.TAG_NAME}|analysis|script|style)\\b[^>]*>.*?</\\1\\s*>"), " ")
         text = text.replace(Regex("<[/!]?[a-zA-Z][^>]*>"), " ")
         text = text.replace("&nbsp;", " ").replace("&#x20;", " ")
             .replace("&quot;", "\"").replace("&amp;", "&")

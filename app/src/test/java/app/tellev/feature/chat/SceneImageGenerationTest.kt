@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.*
 import app.tellev.core.media.*
 import app.tellev.core.model.*
@@ -184,7 +185,7 @@ class SceneImageGenerationTest {
                 assertEquals(gallery, GeneratedImageStore(store.layout).read("scene"))
             }
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()

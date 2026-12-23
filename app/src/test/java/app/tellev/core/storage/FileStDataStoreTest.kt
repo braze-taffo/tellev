@@ -1215,6 +1215,34 @@ class FileStDataStoreTest {
     }
 
     @Test
+    fun `importPresetCopy imports without changing selection and skips identical presets`() = runBlocking {
+        val raw = """{"name":"WX Preset","temperature":0.9,"prompts":[{"identifier":"main","content":"x","enabled":true}]}"""
+        store.selectPreset(PresetCategory.OpenAi, "default")
+        val beforeInUse = layout.openAiSettings.resolve("in_use.json").readText()
+
+        val id = store.importPresetCopy(raw.toByteArray(), "微信预设.json")
+        assertEquals("微信预设", id)
+        assertTrue(layout.openAiSettings.resolve("微信预设.json").exists())
+        assertEquals(raw, layout.openAiSettings.resolve("微信预设.json").readText())
+        // 不动主库当前选择与 in_use.json。
+        assertEquals("default", store.readSelectedPresetName(PresetCategory.OpenAi))
+        assertEquals(beforeInUse, layout.openAiSettings.resolve("in_use.json").readText())
+
+        // 内容等价（排版不同）→ 跳过，不重复导入。
+        val reformatted = """{ "name": "WX Preset", "temperature": 0.9, "prompts": [ {"identifier":"main","content":"x","enabled":true} ] }"""
+        assertNull(store.importPresetCopy(reformatted.toByteArray(), "again.json"))
+        assertTrue(!layout.openAiSettings.resolve("again.json").exists())
+
+        // 同名但内容不同 → 按重名规则加后缀。
+        val different = raw.replace("0.9", "1.1")
+        assertEquals("微信预设-2", store.importPresetCopy(different.toByteArray(), "微信预设.json"))
+
+        // 非法 JSON 不落盘。
+        assertNull(store.importPresetCopy("not json".toByteArray(), "bad.json"))
+        assertTrue(!layout.openAiSettings.resolve("bad.json").exists())
+    }
+
+    @Test
     fun `importPreset into textgen category routes to TextGen WebUI Settings directory`() = runBlocking {
         val raw = """{"name":"Llama Preset","temperature":0.7}"""
         val imported = store.importPreset(raw.toByteArray(), "textgen", "llama.json").preset

@@ -291,6 +291,9 @@ class FileStDataStore(
     ): PresetImportResult =
         presetRepository.importPreset(jsonBytes, providerCategory, sourceFileName)
 
+    override suspend fun importPresetCopy(jsonBytes: ByteArray, sourceFileName: String): String? =
+        presetRepository.importPresetCopy(jsonBytes, sourceFileName)
+
     // ── Settings Operations ──
 
     override suspend fun readWorldInfoSettings(): WorldInfoSettings =

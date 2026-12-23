@@ -45,9 +45,15 @@ class WechatStore(private val layout: StDirectoryLayout) {
         val file = fileFor(sessionId)
         if (!file.toFile().isFile) return@withContext WechatData()
         runCatching {
-            WechatMomentsOps.withCommentNos(json.decodeFromString(WechatData.serializer(), file.toFile().readText()))
+            decodeDocument(file.toFile().readText())
         }.getOrDefault(WechatData())
     }
+
+    /** Decode one stored phone and apply the idempotent legacy repairs (bad AI replies). */
+    private fun decodeDocument(text: String): WechatData =
+        WechatReplyAssembler.normalizeLegacy(
+            WechatMomentsOps.withCommentNos(json.decodeFromString(WechatData.serializer(), text)),
+        )
 
     suspend fun write(sessionId: String, data: WechatData) {
         mutex.withLock {
@@ -71,7 +77,7 @@ class WechatStore(private val layout: StDirectoryLayout) {
                 if (!file.toFile().exists() && trashFileFor(sessionId).toFile().isFile) return@withContext WechatData()
                 val current = if (file.toFile().isFile) {
                     runCatching {
-                        WechatMomentsOps.withCommentNos(json.decodeFromString(WechatData.serializer(), file.toFile().readText()))
+                        decodeDocument(file.toFile().readText())
                     }.getOrElse { cause ->
                         throw WechatDocumentUnreadable(file.toString(), cause)
                     }
@@ -142,6 +148,26 @@ class WechatStore(private val layout: StDirectoryLayout) {
         val dir = if (inTrash) phoneDir().resolve(TRASH_DIR_NAME) else phoneDir()
         if (!dir.isDirectory()) return@withContext emptyList()
         dir.listDirectoryEntries("*.json").map { it.nameWithoutExtension.toString() }.sorted()
+    }
+
+    /** Scan live and recoverable phones under the update lock. A corrupt
+     * document aborts cleanup so we never guess which files it still needs. */
+    internal suspend fun pruneMedia(candidates: Set<String>) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val unused = candidates.filterTo(mutableSetOf(), WechatMediaFiles::owned)
+            for (directory in listOf(phoneDir(), phoneDir().resolve(TRASH_DIR_NAME))) {
+                if (!directory.isDirectory()) continue
+                for (file in directory.listDirectoryEntries("*.json")) {
+                    if (unused.isEmpty()) return@withContext
+                    val phone = json.decodeFromString(WechatData.serializer(), file.toFile().readText())
+                    unused.removeAll { WechatMediaLibrary.references(phone, it) }
+                }
+            }
+            for (path in unused) {
+                val file = WechatMediaFiles.resolve(layout.root.toFile(), path) ?: continue
+                if (file.isFile) Files.deleteIfExists(file.toPath())
+            }
+        }
     }
 
     private fun phoneDir(): Path = layout.root.resolve(DIR_NAME).also { it.toFile().mkdirs() }

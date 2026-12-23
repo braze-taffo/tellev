@@ -3,8 +3,13 @@ package app.tellev.core.wechat
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBookEntry
+import app.tellev.core.prompt.WorldInfoScanner
 
 internal object WechatStoryContext {
+    // ----------------------------------------------------------------------
+    // Story context (recent floors of the owning session)
+    // ----------------------------------------------------------------------
+
     /**
      * The filter tags as the user wrote them, one per comma (either width), blanks dropped. A
      * tag keeps its brackets — `<content>`, `[content]`, `【正文】`: the bracket style is the
@@ -185,44 +190,137 @@ internal object WechatStoryContext {
     }
 
     // ----------------------------------------------------------------------
+    // 时间推断的正文材料（AI 生成时间按钮）
+    // ----------------------------------------------------------------------
+
+    /**
+     * The story lines the time-inference request reads, oldest first, each `名字: 内容`.
+     * Built like [storyLines] with one override: a floor's own `<CurrentDateTime>` tag is
+     * its dating evidence, so it always rides along — the filter runs on the floor as the
+     * user set it, but a floor that originally carried a tag gets the tag back at the end
+     * when the filter (or the block strip) ate it.
+     */
+    fun storyLinesForTime(messages: List<ChatMessage>, floors: Int, mode: String, tags: List<String>): List<String> {
+        val greetingIndex = messages.indexOfFirst { it.role != MessageRole.System && it.content.isNotBlank() }
+        return messages
+            .withIndex()
+            .filter { it.value.role != MessageRole.System && it.value.content.isNotBlank() }
+            .takeLast(floors.coerceIn(0, 50))
+            .mapNotNull { (index, msg) ->
+                val stripped = WechatReplyParser.stripWechat(msg.content, keepTimeTags = true)
+                val kept = if (index == greetingIndex) stripped.trim() else filterStoryFloor(stripped, mode, tags).trim()
+                if (kept.isEmpty()) return@mapNotNull null
+                // 标签豁免：这层原本带时间、材料里却已没有（过滤器只留/排除了它包住的
+                // 内容），把原层的时间按标准写法补回末尾。
+                val own = WechatReplyParser.extractCurrentTime(msg.content)
+                val line = if (own != null && WechatReplyParser.extractCurrentTime(kept) == null) {
+                    kept + "\n" + WechatReplyParser.timeTagText(own)
+                } else kept
+                val name = msg.name.ifBlank { if (msg.role == MessageRole.User) "User" else "Character" }
+                "$name: $line"
+            }
+    }
+
+    /** What the floor lines are introduced as in the inference request: their end tags are the evidence. */
+    const val STORY_TIME_MATERIAL_NOTE =
+        "【正文最近楼层】每层末尾的 <CurrentDateTime> 是该层剧情结束时的时间，是推断当前时间的主要依据；"
+
+    /**
+     * The inference request's instruction. The material and clues join the user turn around
+     * it; the reply must be one tag and nothing else — anything more is refused by the
+     * parser anyway, and the wording says so up front to keep the model from adding a
+     * polite preamble around the tag.
+     */
+    fun storyTimeInferenceInstruction(realNow: String): String =
+        "你的唯一任务：根据给出的资料，推断这段剧情「现在」进行到的时间，输出一个时间标签。\n" +
+            "输出格式：<CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime>\n" +
+            "除此之外不得输出任何文字、解释、换行或代码块。时间按剧情自己的时间线走（材料里各层的时间标签、" +
+            "世界书里的日期线索优先于现实时间）；资料里没有任何剧情时间线索时，才以现实当前时间 $realNow 为基准推一个合理的时间。\n" +
+            STORY_TIME_MATERIAL_NOTE + "资料如下。"
+
+    /**
+     * The clues block of the inference request, above the material. [anchor] is the story's
+     * last known time (the newest dated AI floor at or before the target): the result must
+     * not sit before it. [clock] is the phone's clock, when it has one — the story has
+     * probably run past it, but it pins the world's date when the floors say nothing.
+     */
+    fun storyTimeInferenceClues(anchor: String?, clock: String?): String {
+        val lines = mutableListOf("【已知时间线索】")
+        anchor?.let { lines += "- 剧情最后一个已知时间：$it（推断结果不能早于它）" }
+        clock?.let { lines += "- 微信手机的当前时钟：$it（剧情通常不早于它太远）" }
+        return lines.joinToString("\n")
+    }
+
+    // ----------------------------------------------------------------------
     // World book selection (simplified SillyTavern activation)
     // ----------------------------------------------------------------------
 
     /**
-     * Entries a phone request carries from one world book: enabled constant entries always;
-     * keyed entries only when one of their keys occurs in [scanText] (case-insensitive
-     * substring, or a regex when the entry asks for it). Entries in [excluded] (unchecked by
-     * the user for the phone) never ride along, disabled or not. Higher insertionOrder (= ST
-     * `order`) first, the order the character budget is spent in.
+     * Entries a phone request carries from one world book: every entry the phone checks, every
+     * time — constant, keyed or disabled in the book alike. The phone's check is the only
+     * switch (the book's enabled flag and the keys stay out of the decision); [excluded] holds
+     * the enabled entries unchecked for the phone, [extra] the book-disabled ones checked for
+     * it. Higher insertionOrder (= ST `order`) first, the order the character budget is spent in.
      */
     fun activeWorldEntries(
         entries: List<WorldBookEntry>,
-        scanText: String,
         excluded: Set<String> = emptySet(),
+        extra: Set<String> = emptySet(),
     ): List<WorldBookEntry> =
         entries.filter { entry ->
-            entry.id !in excluded && entry.enabled && entry.content.isNotBlank() &&
-                (entry.constant || matchesKeys(entry, scanText))
+            val checked = if (entry.enabled) entry.id !in excluded else entry.id in extra
+            checked && entry.content.isNotBlank()
         }.sortedWith(compareByDescending<WorldBookEntry> { it.insertionOrder }.thenBy { it.id })
 
-    /** Characters of the entries that are carried by every request regardless of the chat. */
-    fun alwaysOnChars(entries: List<WorldBookEntry>, excluded: Set<String> = emptySet()): Int =
-        entries.filter { it.enabled && it.constant && it.id !in excluded }.sumOf { it.content.length }
+    /** Characters of the entries the phone checks — all of them ride on every request. */
+    fun pickedWorldChars(
+        entries: List<WorldBookEntry>,
+        excluded: Set<String> = emptySet(),
+        extra: Set<String> = emptySet(),
+    ): Int = activeWorldEntries(entries, excluded, extra).sumOf { it.content.length }
 
-    private fun matchesKeys(entry: WorldBookEntry, scanText: String): Boolean {
-        if (entry.keys.isEmpty()) return false
-        return entry.keys.any { key ->
-            val k = key.trim()
-            k.isNotEmpty() && runCatching {
-                if (entry.useRegex) {
-                    Regex(k, setOf(RegexOption.IGNORE_CASE)).containsMatchIn(scanText)
-                } else if (entry.caseSensitive) {
-                    scanText.contains(k)
-                } else {
-                    scanText.contains(k, ignoreCase = true)
-                }
-            }.getOrDefault(false)
+    /**
+     * Entries a keyed scan injects from one world book: the checked ones a [WorldInfoScanner]
+     * run over the story floors activates — constants always ride, keyed entries need a key
+     * hit (ST rules: selective logic, whole words, `/regex/` keys, inclusion groups, trigger
+     * probability; recursion off). The phone's check still is the only gate ([excluded] /
+     * [extra], see [activeWorldEntries]); a checked entry the book disables is judged like an
+     * enabled one. [entrySearchText] hands each entry its scan text (its per-entry scan depth
+     * applies there). Higher insertionOrder (= ST `order`) first, the order the character
+     * budget is spent in.
+     */
+    fun keyedWorldEntries(
+        entries: List<WorldBookEntry>,
+        excluded: Set<String> = emptySet(),
+        extra: Set<String> = emptySet(),
+        entrySearchText: (WorldBookEntry) -> String = { "" },
+    ): List<WorldBookEntry> {
+        val checked = entries.filter { entry ->
+            val picked = if (entry.enabled) entry.id !in excluded else entry.id in extra
+            picked && entry.content.isNotBlank()
         }
+        // The scanner drops book-disabled entries outright; the phone's picks among them are
+        // judged on their keys, so they go in as enabled.
+        val activated = WorldInfoScanner(maxRecursionSteps = 0).scan(
+            entries = checked.map { if (it.enabled) it else it.copy(enabled = true) },
+            searchText = "",
+            expand = { _, content -> content },
+            entrySearchText = entrySearchText,
+        ).allActivated.map { it.entry }
+        return activated.sortedWith(compareByDescending<WorldBookEntry> { it.insertionOrder }.thenBy { it.id })
+    }
+
+    /**
+     * Keyed scan 的取文函数：楼层列表按深度取末尾若干楼拼成扫描文本，条目自带的扫描深度
+     * 覆盖 [defaultDepth]；同一深度只拼一次（[cache]）。
+     */
+    fun depthScanText(
+        messages: List<ChatMessage>,
+        defaultDepth: Int,
+        cache: MutableMap<Int, String> = HashMap(),
+    ): (WorldBookEntry) -> String = { entry ->
+        val depth = (entry.scanDepth ?: defaultDepth).coerceAtLeast(0)
+        cache.getOrPut(depth) { messages.takeLast(depth).joinToString("\n") { it.content } }
     }
 
     /**

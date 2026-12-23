@@ -166,10 +166,17 @@ internal object PromptInjectionProcessor {
      * - `position == 99` (internal AFTER_CHAT): standalone message appended
      *   after the chat span and any depth-0 injections (fallback-path PHI).
      * - `position == -1` (NONE): skipped.
+     *
+     * With [continuousHistoryInChat] the IN_CHAT injections are not spliced
+     * into the history at all: all depth blocks, in the same order they would
+     * have been read top-to-bottom when spliced (depth descending in reading
+     * order), move together to just above the chat span so the chat history
+     * stays one contiguous block (WeChat preset mode's 「历史保持连续」).
      */
     fun applyExtensionInjections(
         messages: List<PromptMessage>,
         entries: List<ExtensionInjection>,
+        continuousHistoryInChat: Boolean = false,
     ): List<PromptMessage> {
         if (entries.isEmpty()) return messages
 
@@ -224,15 +231,26 @@ internal object PromptInjectionProcessor {
         // Iterate depths ascending: each deeper insertion index is strictly
         // smaller than all previous ones, so earlier splices stay valid.
         val byDepth = inChat.groupBy { it.depth }.toSortedMap()
-        for ((depth, atDepth) in byDepth) {
-            val insertIdx = (anchorEnd - depth).coerceIn(anchorStart, anchorEnd)
-            result.addAll(insertIdx, buildInjectionBlock(atDepth))
+        if (continuousHistoryInChat) {
+            // 连续模式：各深度块按散插时的阅读顺序（depth 深的在上 → 降序）串成一整块，
+            // 插在 chat span 顶上，历史保持连续；块内排序仍是 buildInjectionBlock 的
+            // orderGroup/role 规则，条目相对顺序与关着时自上而下读到的一致。
+            val combined = byDepth.entries.reversed().flatMap { buildInjectionBlock(it.value) }
+            if (combined.isNotEmpty()) result.addAll(anchorStart, combined)
+        } else {
+            for ((depth, atDepth) in byDepth) {
+                val insertIdx = (anchorEnd - depth).coerceIn(anchorStart, anchorEnd)
+                result.addAll(insertIdx, buildInjectionBlock(atDepth))
+            }
         }
 
         // Fallback-path PHI: its own message after the chat and all depth-0
         // injections, like the default-order jailbreak slot after chatHistory.
+        // In continuous mode nothing was spliced after the chat, so it lands
+        // directly after the chat span.
         var afterChatIdx = if (chatStart < 0) result.size else {
-            result.indexOfLast { it.channel == CHANNEL_CHAT } + 1 + insertedAtDepthZero(byDepth)
+            result.indexOfLast { it.channel == CHANNEL_CHAT } + 1 +
+                (if (continuousHistoryInChat) 0 else insertedAtDepthZero(byDepth))
         }
         afterChatIdx = afterChatIdx.coerceIn(0, result.size)
         for (entry in afterChat) {

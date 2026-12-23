@@ -1,6 +1,7 @@
 package app.tellev.core.storage
 
 import app.tellev.core.model.CharacterCard
+import app.tellev.core.model.CharacterCastBinding
 import app.tellev.core.security.SensitiveFieldScanner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -35,10 +36,11 @@ class CharacterExporter(
     }
 
     private fun buildExportObject(card: CharacterCard): JsonObject {
-        val rawData = card.raw["data"] as? JsonObject
+        val raw = canonicalBindings(card.raw)
+        val rawData = raw["data"] as? JsonObject
 
         return buildJsonObject {
-            for ((key, value) in card.raw) {
+            for ((key, value) in raw) {
                 if (key != "data" && key != "chat") {
                     put(key, value)
                 }
@@ -62,6 +64,30 @@ class CharacterExporter(
             }
             put("data", buildDataObject(card, rawData))
         }
+    }
+
+    /**
+     * A newly constructed card may have no V2 data wrapper yet. Move its
+     * bindings into the wrapper on first save. Older exports with a wrapper
+     * can still have a shadow copy of the cast at the root. Prefer any nested
+     * value (including an explicit empty list) and remove the shadow copy.
+     * Keep unrelated top-level extensions in place.
+     */
+    private fun canonicalBindings(raw: JsonObject): JsonObject {
+        val outer = raw["extensions"] as? JsonObject ?: return raw
+        val data = raw["data"] as? JsonObject
+        val bindings = outer.filterKeys { key ->
+            key == CharacterCastBinding.EXTENSION_KEY ||
+                (data == null && (key == "world" || key == "tellev_additional_worldbooks"))
+        }
+        if (bindings.isEmpty()) return raw
+        val nested = data?.get("extensions") as? JsonObject
+        if (nested == null && data?.containsKey("extensions") == true) return raw
+        val remaining = outer - bindings.keys
+        val root = raw.toMutableMap()
+        if (remaining.isEmpty()) root.remove("extensions") else root["extensions"] = JsonObject(remaining)
+        root["data"] = JsonObject(data.orEmpty() + ("extensions" to JsonObject(bindings + nested.orEmpty())))
+        return JsonObject(root)
     }
 
     private fun buildDataObject(card: CharacterCard, rawData: JsonObject?): JsonObject =

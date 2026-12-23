@@ -92,4 +92,17 @@ class WechatTimeFormatTest {
         val text = WechatTimeFormat.fullDateTime(fixed, Locale.SIMPLIFIED_CHINESE)
         assertTrue(text.startsWith("2026-12-05 23:20"))
     }
+
+    @Test fun `callDayPart splits day dusk and night at 6 17 19`() {
+        // 边界（§8.4）：夜晚 19–06，白天 06–17，黄昏 17–19；未同步（0）按白天。
+        assertEquals(CallDayPart.NIGHT, WechatTimeFormat.callDayPart(today(5, 59)))
+        assertEquals(CallDayPart.DAY, WechatTimeFormat.callDayPart(today(6, 0)))
+        assertEquals(CallDayPart.DAY, WechatTimeFormat.callDayPart(today(16, 59)))
+        assertEquals(CallDayPart.DUSK, WechatTimeFormat.callDayPart(today(17, 0)))
+        assertEquals(CallDayPart.DUSK, WechatTimeFormat.callDayPart(today(18, 59)))
+        assertEquals(CallDayPart.NIGHT, WechatTimeFormat.callDayPart(today(19, 0)))
+        assertEquals(CallDayPart.NIGHT, WechatTimeFormat.callDayPart(today(23, 59)))
+        assertEquals(CallDayPart.NIGHT, WechatTimeFormat.callDayPart(today(0, 0)))
+        assertEquals(CallDayPart.DAY, WechatTimeFormat.callDayPart(0L))
+    }
 }

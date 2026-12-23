@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.tellev.MainActivity
 import app.tellev.R
 import app.tellev.core.model.CharacterCard
+import app.tellev.core.storage.AppPreferences
 import app.tellev.core.storage.FileStDataStore
 import app.tellev.core.storage.StDirectoryLayout
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,34 @@ class TopLevelNavigationAndroidTest {
             instrumentation.runOnMainSync { activity.finish() }
         }
         instrumentation.waitForIdleSync()
+    }
+
+    @Test
+    fun longPressOpensLayoutAndPinsACardWithoutOpeningAConversation() {
+        val preferences = AppPreferences(activity)
+        val columns = preferences.chatPickerColumns
+        val selected = if (columns == 3) 2 else 3
+        val pinned = preferences.chatPickerPinnedIds
+        try {
+            hold(activity.getString(R.string.nav_tab_chat))
+            waitUntil { matches(R.string.chat_picker_layout_title).isNotEmpty() }
+            tap(activity.getString(R.string.chat_picker_columns_label, selected))
+            waitUntil { preferences.chatPickerColumns == selected }
+            shell("input keyevent 4")
+            waitUntil { chatPickerVisible() && matches(R.string.chat_picker_layout_title).isEmpty() }
+            hold(characterName)
+            val wasPinned = characterId in pinned
+            tap(if (wasPinned) R.string.chat_picker_unpin else R.string.chat_picker_pin)
+            waitUntil { (characterId in preferences.chatPickerPinnedIds) != wasPinned && chatPickerVisible() }
+            tap(R.string.nav_tab_characters)
+            waitUntil { characterHeaderVisible() }
+            tap(R.string.nav_tab_chat)
+            waitUntil { chatPickerVisible() }
+            assertTrue(matches(R.string.chat_picker_layout_title).isEmpty())
+        } finally {
+            preferences.chatPickerColumns = columns
+            preferences.chatPickerPinnedIds = pinned
+        }
     }
 
     @Test
@@ -215,12 +244,24 @@ class TopLevelNavigationAndroidTest {
         tap(activity.getString(id))
     }
 
-    private fun tap(expected: String) {
+    private fun hold(expected: String) {
+        val rect = bounds(expected)
+        val point = "${rect.centerX()} ${rect.centerY()}"
+        shell("input swipe $point $point 900")
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun bounds(expected: String): Rect {
         waitUntil { matches(expected).isNotEmpty() }
         // A page title may share its label with a bottom tab. Choose the bottom one.
         val node = matches(expected).maxBy { val rect = Rect(); it.getBoundsInScreen(rect); rect.bottom }
         val rect = Rect()
         node.getBoundsInScreen(rect)
+        return rect
+    }
+
+    private fun tap(expected: String) {
+        val rect = bounds(expected)
         shell("input tap ${rect.centerX()} ${rect.centerY()}")
         instrumentation.waitForIdleSync()
     }

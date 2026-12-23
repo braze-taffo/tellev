@@ -16,3 +16,8 @@ tellev is released under the GNU Affero General Public License v3.0
 identify official builds and the project author. This notice does not add
 restrictions to the AGPL-covered source code, but it does not grant permission
 to impersonate official releases or imply endorsement by the author.
+
+Video call effects use Lottie Android and Lottie Compose 6.6.0 (Airbnb, Apache-2.0).
+The three LottieFiles animations retain their Lottie Simple License.
+Hammer by BRICKS, Water Splash by Slovenson Masson, Valentine lips by subramanya.
+Source links and player license are in app/src/main/assets/guide/wechat/call/.
