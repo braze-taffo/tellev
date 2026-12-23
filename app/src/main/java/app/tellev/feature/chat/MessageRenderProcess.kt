@@ -24,6 +24,8 @@ import kotlin.concurrent.withLock
 private const val DESCRIPTOR = "app.tellev.message-render"
 private const val HELLO = IBinder.FIRST_CALL_TRANSACTION
 private const val RENDER = HELLO + 1
+private const val PREPARE = RENDER + 1
+private const val ENVIRONMENT_CACHE_BYTES = 4L * 1024 * 1024
 private val renderJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val segmentSerializer = ListSerializer(TavernRenderSegment.serializer())
 private val renderId = Regex("[a-f0-9-]{36}")
@@ -33,6 +35,28 @@ private data class RenderEnvelope(val environment: String, val parts: app.tellev
 
 /** Preserve UTF-16 code units, including a surrogate split between provider deltas. */
 internal object RenderPacket {
+    private const val SEGMENTS_JSON = 0
+    private const val FRONTEND_HTML = 1
+
+    // A standalone frontend may be several MiB of JS and CSS. Send the
+    // segment type in the Binder reply and its UTF-16 source verbatim, so
+    // JSON escaping and parsing do not consume the regex execution budget.
+    fun writeResult(file: File, segments: List<TavernRenderSegment>): Int {
+        val frontend = segments.singleOrNull() as? TavernRenderSegment.Frontend
+        if (frontend != null) {
+            write(file, frontend.html)
+            return FRONTEND_HTML
+        }
+        write(file, renderJson.encodeToString(segmentSerializer, segments))
+        return SEGMENTS_JSON
+    }
+
+    fun readResult(file: File, format: Int): List<TavernRenderSegment> = when (format) {
+        FRONTEND_HTML -> listOf(TavernRenderSegment.Frontend(read(file)))
+        SEGMENTS_JSON -> renderJson.decodeFromString(segmentSerializer, read(file))
+        else -> error("Unknown render result format: $format")
+    }
+
     fun write(file: File, value: String) {
         file.outputStream().use { output ->
             val buffer = ByteArray(16 * 1024)
@@ -71,9 +95,26 @@ internal class RenderCancellation {
 /** Same regex engine, isolated address space: a stuck native matcher can be stopped. */
 class MessageRenderService : Service() {
     private val environments = LinkedHashMap<String, Pair<Long, RenderInputs>>(4, .75f, true)
+    // The client serializes preparation and execution with executionLock.
+    // An oversized environment is for this render only, never an LRU entry.
+    @Volatile private var prepared: Pair<String, RenderInputs>? = null
+
+    private fun loadEnvironment(directory: File, id: String): RenderInputs = synchronized(environments) {
+        environments[id]?.let { return it.second }
+        val file = File(directory, "$id.env")
+        val model = renderJson.decodeFromString(RenderInputs.serializer(), RenderPacket.read(file))
+        val size = file.length()
+        if (size > ENVIRONMENT_CACHE_BYTES) return model
+        environments[id] = size to model
+        while (environments.size > 4 || environments.values.sumOf { it.first } > ENVIRONMENT_CACHE_BYTES) {
+            environments.remove(environments.keys.first())
+        }
+        model
+    }
+
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code != HELLO && code != RENDER) return super.onTransact(code, data, reply, flags)
+            if (code != HELLO && code != RENDER && code != PREPARE) return super.onTransact(code, data, reply, flags)
             data.enforceInterface(DESCRIPTOR)
             if (code == HELLO) {
                 reply?.writeNoException()
@@ -83,25 +124,23 @@ class MessageRenderService : Service() {
             val id = requireNotNull(data.readString())
             require(renderId.matches(id))
             val directory = File(cacheDir, "message-render")
+            if (code == PREPARE) {
+                prepared = id to loadEnvironment(directory, id)
+                reply?.writeNoException()
+                return true
+            }
             val request = File(directory, "$id.in")
             val result = File(directory, "$id.out")
             val envelope = renderJson.decodeFromString(RenderEnvelope.serializer(), RenderPacket.read(request))
             require(renderId.matches(envelope.environment))
-            val environment = synchronized(environments) {
-                environments[envelope.environment]?.second ?: run {
-                    val file = File(directory, "${envelope.environment}.env")
-                    val model = renderJson.decodeFromString(RenderInputs.serializer(), RenderPacket.read(file))
-                    environments[envelope.environment] = file.length() to model
-                    while (environments.size > 4 || environments.values.sumOf { it.first } > 4L * 1024 * 1024) {
-                        environments.remove(environments.keys.first())
-                    }
-                    model
-                }
-            }
+            val environment = prepared?.takeIf { it.first == envelope.environment }?.second
+                ?: loadEnvironment(directory, envelope.environment)
+            prepared = null
             val input = environment.copy(parts = envelope.parts)
             val segments = renderMessagePartsLocal(input)
-            RenderPacket.write(result, renderJson.encodeToString(segmentSerializer, segments))
+            val format = RenderPacket.writeResult(result, segments)
             reply?.writeNoException()
+            reply?.writeInt(format)
             return true
         }
     }
@@ -117,14 +156,14 @@ internal object MessageRenderProcess {
     @Volatile private var client: Client? = null
     private val workCancellation = ThreadLocal<RenderCancellation>()
 
-    fun <T> withCancellation(token: RenderCancellation, block: () -> T): T {
+    fun <T> withPrepared(input: RenderInputs, token: RenderCancellation, block: () -> T): T {
         val renderer = client
         // Keep admission and the synchronous Binder call on the same owning worker.
         renderer?.executionLock?.lockInterruptibly()
         workCancellation.set(token)
         return try {
             token.checkActive()
-            block()
+            if (renderer == null) block() else renderer.withEnvironment(input, block)
         } finally {
             workCancellation.remove()
             renderer?.executionLock?.unlock()
@@ -136,9 +175,6 @@ internal object MessageRenderProcess {
             if (client == null) client = Client(context.applicationContext as android.app.Application)
         }
     }
-
-    /** Startup belongs to admission time, not the regex execution budget. */
-    fun prepare(input: RenderInputs) { client?.prepare(input) }
 
     fun render(input: RenderInputs): List<TavernRenderSegment>? = client?.render(input)
 
@@ -176,11 +212,32 @@ internal object MessageRenderProcess {
             Thread(task, "message-render-watchdog").apply { isDaemon = true }
         }.apply { removeOnCancelPolicy = true }
 
-        fun prepare(input: RenderInputs) = executionLock.withLock {
+        fun <T> withEnvironment(input: RenderInputs, block: () -> T): T {
             try {
                 workCancellation.get()?.checkActive()
-                endpoint()
-                release(acquire(input))
+                val target = endpoint()
+                // Keep a reader through the render. Otherwise an environment
+                // larger than the cache cap is evicted on prepare and written
+                // again inside the one-second execution budget.
+                val environment = acquire(input)
+                val oversized = environment.size > ENVIRONMENT_CACHE_BYTES
+                try {
+                    workCancellation.get()?.checkActive()
+                    // Decode large templates during admission. The execution
+                    // timer still covers every third-party regex invocation.
+                    if (oversized) {
+                        transact(target.binder, PREPARE, { it.writeString(environment.id) }) { _, _ -> Unit }
+                        workCancellation.get()?.checkActive()
+                    }
+                    return block()
+                } catch (error: Exception) {
+                    // Cancellation between PREPARE and RENDER must not leave
+                    // an uncached template pinned in the service.
+                    if (oversized) retire(target.connection, error)
+                    throw error
+                } finally {
+                    release(environment)
+                }
             } finally {
                 resetIdleUnbind()
             }
@@ -203,7 +260,7 @@ internal object MessageRenderProcess {
         private fun pruneEnvironments() {
             val iterator = environments.entries.iterator()
             var bytes = environments.values.sumOf { it.size }
-            while (iterator.hasNext() && (environments.size > 4 || bytes > 4L * 1024 * 1024)) {
+            while (iterator.hasNext() && (environments.size > 4 || bytes > ENVIRONMENT_CACHE_BYTES)) {
                 val environment = iterator.next().value
                 if (environment.readers != 0) continue
                 iterator.remove()
@@ -286,14 +343,14 @@ internal object MessageRenderProcess {
                         }
                     }
                 }, 1, TimeUnit.SECONDS)
-                try {
-                    transact(target.binder, RENDER, { it.writeString(id) }) { _, _ -> Unit }
+                val format = try {
+                    transact(target.binder, RENDER, { it.writeString(id) }) { _, reply -> reply.readInt() }
                 } finally {
                     synchronized(completion) { finished = true }
                     timer.cancel(false)
                 }
                 cancellation?.checkActive()
-                return renderJson.decodeFromString(segmentSerializer, RenderPacket.read(result))
+                return RenderPacket.readResult(result, format)
             } catch (error: Exception) {
                 if (!target.binder.isBinderAlive) retire(target.connection, error)
                 throw error

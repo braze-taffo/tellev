@@ -15,6 +15,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CharacterRegexApplierTest {
+    @Test fun `match tokens reuse the template but resolve each global match separately`() {
+        val preset = presetWith(
+            """{"findRegex":"/item([0-9])/g","replaceString":"{{MaTcH}}:$1:$0:$&","placement":[2],"markdownOnly":true}""",
+        )
+        assertEquals("item1:1:item1:$& item2:2:item2:$&",
+            CharacterRegexApplier.applyForDisplay("item1 item2", MessageRole.Character, null, preset = preset))
+    }
+
     @Test
     fun `prompt template filter strips leftover EJS blocks from the prompt only`() {
         try {

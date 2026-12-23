@@ -6,6 +6,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TavernRenderParserTest {
+    @Test fun `frontend fences restore one ampersand layer without decoding markup`() {
+        val code = """<body>&lt;example&gt;<script>if (a &amp;&amp; b && c) use(n &amp; 7, "&amp;amp;")</script></body>"""
+        val expected = """<body>&lt;example&gt;<script>if (a && b && c) use(n & 7, "&amp;")</script></body>"""
+        for (fence in listOf("~~~", "```")) {
+            val parts = TavernRenderParser.parseBody("A &amp; B\n${fence}html\n$code\n$fence\n$code")
+            assertEquals(listOf(
+                TavernRenderSegment.Text("A &amp; B"),
+                TavernRenderSegment.Frontend(expected),
+                TavernRenderSegment.Frontend(code),
+            ), parts)
+        }
+    }
+
+    @Test fun `ordinary code and escaped frontend examples stay literal`() {
+        for (sample in listOf(
+            "```js\na &amp;&amp; b\n```",
+            "~~~\n&lt;body&gt;A &amp; B&lt;/body&gt;\n~~~",
+        )) assertEquals(listOf(TavernRenderSegment.Text(sample)), TavernRenderParser.parseBody(sample))
+    }
+
     @Test fun `script strings and quoted attributes do not terminate the card`() {
         val html = "<div class=\"card\" title=\"a > b\"><script>const closing='</div>';</script><span>Visible</span></div>"
         assertEquals(listOf(TavernRenderSegment.Frontend(html)), TavernRenderParser.parseBody(html))

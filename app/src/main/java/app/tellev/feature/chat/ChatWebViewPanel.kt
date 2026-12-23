@@ -451,19 +451,23 @@ internal fun TavernHtmlPanel(
         val contentVersion = remember(wrappedHtml) {
             java.security.MessageDigest.getInstance("SHA-256").digest(wrappedHtml.toByteArray()).joinToString("") { "%02x".format(it) }
         }
-        val sizeKey = PanelSizeKey("${tavernRuntime.messageId}:${tavernRuntime.segmentIndex}", contentVersion,
-            constraints.maxWidth, density.density, density.fontScale, themeOnSurface)
-        val heightKey = remember(wrappedHtml, sizeKey) {
-            parseLightweightMarkdownDocument(wrappedHtml)?.let { sizeKey.copy(contentVersion = it.styleSignature) }
-                ?: sizeKey
-        }
         val capPx = with(density) { maxPanelHeight.roundToPx() }
         // 界面型卡片（视口单位 / position:fixed）需要确定的视口高度才能排版，
         // 面板高度保持封顶，超出的内容在面板内滚动。纯内容卡片（美化块、选项框、
         // Markdown 长文）没有视口依赖，封顶只会把内容关进固定窗口里内滚——高度
         // 随内容展开，由外层聊天列表整体滚动。
-        val heightCeiling = if (isViewportDependentHtml(wrappedHtml)) capPx else Int.MAX_VALUE
-        var displayedHeightPx by remember(heightKey, heightCeiling, tavernRuntime.messageIndex) {
+        val viewportDependent = remember(wrappedHtml) { isViewportDependentHtml(wrappedHtml) }
+        val heightCeiling = if (viewportDependent) capPx else Int.MAX_VALUE
+        // A 100vh page measured with the keyboard open cannot grow again if
+        // the smaller measurement becomes its initial viewport after dismissal.
+        val sizeKey = PanelSizeKey("${tavernRuntime.messageId}:${tavernRuntime.segmentIndex}", contentVersion,
+            constraints.maxWidth, density.density, density.fontScale, themeOnSurface,
+            viewportHeightPx = if (viewportDependent) capPx else null)
+        val heightKey = remember(wrappedHtml, sizeKey) {
+            parseLightweightMarkdownDocument(wrappedHtml)?.let { sizeKey.copy(contentVersion = it.styleSignature) }
+                ?: sizeKey
+        }
+        var displayedHeightPx by remember(heightKey, tavernRuntime.messageIndex) {
             mutableIntStateOf((tavernRuntime.sizes?.get(sizeKey) ?: capPx).coerceIn(1, heightCeiling))
         }
         val panelHeight = with(density) { displayedHeightPx.toDp() }

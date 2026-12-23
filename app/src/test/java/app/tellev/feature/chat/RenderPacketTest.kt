@@ -7,6 +7,22 @@ import org.junit.Test
 import java.nio.file.Files
 
 class RenderPacketTest {
+    @Test fun `standalone HTML travels verbatim and mixed segments retain their types and order`() {
+        val file = Files.createTempFile("render-result", ".out").toFile()
+        try {
+            val html = TavernRenderSegment.Frontend("<body>\uD800\n\"中\" &amp; \\</body>".repeat(20_000))
+            val direct = RenderPacket.writeResult(file, listOf(html))
+            assertEquals(html.html, RenderPacket.read(file))
+            assertEquals(listOf(html), RenderPacket.readResult(file, direct))
+            val mixed = listOf(TavernRenderSegment.Reasoning("plan"), html, TavernRenderSegment.Text("end"))
+            for (segments in listOf(mixed, listOf(TavernRenderSegment.Text("[]")), emptyList())) {
+                val format = RenderPacket.writeResult(file, segments)
+                assertEquals(segments, RenderPacket.readResult(file, format))
+            }
+            assertThrows(IllegalStateException::class.java) { RenderPacket.readResult(file, -1) }
+        } finally { file.delete() }
+    }
+
     @Test fun `render transport preserves split surrogate chunks controls and large Unicode values exactly`() {
         val file = Files.createTempFile("render-packet", ".bin").toFile()
         try {
