@@ -34,7 +34,9 @@ fun sortChatPickerCharacters(
     pinnedIds: Set<String>,
     sort: ChatPickerSort,
 ): List<CharacterSummary> {
-    val collator = Collator.getInstance(Locale.getDefault())
+    // Both the A–Z setting and the import-time tie breaker promise pinyin order.
+    // The device locale may otherwise compare Chinese names by code point.
+    val collator = Collator.getInstance(Locale.SIMPLIFIED_CHINESE)
     val nameTieBreak: Comparator<CharacterSummary> =
         Comparator { a, b -> collator.compare(a.name, b.name) }
     val rule = when (sort) {

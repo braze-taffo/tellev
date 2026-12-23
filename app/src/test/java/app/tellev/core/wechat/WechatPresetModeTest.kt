@@ -9,6 +9,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * 预设模式（[WechatSettings.presetMode]）的合成与解析，见 docs/WECHAT_PRESET_MODE_DESIGN.md：
@@ -21,14 +23,18 @@ class WechatPresetModeTest {
         contacts = listOf(WxContact(id = "p1", nickname = "林雨")),
     )
 
+    // The protocol uses local wall time. Anchor the example to 16:53 in the running zone.
+    private val firstMessageAt = LocalDateTime.of(2025, 10, 9, 16, 53, 20)
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
     /** 我一条 → 对方两条 → 我一条：两轮。 */
     private fun chat() = WxChat(
         id = "c1", type = WX_CHAT_SINGLE, contactId = "p1",
         messages = listOf(
-            WxMessage(id = "m1", senderId = WX_ME, type = WX_MSG_TEXT, text = "早", createdAtMillis = 1_760_000_000_000L),
-            WxMessage(id = "m2", senderId = "p1", type = WX_MSG_TEXT, text = "早呀", createdAtMillis = 1_760_000_060_000L, fromAi = true),
-            WxMessage(id = "m3", senderId = "p1", type = WX_MSG_TEXT, text = "怎么了", createdAtMillis = 1_760_000_120_000L, fromAi = true),
-            WxMessage(id = "m4", senderId = WX_ME, type = WX_MSG_TEXT, text = "没事", createdAtMillis = 1_760_000_180_000L),
+            WxMessage(id = "m1", senderId = WX_ME, type = WX_MSG_TEXT, text = "早", createdAtMillis = firstMessageAt),
+            WxMessage(id = "m2", senderId = "p1", type = WX_MSG_TEXT, text = "早呀", createdAtMillis = firstMessageAt + 60_000L, fromAi = true),
+            WxMessage(id = "m3", senderId = "p1", type = WX_MSG_TEXT, text = "怎么了", createdAtMillis = firstMessageAt + 120_000L, fromAi = true),
+            WxMessage(id = "m4", senderId = WX_ME, type = WX_MSG_TEXT, text = "没事", createdAtMillis = firstMessageAt + 180_000L),
         ),
     )
 
@@ -42,12 +48,13 @@ class WechatPresetModeTest {
         assertTrue(floors[0].content.contains("[文本]阿测: 早"))
         assertEquals(MessageRole.Assistant, floors[1].role)
         val block = floors[1].content
-        assertTrue(block.startsWith("<CurrentDateTime>"))
+        assertTrue(block.startsWith("<CurrentDateTime>2025-10-09 16:55</CurrentDateTime>"))
         assertTrue(block.contains("""<wechat date="2025-10-09" chatType="私聊" chatName="林雨">"""))
         assertTrue(block.contains("[文本]林雨: 早呀"))
         assertTrue(block.contains("[文本]林雨: 怎么了"))
         // 块内行用短时间戳（与回复格式一致），不带日期。
-        assertTrue(block.contains("[16:"))
+        assertTrue(block.contains("[16:54] [文本]林雨: 早呀"))
+        assertTrue(block.contains("[16:55] [文本]林雨: 怎么了"))
         assertFalse(block.contains("[2025-10-09 16:"))
         assertTrue(block.trimEnd().endsWith("</wechat>"))
     }

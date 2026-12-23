@@ -41,6 +41,16 @@ class CharacterPickerOrderTest {
     }
 
     @Test
+    fun `pinyin order is consistent for both name and import sorts`() {
+        val sameTime = listOf(card("a", "白露", 100L), card("z", "阿狸", 100L), card("b", "林雨", 100L))
+        val ascending = listOf("z", "a", "b")
+        for (sort in ChatPickerSort.entries) {
+            val expected = if (sort == ChatPickerSort.NAME_DESC) ascending.reversed() else ascending
+            assertEquals(sort.name, expected, sortChatPickerCharacters(sameTime, emptySet(), sort).map { it.id })
+        }
+    }
+
+    @Test
     fun `pinned cards stay first under every sort`() {
         for (sort in ChatPickerSort.entries) {
             val result = sortChatPickerCharacters(cards, setOf("c"), sort)
