@@ -189,7 +189,9 @@ def files_for(version, apk):
 def upload(release_id, name, data):
     mime = "application/vnd.android.package-archive" if name.endswith(".apk") else "text/plain"
     url = f"https://uploads.github.com/{ROOT}/releases/{release_id}/assets?name={name}"
-    return json.loads(gh("-X", "POST", url, "-H", f"Content-Type: {mime}", "--input", "-", data=data))
+    # gh cannot infer the length of stdin. Release uploads require an exact byte count.
+    return json.loads(gh("-X", "POST", url, "-H", f"Content-Type: {mime}",
+                         "-H", f"Content-Length: {len(data)}", "--input", "-", data=data))
 
 
 def check_assets(assets, files):

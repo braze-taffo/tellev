@@ -113,7 +113,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
           INSPECTED: ${{ needs.inspect.outputs.inspected }}
-          CONTROL_SHA256: 487634ae767373e42e70784c594384aa0d52ca5352e3d3cf0fe11e9869f5f4d2
+          CONTROL_SHA256: dfb12d055acb4383774af99019652789f4919d2fe7516988448f191dd7cdc8e6
         run: |
           gh api "repos/braze-taffo/tellev/contents/tools/release_control.py?ref=$GITHUB_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/control.py"
