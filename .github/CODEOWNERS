@@ -1,0 +1,13 @@
+# Enforce reviews on master before enabling the production environment.
+/.github/ @braze-taffo
+/tools/ @braze-taffo
+/gradle/ @braze-taffo
+/gradlew* @braze-taffo
+gradle.properties @braze-taffo
+*.gradle.kts @braze-taffo
+/app/lint-baseline.xml @braze-taffo
+/app/proguard-rules.pro @braze-taffo
+/app/src/main/AndroidManifest.xml @braze-taffo
+/app/src/main/java/app/tellev/core/update/ @braze-taffo
+/app/src/main/java/app/tellev/feature/update/ @braze-taffo
+/docs/RELEASE-AUTOMATION.md @braze-taffo
