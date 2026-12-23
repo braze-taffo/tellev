@@ -1,6 +1,11 @@
-# Enforce reviews on master before enabling the production environment.
-/.github/ @braze-taffo
-/tools/ @braze-taffo
+# Protect the paths that can change CI, signing or release checks.
+/.github/CODEOWNERS @braze-taffo
+/.github/workflows/ @braze-taffo
+/.github/actions/ @braze-taffo
+/tools/release*.py @braze-taffo
+/tools/test_release*.py @braze-taffo
+/tools/check_repository.py @braze-taffo
+/tools/test_repository_checks.py @braze-taffo
 /gradle/ @braze-taffo
 /gradlew* @braze-taffo
 gradle.properties @braze-taffo

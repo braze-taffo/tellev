@@ -19,7 +19,7 @@ Android 正常会拒绝同包名、签名不兼容的覆盖安装，也通常拒
 
 ## 权限边界与后续优先级
 
-具备写权限的协作者仍可替换草稿附件、另建 Release 或手动发布。Environment 能限制正式私钥使用，不能让 GitHub 只接受本工作流生成的附件。已批准的恶意代码也可能得到真实签名。要求审批者独立审阅变更，发布者在发布前复核附件和目标提交。可评估[发行不可变性](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)对发布后的保护和现有渠道的影响。
+具备写权限的协作者仍可替换草稿附件、另建 Release 或手动发布。Environment 能限制正式私钥使用，不能让 GitHub 只接受本工作流生成的附件。合入的恶意代码也可能得到真实签名。保留敏感路径的代码所有者审查，发起人在发布前复核附件和目标提交。可评估[发行不可变性](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)对发布后的保护和现有渠道的影响。
 
 1. 优先在移交安装程序前读取归档包及当前安装包的 SigningInfo。校验完整签名、唯一签名者、预期证书、相同 applicationId、严格更高的 longVersionCode 和标签对应的 versionName。为密钥轮换制定独立审核策略。失败删除下载文件并提示用户保留旧版。覆盖同包异签、异包同名、旧版重放、多签、截断和篡改测试。
 2. 正式渠道过滤 draft 和 prerelease，精确匹配唯一附件名与仓库 HTTPS URL。对镜像和重定向限制来源。处理历史命名兼容时分渠道回归，避免误伤 MNN 预发布。

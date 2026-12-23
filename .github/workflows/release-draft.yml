@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       create_draft:
-        description: Request production approval, sign and prepare a private draft
+        description: Sign and prepare a draft for manual publication
         required: true
         type: boolean
         default: false
@@ -22,7 +22,9 @@ jobs:
   build:
     if: >-
       github.repository == 'braze-taffo/tellev' && github.ref == 'refs/heads/master' &&
-      github.event_name == 'workflow_dispatch' && github.run_attempt == '1'
+      github.event_name == 'workflow_dispatch' && github.ref_protected &&
+      (github.actor == 'braze-taffo' || github.actor == '4312311') &&
+      (github.triggering_actor == 'braze-taffo' || github.triggering_actor == '4312311')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -30,6 +32,7 @@ jobs:
       actions: read
     outputs:
       built: ${{ steps.build.outputs.built }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,19 +48,29 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Only unsigned build inputs and Gradle task outputs, never credentials or signing files.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/build-cache-1
+          key: release-gradle-${{ runner.os }}-17-${{ hashFiles('gradle/**', '**/*.gradle.kts', 'gradle.properties') }}-${{ github.sha }}
+          restore-keys: |
+            release-gradle-${{ runner.os }}-17-${{ hashFiles('gradle/**', '**/*.gradle.kts', 'gradle.properties') }}-
       - name: Assemble without credentials
         id: build
         run: |
           test ! -e local.properties
-          ./gradlew --no-daemon --no-build-cache :app:verifyUpdateGuides :app:assembleRelease
+          ./gradlew --no-daemon --build-cache :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 tools/release_apk.py "$apk" local
           echo "built=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
         with:
-          name: unsigned-${{ github.run_id }}
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
           path: app/build/outputs/apk/release/app-release-unsigned.apk
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
           compression-level: 0
 
@@ -71,13 +84,19 @@ jobs:
     outputs:
       inspected: ${{ steps.check.outputs.inspected }}
     steps:
+      - name: Require a single artifact from this build
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-${{ github.run_id }}
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/input
           digest-mismatch: error
       - name: Check manifest, packaged files, guides and previous official APK
@@ -89,11 +108,13 @@ jobs:
         run: python3 tools/release_apk.py "$RUNNER_TEMP/input/app-release-unsigned.apk" "$STRICT"
 
   sign:
-    needs: inspect
+    needs: [build, inspect]
     if: >-
       inputs.create_draft && github.repository == 'braze-taffo/tellev' &&
       github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch' &&
-      github.run_attempt == '1'
+      github.ref_protected &&
+      (github.actor == 'braze-taffo' || github.actor == '4312311') &&
+      (github.triggering_actor == 'braze-taffo' || github.triggering_actor == '4312311')
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,23 +124,27 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-${{ github.run_id }}
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          github-token: ${{ github.token }}
           path: input
           digest-mismatch: error
       # No checkout. Only execute the reviewed, independently hash-pinned control
       # program outside the secret step. Never load code from the artifact.
-      - name: Recheck owner, master, CI, APK, drafts and tags
+      - name: Recheck dispatcher, master, CI, APK, drafts and tags
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
           INSPECTED: ${{ needs.inspect.outputs.inspected }}
-          CONTROL_SHA256: dfb12d055acb4383774af99019652789f4919d2fe7516988448f191dd7cdc8e6
+          CONTROL_SHA256: 8d9d9c5787931275a8fc39ba66d2f03493b393cb9d4ba6b3000a399d54a78ec0
         run: |
           gh api "repos/braze-taffo/tellev/contents/tools/release_control.py?ref=$GITHUB_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/control.py"
           echo "$CONTROL_SHA256  $RUNNER_TEMP/control.py" | sha256sum --check --status
           python3 -I "$RUNNER_TEMP/control.py" preflight
       - name: Sign with Android SDK only
+        if: steps.gate.outputs.sign == 'true'
         env:
           TELLEV_KEYSTORE_BASE64: ${{ secrets.TELLEV_KEYSTORE_BASE64 }}
           TELLEV_STORE_PASSWORD: ${{ secrets.TELLEV_STORE_PASSWORD }}
@@ -143,7 +168,7 @@ jobs:
               echo "::error::Signing failed. Check the production environment."
               exit 1
             }
-      - name: Verify signer and upload only to a new draft
+      - name: Verify signer and complete this run's draft
         env:
           GH_TOKEN: ${{ github.token }}
           TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
