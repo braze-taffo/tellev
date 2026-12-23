@@ -37,7 +37,7 @@ const chatAdapter = `window.__tellevGetChatMessages=function(chat,range,options)
   return getChatMessages(range ?? ('0-'+(chat.length-1)),options);
 };`;
 await writeFile(path.join(outdir,'chat.js'),(await transform(chatAdapter,{loader:'ts',target:'chrome100'})).code);
-for (const name of ['globals.js', 'mvu.js', 'mvu-zod.js','chat.js','slash.js','host.js','template.js','message.js','message-host.js']) {
+for (const name of ['globals.js', 'mvu.js', 'mvu-zod.js','chat.js','host.js','template.js','message.js']) {
   files[name] = createHash('sha256').update(await readFile(path.join(outdir, name))).digest('hex');
 }
 await writeFile(path.join(outdir, 'manifest.json'), JSON.stringify({

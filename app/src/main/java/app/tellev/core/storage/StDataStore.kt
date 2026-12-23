@@ -136,6 +136,12 @@ interface StDataStore {
         sourceFileName: String,
     ): PresetImportResult
 
+    // Copy an ST preset JSON verbatim into the OpenAI Settings directory without changing
+    // the active preset (used to surface a preset held by the WeChat side in the main
+    // library). Returns the written preset id, or null when the text is not a JSON object
+    // or the library already holds a structurally identical preset.
+    suspend fun importPresetCopy(jsonBytes: ByteArray, sourceFileName: String): String?
+
     // World-info scan settings (ST world_info_recursive / world_info_max_recursion_steps /
     // world_info_depth equivalents), persisted next to the ST data layout.
     suspend fun readWorldInfoSettings(): WorldInfoSettings = WorldInfoSettings()

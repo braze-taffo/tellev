@@ -196,6 +196,47 @@ class ChatWriteLifecycleTest {
         }
     }
 
+    @Test fun `long-press regenerate on a user tail replies without duplicating the input`() = verifyRegenerateLatest(userTail = true)
+    @Test fun `long-press regenerate on an assistant tail regenerates as a swipe`() = verifyRegenerateLatest(userTail = false)
+
+    /** 长按发送键的两条路径：最新楼层是 user（回复被删过）直接补回复；是 AI 楼层走滑动重生成。 */
+    private fun verifyRegenerateLatest(userTail: Boolean) = runBlocking {
+        val root = Files.createTempDirectory("tellev-regen-latest-")
+        val disk = FileStDataStore(StDirectoryLayout.fromRoot(root))
+        val runtime = ChatSessionRuntime(disk)
+        try {
+            disk.bootstrap()
+            val character = CharacterCard("fixture", "Fixture")
+            disk.saveCharacter(character)
+            val input = ChatMessage("u1", MessageRole.User, "User", "我是李三", 1L)
+            val reply = ChatMessage("a1", MessageRole.Character, character.name, "李三走向集市。", 2L)
+            disk.saveChatSession(ChatSession("audit", "Audit", character.id, null,
+                if (userTail) listOf(input) else listOf(input, reply)))
+            val session = disk.readChatSession("audit")
+            runtime.activateSessionWrites(session)
+            val state = MutableStateFlow(ChatUiState(selectedCharacter = character, currentSession = session, messages = session.messages))
+            val captured = CompletableDeferred<PromptBuildRequest>()
+            val registry = ProviderRegistry(emptyList())
+            val secrets = TestSecrets()
+            val coordinator = ChatGenerationCoordinator(disk, registry, object : PromptEngine {
+                override fun build(request: PromptBuildRequest): PromptBuildResult {
+                    captured.complete(request)
+                    throw CancellationException("Stop after recording the real request; no provider calls")
+                }
+            }, HostProbe().api, runtime, app.tellev.core.provider.GenerationRuntimeResolver(disk, registry, secrets),
+                MemoryService(disk, registry, secrets))
+            assertTrue(coordinator.regenerateLatestReply(state, CoroutineScope(coroutineContext), null))
+            val request = withTimeout(5_000) { captured.await() }
+            assertEquals(input.content, request.userInput)
+            // 输入已在历史里：请求历史不重复携带它（swipe 与补回复两种模式一致）。
+            assertEquals(emptyList<String>(), request.messages.map { it.id })
+            assertTrue(request.macroMessages!!.any { it.id == input.id })
+        } finally {
+            runtime.sessionWriteScope.cancel()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun `first send exposes saved input to macros without duplicating wire history`() = verifyInputMacroScope(first = true)
     @Test fun `correction exposes new saved input to macros without duplicating wire history`() = verifyInputMacroScope()
     @Test fun `swipe macros include the corrected user input and exclude the replaced reply`() = verifyInputMacroScope(regenerate = true)

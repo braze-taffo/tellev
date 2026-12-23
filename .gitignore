@@ -10,23 +10,14 @@ captures/
 backup-*/
 .keystore/
 signing.properties
-dist/
-__pycache__/
-*.pyc
 
-# Ignore personal AI configuration.
+# Personal AI-assistant config, kept local-only
 CLAUDE.md
-/GEMINI.md
-CLAUDE.local.md
 .claude/
-.gemini/
-.cursor/mcp.json
-.env
-.env.*
-!.env.example
-!.env.sample
-!.env.template
-*.jks
-*.keystore
-*.p12
-*.pfx
+
+# 调试残留：模拟器截图 / uiautomator dump / 设置 dump / 误跑 npm 的锁文件
+cur.png
+picker.png
+ui_dump.xml
+settings_dump.json
+package-lock.json

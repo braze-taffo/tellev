@@ -2,6 +2,7 @@ package app.tellev.core.wechat
 
 import app.tellev.core.model.WorldBook
 import app.tellev.core.model.WorldBookEntry
+import app.tellev.core.storage.StDataStore
 import app.tellev.core.prompt.WorldInfoPosition
 
 /**
@@ -20,6 +21,11 @@ class WechatStoryBridge(
     private val store: WechatStore,
     private val settingsStore: WechatSettingsStore,
     /**
+     * App 数据仓库：读世界书条目正文（附近的人第 2 类角色实时读条目作档案）。null = 未接线
+     * （测试），此时档案条目注入走不了实时读取，M4 需自备兜底。
+     */
+    private val stDataStore: StDataStore? = null,
+    /**
      * App 级「使用微信」开关。false 时正文上下文不注入任何微信内容（这是微信进
      * 正文的唯一通道），返回 null 即可整体跳过。默认恒真。
      */
@@ -29,26 +35,37 @@ class WechatStoryBridge(
     @Volatile
     var sessionId: String? = null
 
-    /** The world book to inject; null when there is no phone (yet) to tell the story about. */
-    suspend fun storyWorldBook(requestSessionId: String? = sessionId): WorldBook? {
+    /**
+     * The world book to inject; null when there is no phone (yet) to tell the story about.
+     * [worldBookImageRules] is whether the story's own world books carry image-prompt rules
+     * ([booksHaveImageRules]): the rules entry then leaves the wording of a picture's two tags
+     * to them instead of teaching the built-in English-prompt one.
+     */
+    suspend fun storyWorldBook(worldBookImageRules: Boolean = false): WorldBook? {
         if (!enabled()) return null
-        val id = requestSessionId ?: return null
+        val id = sessionId ?: return null
         // 用户信息是微信自有存档（跟随正文身份拷贝一次），不实时读 App。
         val data = runCatching { store.read(id) }.getOrNull() ?: return null
         val settings = runCatching { settingsStore.load() }.getOrNull() ?: return null
         // Null when the phone has nobody on it: nothing to tell the story then.
         val content = WechatPromptKit.storyEntryContent(
-            settings.promptText(WechatPromptSlot.STORY), data, settings.storyInjectMaxMessages, settings.storyInjectMaxMoments,
-            settings.slotTier(WechatPromptSlot.STORY),
+            settings.promptText(WechatPromptSlot.STORY, worldBookImageRules), data, settings.storyInjectMaxMessages, settings.storyInjectMaxMoments,
+            settings.slotTier(WechatPromptSlot.STORY), settings.storyInjectMaxGroupMessages,
+            settings.effectiveMediaPromptFullCount,
+            settings.storyInjectDays, settings.storyInjectHours,
         ) ?: return null
+        // 位置标签 <location> 的规则行追加在内容末尾（M2 填实现；设计纪要 §18.6）。
+        val storyContent = WechatLocationPrompt.withStoryRule(content)
         return WorldBook(
             id = STORY_BOOK_ID,
             name = STORY_BOOK_NAME,
+            // 规则条目之外追加：转正世界书角色的条目 + 第 1/3 类档案条目（WechatModuleHooks，
+            // 设计纪要 §5；不写用户的世界书数据本身）。没有附近的人时为空列表。
             entries = listOf(
                 WorldBookEntry(
                     id = STORY_ENTRY_ID,
                     keys = emptyList(),
-                    content = content,
+                    content = storyContent,
                     enabled = true,
                     constant = true,
                     insertionOrder = STORY_INSERTION_ORDER,
@@ -61,7 +78,14 @@ class WechatStoryBridge(
                     ignoreBudget = true,
                     comment = "正文里的微信",
                 ),
-            ),
+            ) + WechatModuleHooks.storyArchiveEntries(data) { ref ->
+                // 第 2 类角色实时读条目正文（条目被改跟着变）；读不到 = 不注入该条。
+                stDataStore?.let { store ->
+                    runCatching { store.readWorldBook(ref.bookId) }.getOrNull()
+                        ?.entries?.firstOrNull { it.id == ref.entryId }
+                        ?.takeIf { it.content.isNotBlank() }?.content
+                }
+            },
             tailPrompt = settings.promptText(WechatPromptSlot.TIME_TAG),
         )
     }
@@ -70,6 +94,16 @@ class WechatStoryBridge(
         const val STORY_BOOK_ID = "__wechat_story"
         const val STORY_BOOK_NAME = "微信（正文）"
         const val STORY_ENTRY_ID = "rules"
+
+        /**
+         * Whether any enabled entry of the story's active world books has image-prompt rules
+         * ([WechatPromptKit.worldBookHasImageRules]). Read over every enabled entry and not
+         * only the ones a request fires: the phone's rules entry is built before the story's
+         * world info is activated, and a keyed rule book must not flip the picture wording
+         * from one turn to the next.
+         */
+        fun booksHaveImageRules(books: List<WorldBook>): Boolean =
+            books.any { book -> book.entries.any { it.enabled && WechatPromptKit.worldBookHasImageRules(it.content) } }
 
         /**
          * After the card's own entries: world info sorts ascending by order within one

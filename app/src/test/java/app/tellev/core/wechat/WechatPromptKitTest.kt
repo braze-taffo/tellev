@@ -181,9 +181,11 @@ class WechatPromptKitTest {
             WxMessage(id = "m10b", senderId = WX_ME, type = WX_MSG_VIDEO, text = "[video]$longPrompt[/video]", declare = "夜景"),
             WxMessage(id = "m11", senderId = "p1", type = WX_MSG_IMAGE, text = "[image]$longPrompt[/image]"),
         )
+        // mediaFullCount 显式给 2（旧的默认值）：覆盖「最旧的截短、最新的整条」这条规则本身。
         val lines = WechatPromptKit.formatHistory(
             data(contacts = listOf(contact("p1", "林雨"))),
             singleChat("p1", messages), 40,
+            mediaFullCount = 2,
         ).lines()
         assertEquals(
             listOf(
@@ -194,8 +196,10 @@ class WechatPromptKitTest {
                 "[2026-12-03 12:30] [文本]阿测: 我说的",
                 "[2026-12-03 12:30] （系统提示）你已添加对方",
                 "[语音]林雨: 今天累坏了",
-                "[红包]林雨: 66.66元|辛苦啦",
-                "[转账]林雨: 500元|房租",
+                // 红包 / 转账带上领取状态段（发给 AI，页面不显示）；
+                // 联系人自己发的整额红包标「{{user}} 还没点开」，联系人转给联系人的转账不标状态
+                "[红包]林雨: 66.66元|辛苦啦|阿测还没点开",
+                "[转账]林雨: 500元|房租|待收款",
                 "[转账]林雨: 陈阳|50元|欠你的",
                 "[定位]林雨: 江边小酒馆|滨江路88号",
                 "[引用]林雨: 阿测: 晚上聚吗|就来这家",
@@ -205,6 +209,114 @@ class WechatPromptKitTest {
             ),
             lines,
         )
+    }
+
+    @Test fun `media full count default keeps three whole and zero sends everything`() {
+        val longPrompt = "b".repeat(300)
+        val head = "b".repeat(80) + "…"
+        // 四条图片：默认（3）最新的三条全文，最旧的截短；0 = 全部全文（正文同口径）。
+        val messages = (0 until 4).map { i ->
+            WxMessage(id = "p$i", senderId = "p1", type = WX_MSG_IMAGE, text = "[image]$longPrompt[/image]")
+        }
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        fun prompts(count: Int?) = WechatPromptKit.formatHistory(
+            d, singleChat("p1", messages), 40,
+            mediaFullCount = count ?: 3,
+        ).lines()
+        val full = "[图片]林雨: [image]$longPrompt[/image]"
+        val cut = "[图片]林雨: [image]$head[/image]"
+        // 默认 3：最旧的截短，其余三条全文。
+        assertEquals(listOf(cut, full, full, full), prompts(null))
+        // 0 = 不处理，四条全部全文。
+        assertEquals(listOf(full, full, full, full), prompts(0))
+        // 显式 1：只有最新一条全文。
+        assertEquals(listOf(cut, cut, cut, full), prompts(1))
+    }
+
+    @Test fun `lucky packet history tails show shares claims and my miss`() {
+        val contacts = data(contacts = listOf(contact("p1", "林雨"), contact("p2", "陈阳")))
+        fun packet(
+            senderId: String,
+            claims: List<WxPacketClaim> = emptyList(),
+            actionState: String = "",
+        ) = WxMessage(
+            id = "p-$senderId-${claims.size}-$actionState", senderId = senderId, type = WX_MSG_REDPACKET,
+            amount = "10", note = "沾沾喜气", createdAtMillis = 0L,
+            shares = listOf(400L, 300L), claims = claims, actionState = actionState,
+        )
+        val chat = singleChat(
+            "p1",
+            listOf(
+                packet("p1"),
+                packet("p1", listOf(WxPacketClaim("p2", "陈阳", 400L))),
+                packet("p1", listOf(WxPacketClaim("p2", "陈阳", 400L), WxPacketClaim(WX_ME, "阿测", 300L)), WX_ACTION_CLAIMED),
+                packet("p2", listOf(WxPacketClaim("p2", "陈阳", 400L), WxPacketClaim("p1", "林雨", 300L)), WX_ACTION_CLAIMED),
+            ),
+        )
+        assertEquals(
+            listOf(
+                // 没人抢
+                "[红包]林雨: 10元|沾沾喜气|拼手气红包，份额已随机拆好（按抢的先后依次对应）：4、3；还没人抢",
+                // 抢了一部分
+                "[红包]林雨: 10元|沾沾喜气|拼手气红包，份额已随机拆好（按抢的先后依次对应）：4、3；已抢：陈阳 4元；还剩 1 份",
+                // 领完，名单里有我
+                "[红包]林雨: 10元|沾沾喜气|拼手气红包，份额已随机拆好（按抢的先后依次对应）：4、3；已抢：陈阳 4元、阿测 3元，已抢完",
+                // 领完，名单里没有我
+                "[红包]陈阳: 10元|沾沾喜气|拼手气红包，份额已随机拆好（按抢的先后依次对应）：4、3；已抢：陈阳 4元、林雨 3元，已抢完，阿测没抢到",
+            ),
+            WechatPromptKit.formatHistory(contacts, chat, 40).lines(),
+        )
+    }
+
+    @Test fun `group packet reminder rides along only while a share packet is unfinished`() {
+        val contact = contact("p1", "林雨")
+        fun sharePacket(claims: Int, claimed: Boolean = false) = WxMessage(
+            id = "p$claims", senderId = "p1", type = WX_MSG_REDPACKET, amount = "10", createdAtMillis = 1L,
+            shares = listOf(400L, 400L),
+            claims = List(claims) { WxPacketClaim("p1", "林雨", 400L) },
+            actionState = if (claimed) WX_ACTION_CLAIMED else "",
+        )
+        fun group(messages: List<WxMessage>) = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "觅食群", memberIds = listOf("p1"), messages = messages,
+        )
+        val d = data(contacts = listOf(contact))
+        // 没抢完：提醒出现，{{user}} 宏被展开
+        val withOpen = WechatPromptKit.chatUserTurn(d, group(listOf(sharePacket(1))))
+        assertTrue(withOpen.contains("[抢红包]名字…"))
+        assertFalse(withOpen.contains("{{"))
+        // 抢完 / 私聊窗口 / 普通消息：没有提醒
+        assertFalse(WechatPromptKit.chatUserTurn(d, group(listOf(sharePacket(2, claimed = true)))).contains("抢红包]"))
+        assertFalse(WechatPromptKit.chatUserTurn(d, singleChat("p1", listOf(sharePacket(1)))).contains("抢红包]"))
+        assertFalse(WechatPromptKit.chatUserTurn(d, group(emptyList())).contains("抢红包]"))
+    }
+
+    @Test fun `built-in prompts unify lucky packet rules and demo no contradictory claims`() {
+        val group = WechatPromptKit.initialGroupChatPrompt(WX_TIER_TEXT)
+        val single = WechatPromptKit.initialSingleChatPrompt(WX_TIER_TEXT)
+        val story = WechatPromptKit.initialStoryWechatPrompt(WX_TIER_TEXT)
+        val proxy = WechatPromptKit.initialProxySendPrompt()
+        // 群聊 / 正文 / 代发的份数写法
+        assertTrue(group.contains("金额元|份数|留言"))
+        assertTrue(story.contains("金额元|份数|留言"))
+        assertTrue(proxy.contains("金额元|份数|留言"))
+        // 规则里讲清「（系统提示）」的「你」就是 {{user}}、自己发的不写动作行
+        assertTrue(group.contains("里面的「你」就是 {{user}}"))
+        assertTrue(single.contains("你自己发的红包 / 转账不要写动作行"))
+        assertTrue(story.contains("自己发的红包 / 转账不要写动作行"))
+        // 三处示例不再「联系人红包 + 动作行」相邻：示例里动作行的前一行不是红包行
+        listOf(single, group, story).forEach { prompt ->
+            val example = prompt.substringAfterLast("<wechat ").substringBefore("</wechat>")
+            val lines = example.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            lines.forEachIndexed { index, line ->
+                if (Regex("""^\[(?:领取红包|收红包|抢红包|收转账|接受转账|退转账|退还转账)]""").containsMatchIn(line)) {
+                    val prev = lines.getOrNull(index - 1).orEmpty()
+                    assertFalse("action line right after a packet line: $prev", prev.contains("[红包]"))
+                }
+            }
+        }
+        // 群聊示例演示带份数的红包、单聊示例没有 [领取红包] 残留
+        assertTrue(group.contains("8.88元|3份|沾沾喜气"))
+        assertFalse(single.substringAfterLast("<wechat ").contains("[领取红包]"))
     }
 
     @Test fun `story floors keep only the chosen side of the filter tags`() {
@@ -356,6 +468,50 @@ class WechatPromptKitTest {
         assertEquals(170 to 37, WechatPromptKit.storySizes(messages, 10, WX_STORY_FILTER_INSIDE, listOf("content")))
     }
 
+    @Test fun `story lines for time inference keep each floor's own tag past the filter`() {
+        fun msg(id: String, role: MessageRole, name: String, content: String) =
+            ChatMessage(id = id, role = role, name = name, content = content, createdAtMillis = 0L)
+        val tag = "<CurrentDateTime>2026-12-04 21:00</CurrentDateTime>"
+        val messages = listOf(
+            msg("m1", MessageRole.Character, "江棠", "早<content>今晚来喝酒</content>$tag"),
+            msg("m2", MessageRole.User, "", "好呀$tag"),
+            // 只留标签包住的内容：时间标签被过滤吃掉，组装端必须把它按原时间补回。
+            msg("m3", MessageRole.Character, "陈阳", "<content>只有标签</content>$tag"),
+            // 没有标签的楼层不带任何时间，原样通过。
+            msg("m4", MessageRole.Character, "无标签", "这一层没有时间标签"),
+        )
+        // INSIDE 只留 content 包住的部分：开场白豁免于过滤器（与 storyLines 同口径），
+        // 整层照旧；非开场白带标签的层被吃掉标签后，组装端按原时间补回。
+        assertEquals(
+            listOf(
+                "江棠: 早<content>今晚来喝酒</content>$tag",
+                "陈阳: 只有标签\n$tag",
+            ),
+            WechatPromptKit.storyLinesForTime(messages, 10, WX_STORY_FILTER_INSIDE, listOf("content")),
+        )
+        // 全量模式：不做过滤，标签本来就在，不重复补。
+        assertEquals(
+            listOf(
+                "江棠: 早<content>今晚来喝酒</content>$tag",
+                "User: 好呀$tag",
+                "陈阳: <content>只有标签</content>$tag",
+                "无标签: 这一层没有时间标签",
+            ),
+            WechatPromptKit.storyLinesForTime(messages, 10, WX_STORY_FILTER_ALL, emptyList()),
+        )
+        // OUTSIDE 排除选中的标签：时间标签不是用户标签，本身不会被排掉，也不补；
+        // 一层被排得只剩时间标签时，剩的就是这枚时间（仍是有效证据）。
+        assertEquals(
+            listOf(
+                "江棠: 早<content>今晚来喝酒</content>$tag",
+                "User: 好呀$tag",
+                "陈阳: $tag",
+                "无标签: 这一层没有时间标签",
+            ),
+            WechatPromptKit.storyLinesForTime(messages, 10, WX_STORY_FILTER_OUTSIDE, listOf("content")),
+        )
+    }
+
     @Test fun `an AI floor dated by its blocks alone still tells its story`() {
         // Dating no longer gates the story context: a floor whose wechat blocks carry no date,
         // or that has no blocks at all, is carried like any other — the blocks themselves
@@ -376,7 +532,7 @@ class WechatPromptKitTest {
         )
     }
 
-    @Test fun `world entries activate like SillyTavern and respect the character budget`() {
+    @Test fun `checked world entries ride on every request and respect the character budget`() {
         fun entry(id: String, order: Int, content: String, constant: Boolean = false, keys: List<String> = emptyList()) =
             app.tellev.core.model.WorldBookEntry(
                 id = id, keys = keys, content = content, constant = constant, insertionOrder = order,
@@ -389,17 +545,25 @@ class WechatPromptKitTest {
             entry("keyedMiss", 500, "未命中条目", keys = listOf("雪")),
             entry("noKeys", 600, "无关键词"),
         )
-        val active = WechatPromptKit.activeWorldEntries(entries, "今天下雨了")
-        // Constant entries always; keyed ones only on a hit; disabled and keyless ones never.
-        assertEquals(listOf("命中条目", "常驻A", "常驻B"), active.map { it.content })
-        assertEquals(listOf("常驻A", "常驻B"), WechatPromptKit.activeWorldEntries(entries, "你好").map { it.content })
-        assertEquals(6, WechatPromptKit.alwaysOnChars(entries))
-        // Entries the user unchecked for the phone never ride along, constant or keyword hit.
+        // The phone's check is the only switch: enabled entries ride on every request whether
+        // constant, keyed or keyless; keys play no part in the decision.
         assertEquals(
-            listOf("常驻A", "常驻B"),
-            WechatPromptKit.activeWorldEntries(entries, "今天下雨了", setOf("keyedHit")).map { it.content },
+            listOf("无关键词", "未命中条目", "命中条目", "常驻A", "常驻B"),
+            WechatPromptKit.activeWorldEntries(entries).map { it.content },
         )
-        assertEquals(3, WechatPromptKit.alwaysOnChars(entries, setOf("constB")))
+        assertEquals(19, WechatPromptKit.pickedWorldChars(entries))
+        // Entries the user unchecked for the phone never ride along; book-disabled ones do once
+        // picked (extra), and drop out again when unpicked.
+        assertEquals(
+            listOf("无关键词", "未命中条目", "常驻A", "常驻B"),
+            WechatPromptKit.activeWorldEntries(entries, excluded = setOf("keyedHit")).map { it.content },
+        )
+        assertEquals(16, WechatPromptKit.pickedWorldChars(entries, excluded = setOf("constB")))
+        assertEquals(
+            listOf("无关键词", "未命中条目", "命中条目", "停用", "常驻A", "常驻B"),
+            WechatPromptKit.activeWorldEntries(entries, extra = setOf("off")).map { it.content },
+        )
+        assertEquals(21, WechatPromptKit.pickedWorldChars(entries, extra = setOf("off")))
 
         // Budget keeps entries whole in priority order; the first one is cut when it alone is too big.
         assertEquals(listOf("命中条目", "常驻A"), WechatPromptKit.fitCharBudget(listOf("命中条目", "常驻A", "常驻B"), 8))
@@ -407,6 +571,85 @@ class WechatPromptKitTest {
         // An entry too big for what is left is skipped; smaller ones behind it still fit.
         assertEquals(listOf("123456", "123"), WechatPromptKit.fitCharBudget(listOf("123456", "123456789", "123"), 9))
         assertEquals(listOf("命中条目", "常驻A"), WechatPromptKit.fitCharBudget(listOf("命中条目", "常驻A"), 0))
+    }
+
+    @Test fun `keyed scan injects constants and key hits from the story floors`() {
+        fun entry(
+            id: String, order: Int, content: String, constant: Boolean = false,
+            keys: List<String> = emptyList(), scanDepth: Int? = null,
+        ) = app.tellev.core.model.WorldBookEntry(
+            id = id, keys = keys, content = content, constant = constant,
+            insertionOrder = order, scanDepth = scanDepth,
+        )
+        val entries = listOf(
+            entry("offKeyed", 300, "停用命中", keys = listOf("雨")).copy(enabled = false),
+            entry("const", 100, "常驻", constant = true),
+            entry("keyedHit", 200, "命中", keys = listOf("雨")),
+            entry("keyedMiss", 400, "未命中", keys = listOf("雪")),
+            entry("noKeys", 500, "无关键词"),
+            entry("deepMiss", 600, "深处未命中", keys = listOf("打雷"), scanDepth = 1),
+            entry("deepHit", 700, "深处命中", keys = listOf("下雨"), scanDepth = 1),
+        )
+        fun floor(id: String, content: String) =
+            ChatMessage(id = id, role = MessageRole.Character, name = "林雨", content = content, createdAtMillis = 0L)
+        // depthScanText takes the last N floors; entry scanDepth=1 only sees the newest one.
+        val floors = listOf(floor("f1", "早上打雷了"), floor("f2", "下午下雨了"))
+        val scanOf = WechatPromptKit.depthScanText(floors, 12)
+        // Constants ride; keyed entries need a key hit; keyless never; the depth-1 entries are
+        // judged on the newest floor alone. Order: higher insertionOrder first.
+        assertEquals(
+            listOf("深处命中", "命中", "常驻"),
+            WechatPromptKit.keyedWorldEntries(entries, entrySearchText = scanOf).map { it.content },
+        )
+        // The phone's check still gates: unchecked never rides, a picked book-disabled entry is
+        // judged on its keys like any other.
+        assertEquals(
+            listOf("深处命中", "停用命中", "常驻"),
+            WechatPromptKit.keyedWorldEntries(
+                entries, excluded = setOf("keyedHit"), extra = setOf("offKeyed"),
+                entrySearchText = scanOf,
+            ).map { it.content },
+        )
+        // No floors at all (the phone works without a story): only constants remain.
+        assertEquals(
+            listOf("常驻"),
+            WechatPromptKit.keyedWorldEntries(entries, entrySearchText = WechatPromptKit.depthScanText(emptyList(), 12))
+                .map { it.content },
+        )
+    }
+
+    @Test fun `keyed scan follows the entry's selective logic`() {
+        fun entry(keys: List<String>, secondary: List<String>, logic: Int) = app.tellev.core.model.WorldBookEntry(
+            id = "e", keys = keys, secondaryKeys = secondary, content = "条目",
+            selectiveLogic = logic, insertionOrder = 100,
+        )
+        fun floors(text: String) = listOf(
+            ChatMessage(id = "f", role = MessageRole.Character, name = "林雨", content = text, createdAtMillis = 0L),
+        )
+        val scanOf = WechatPromptKit.depthScanText(floors("雨过天晴"), 12)
+        // AND_ANY: a primary hit alone is not enough without a secondary hit.
+        assertEquals(
+            emptyList<String>(),
+            WechatPromptKit.keyedWorldEntries(
+                listOf(entry(keys = listOf("雨"), secondary = listOf("冰雹"), logic = 0)),
+                entrySearchText = scanOf,
+            ).map { it.content },
+        )
+        // NOT_ANY: the primary hit is suppressed while the forbidden key is present.
+        assertEquals(
+            emptyList<String>(),
+            WechatPromptKit.keyedWorldEntries(
+                listOf(entry(keys = listOf("雨"), secondary = listOf("晴"), logic = 2)),
+                entrySearchText = scanOf,
+            ).map { it.content },
+        )
+        assertEquals(
+            listOf("条目"),
+            WechatPromptKit.keyedWorldEntries(
+                listOf(entry(keys = listOf("雨"), secondary = listOf("晴"), logic = 2)),
+                entrySearchText = WechatPromptKit.depthScanText(floors("一直在下雨"), 12),
+            ).map { it.content },
+        )
     }
 
     @Test fun `built-in chat prompts describe the typed line format with the tier's message types`() {
@@ -430,12 +673,19 @@ class WechatPromptKitTest {
                 val types = typesByTier.getValue(tier)
                 types.forEach { tag -> assertTrue("$tier/$kind lacks $tag", prompt.contains(tag)) }
                 // …and every example line follows the line shape, and carries a type the tier has.
-                val example = prompt.substringAfterLast("<wechat ").substringBefore("</wechat>")
-                val lines = example.lines().filter { it.isNotBlank() }.drop(1)
+                // Action lines ([领取红包] / [抢红包]…) are the one other legal line kind: no
+                // time, no sender — exactly what the action-line rule teaches.
+                val actionShape = Regex("""^\[(?:领取红包|收红包|抢红包|收转账|接受转账|退转账|退还转账|视频来电)\].*""")
+                // Rule 3 also names the opening tag; take the first dated example block.
+                val example = Regex("""<wechat date="2026-12-05"[^>]*>([\s\S]*?)</wechat>""")
+                    .find(prompt)?.groupValues?.get(1).orEmpty()
+                val lines = example.lines().filter { it.isNotBlank() }
                 assertTrue("expected all types in the example, got ${lines.size} lines", lines.size >= types.size)
                 lines.forEach { line ->
-                    assertTrue("not a well-formed example line: $line", lineShape.matches(line.trim()))
-                    val tag = Regex("""^\[\d{2}:\d{2}] \[([^\]]+)]""").find(line.trim())?.groupValues?.get(1)
+                    val trimmed = line.trim()
+                    if (actionShape.matches(trimmed)) return@forEach
+                    assertTrue("not a well-formed example line: $line", lineShape.matches(trimmed))
+                    val tag = Regex("""^\[\d{2}:\d{2}] \[([^\]]+)]""").find(trimmed)?.groupValues?.get(1)
                     assertTrue("example line of a type the tier lacks: $line", "[$tag]" in types)
                 }
             }
@@ -447,23 +697,31 @@ class WechatPromptKitTest {
         assertTrue(WechatPromptKit.initialGroupChatPrompt(WX_TIER_IMAGE).contains("[img_Declare]"))
         assertFalse(WechatPromptKit.initialSingleChatPrompt(WX_TIER_IMAGE).contains("（描述）（提示词）"))
         assertFalse(WechatPromptKit.initialGroupChatPrompt(WX_TIER_TEXT).contains("世界书"))
-        // The examples show the notation; through the real parser they are stored with the summary.
+        // The examples show the universal placeholder notation; filled in, the real parser stores
+        // the declare and the prompt as written.
+        val placeholderImage = "[img_Declare]${'$'}{IMG_DECLARE}[/img_Declare][image]${'$'}{GLOBAL_PROMPT}[/image]"
+        val placeholderVideo = "[video_Declare]${'$'}{VIDEO_DECLARE}[/video_Declare][video]${'$'}{GLOBAL_PROMPT}[/video]"
+        val imageExample = Regex("""<wechat date="2026-12-05"[^>]*>([\s\S]*?)</wechat>""")
+            .find(WechatPromptKit.initialSingleChatPrompt(WX_TIER_IMAGE))?.groupValues?.get(1).orEmpty()
+        assertTrue(imageExample.contains("[23:17] [图片]{{chatName}}: $placeholderImage"))
         val parsed = WechatReplyParser.parseLines(
-            WechatPromptKit.initialSingleChatPrompt(WX_TIER_IMAGE).substringAfterLast("<wechat ").substringBefore("</wechat>")
-                .let { "<wechat>$it</wechat>" },
+            "<wechat>" + imageExample
+                .replace("${'$'}{IMG_DECLARE}", "栗色长发的{{chatName}}站在镜子前自拍")
+                .replace("${'$'}{GLOBAL_PROMPT}", "a young woman taking a mirror selfie") + "</wechat>",
         )
         val examplePicture = parsed.first { it.type == WX_MSG_IMAGE }
-        assertEquals(
-            "[image]a young woman with long chestnut hair taking a mirror selfie in the hallway, still in the dress she wore out, " +
-                "the hem lifted a little, looking back over her shoulder with a smile, warm indoor light, anime style[/image]",
-            examplePicture.text,
+        assertEquals("[image]a young woman taking a mirror selfie[/image]", examplePicture.text)
+        assertEquals("栗色长发的{{chatName}}站在镜子前自拍", examplePicture.declare)
+
+        val videoExample = Regex("""<wechat date="2026-12-05"[^>]*>([\s\S]*?)</wechat>""")
+            .find(WechatPromptKit.initialSingleChatPrompt(WX_TIER_VIDEO))?.groupValues?.get(1).orEmpty()
+        assertTrue(videoExample.contains("[23:17] [视频]{{chatName}}: $placeholderVideo"))
+        val parsedVideo = WechatReplyParser.parseLines(
+            "<wechat>" + videoExample
+                .replace("${'$'}{VIDEO_DECLARE}", "窗外的雨夜")
+                .replace("${'$'}{GLOBAL_PROMPT}", "rain streaming down a window at night") + "</wechat>",
         )
-        assertEquals("栗色长发的{{chatName}}刚进门还没换下外面那条裙子，站在玄关的镜子前回头自拍，裙摆掀起一角，冲镜头笑", examplePicture.declare)
-        val videoExample = WechatReplyParser.parseLines(
-            WechatPromptKit.initialSingleChatPrompt(WX_TIER_VIDEO).substringAfterLast("<wechat ").substringBefore("</wechat>")
-                .let { "<wechat>$it</wechat>" },
-        )
-        assertEquals("窗外的雨夜，雨水顺着玻璃往下淌，楼下霓虹映在湿漉漉的街面上", videoExample.first { it.type == WX_MSG_VIDEO }.declare)
+        assertEquals("窗外的雨夜", parsedVideo.first { it.type == WX_MSG_VIDEO }.declare)
     }
 
     @Test fun `built-in chat prompts demand the wechat close tag`() {
@@ -532,6 +790,38 @@ class WechatPromptKitTest {
         assertEquals(listOf("吃了吗", "在吗"), latest.map { it.text })
     }
 
+    @Test fun `private pending excludes call messages both as input and as AI resets`() {
+        val messages = listOf(
+            WxMessage(id = "a1", senderId = "p1", type = WX_MSG_TEXT, text = "早呀", fromAi = true),
+            WxMessage(id = "m1", senderId = WX_ME, type = WX_MSG_TEXT, text = "吃了吗"),
+            // 未回复的通话用户消息：raw 口径会把它算成待回复。
+            WxMessage(id = "ucall", senderId = WX_ME, type = WX_MSG_TEXT, text = "（凑近镜头）", callId = "call-1"),
+            // 通话里的 AI 回复：raw 口径会把它当成一轮回复、冲掉普通待回复。
+            WxMessage(id = "acall", senderId = "p1", type = WX_MSG_TEXT, text = "看得到", fromAi = true, callId = "call-1"),
+        )
+        val chat = singleChat("p1", messages)
+        assertEquals(listOf("m1"), WechatPromptKit.latestPrivateUserMessages(chat).map { it.id })
+        // chatUserTurn 的普通轮次也只带普通待回复消息。
+        val turn = WechatPromptKit.chatUserTurn(data(contacts = listOf(contact("p1", "林雨"))), chat)
+        assertTrue(turn.contains("吃了吗"))
+        assertFalse(turn.contains("凑近镜头"))
+        assertFalse(turn.contains("看得到"))
+        val withUnansweredCall = singleChat("p1", messages.take(3))
+        assertEquals(2, WechatPromptKit.latestUserMessages(withUnansweredCall).size)
+        assertEquals(listOf("m1"), WechatPromptKit.latestPrivateUserMessages(withUnansweredCall).map { it.id })
+    }
+
+    @Test fun `last reply ids ignore call messages`() {
+        val messages = listOf(
+            WxMessage(id = "a1", senderId = "p1", type = WX_MSG_TEXT, text = "早呀", fromAi = true),
+            WxMessage(id = "u1", senderId = WX_ME, type = WX_MSG_TEXT, text = "吃了吗"),
+            WxMessage(id = "a2", senderId = "p1", type = WX_MSG_TEXT, text = "吃了", fromAi = true),
+            WxMessage(id = "ucall", senderId = WX_ME, type = WX_MSG_TEXT, text = "喂", callId = "call-1"),
+            WxMessage(id = "acall", senderId = "p1", type = WX_MSG_TEXT, text = "在", fromAi = true, callId = "call-1"),
+        )
+        assertEquals(listOf("a2"), WechatPromptKit.lastReplyIds(singleChat("p1", messages)))
+    }
+
     @Test fun `contact prompt carries world text and story background with the user's name`() {
         val prompt = WechatPromptKit.buildContactSystemPrompt(
             settings = WechatSettings(),
@@ -554,6 +844,33 @@ class WechatPromptKitTest {
         assertTrue(prompt.contains("【剧情背景】\n角色卡描述"))
         assertFalse(prompt.contains("【要求】"))
         assertFalse(prompt.contains("【已有联系人"))
+    }
+
+    @Test fun `contact prompt carries the existing contacts and asks to keep them`() {
+        val prompt = WechatPromptKit.buildContactSystemPrompt(
+            settings = WechatSettings(),
+            userName = "阿测",
+            worldText = "世界书条目",
+            storyContext = "剧情",
+            characterContext = "",
+            nowMillis = 1L,
+            existingContacts = listOf(" 江棠 ", "", "林芝夏", "江棠"),
+        )
+        assertTrue(prompt.contains("【现有联系人】"))
+        assertTrue(prompt.contains("江棠、林芝夏"))
+        assertTrue(prompt.contains("继续包含他们"))
+    }
+
+    @Test fun `contact prompt without existing contacts has no keep-block`() {
+        val prompt = WechatPromptKit.buildContactSystemPrompt(
+            settings = WechatSettings(),
+            userName = "阿测",
+            worldText = "世界书条目",
+            storyContext = "",
+            characterContext = "",
+            nowMillis = 1L,
+        )
+        assertFalse(prompt.contains("【现有联系人】"))
     }
 
     @Test fun `contact prompt uses the slot text when the user wrote one`() {
@@ -665,6 +982,21 @@ class WechatPromptKitTest {
         assertTrue(out.contains("[文本]zyy: 在吗在吗"))
     }
 
+    @Test fun `story chats drop records outside the time window`() {
+        val d = storyPhone()
+        val old = d.copy(nowMillis = d.nowMillis + 3 * 86_400_000L)
+        // 超过 1 天窗口的消息不带，窗口空时给出该说明；未回复标记也不落在被过滤掉的旧消息上。
+        val windowed = WechatPromptKit.storyChats(old, 200, days = 1, hours = 0)
+        assertTrue(windowed.contains("与「江棠」的私聊（时间范围内没有聊天记录）"))
+        assertFalse(windowed.contains("借我点钱"))
+        assertFalse(windowed.contains("尚未回复"))
+        // 不限时间（默认 -1）保持旧行为。
+        assertTrue(WechatPromptKit.storyChats(old, 200).contains("借我点钱"))
+        // 经 storyEntryContent 传入也生效。
+        val entry = WechatPromptKit.storyEntryContent("{{wxChats}}", old, 200, days = 1, hours = 0)!!
+        assertFalse(entry.contains("借我点钱"))
+    }
+
     @Test fun `built-in story prompt uses the variables and shows a whole block`() {
         val prompt = WechatPromptKit.initialStoryWechatPrompt(WX_TIER_VIDEO)
         listOf("wxMe", "wxContacts", "wxGroups", "wxChats").forEach {
@@ -685,12 +1017,24 @@ class WechatPromptKitTest {
         assertTrue(prompt.contains("<CurrentDateTime>2026-12-05 23:20</CurrentDateTime>"))
         assertTrue(prompt.contains("""chatType="私聊""""))
         assertTrue(prompt.contains("""chatType="群聊""""))
-        assertEquals(2, Regex("""<wechat date="[^"]*" chatType="(?:私聊|群聊)" chatName="[^"]*">""").findAll(prompt).count())
+        // 私聊、群聊各一块；视频版没有来电演示块。
+        assertEquals(
+            2,
+            Regex("""<wechat date="[^"]*" chatType="(?:私聊|群聊)" chatName="[^"]*">""").findAll(prompt).count(),
+        )
         val lines = prompt.substringAfter("<wechat ").substringBeforeLast("</wechat>").lines()
             .map { it.trim() }.filter { it.startsWith("[") }
         assertTrue("example has no message lines", lines.isNotEmpty())
         val lineShape = Regex("""^\[\d{2}:\d{2}] \[[^\]]+][^:：]+[:：] .*""")
-        lines.forEach { assertTrue("not a well-formed example line: $it", lineShape.matches(it)) }
+        // Action lines ([领取红包] / [抢红包]…) are the one other legal line kind: no time,
+        // no sender — the story slot teaches them too, with its own demo lines.
+        val actionShape = Regex("""^\[(?:领取红包|收红包|抢红包|收转账|接受转账|退转账|退还转账|视频来电)\].*""")
+        lines.forEach {
+            assertTrue(
+                "not a well-formed example line: $it",
+                lineShape.matches(it) || actionShape.matches(it),
+            )
+        }
         listOf("[文本]", "[语音]", "[视频]", "[红包]", "[转账]", "[定位]", "[引用]").forEach { tag ->
             assertTrue("example lacks $tag", lines.any { it.contains(tag) })
         }
@@ -809,6 +1153,48 @@ class WechatPromptKitTest {
         }
     }
 
+    @Test fun `user description and contact persona go through the name expansion`() {
+        // 用户描述 / 联系人关系、人设是用户可写的字段，里面同样会出现 {{user}}；
+        // 拼进请求前必须按故事名展开，否则花括号原样发给模型。
+        val expand: (String) -> String = { WechatPromptKit.expandStoryNames(it, "阿测", "林芝夏") }
+        val described = WechatData(
+            userInfo = WxUserInfo(nickname = "阿测", description = "{{user}}有20cm巨根"),
+            contacts = listOf(contact("p1", "林雨").copy(relation = "{{user}}的发小", persona = "对{{user}}带着本能的保护欲")),
+        )
+        listOf(
+            WechatPromptKit.buildChatSystemPrompt(
+                settings = WechatSettings(), data = described, chat = singleChat("p1"),
+                worldText = "", storyContext = "", characterContext = "", nowMillis = 1L, expandNames = expand,
+            ),
+            WechatPromptKit.buildProxySendSystemPrompt(
+                settings = WechatSettings(), data = described, chat = singleChat("p1"),
+                worldText = "", storyContext = "", characterContext = "", nowMillis = 1L, expandNames = expand,
+            ),
+            WechatPromptKit.buildMomentsSystemPrompt(
+                settings = WechatSettings(), data = described,
+                worldText = "", storyContext = "", characterContext = "", nowMillis = 1L,
+                lastRefreshMillis = 0L, expandNames = expand,
+            ),
+            WechatRelationshipOps.buildSystemPrompt(
+                contact = described.contacts.first(),
+                userInfo = described.userInfo,
+                chatText = "", momentsText = "", storyText = "",
+                expandNames = expand,
+            ),
+            WechatRelationshipOps.buildBatchSystemPrompt(
+                contacts = listOf(WechatRelationshipOps.BatchContactMaterial(described.contacts.first(), "", "", "")),
+                userInfo = described.userInfo,
+                storyText = "", worldText = "", milestoneIncremental = false,
+                expandNames = expand,
+            ),
+        ).forEach { prompt ->
+            assertTrue("macros left in prompt: $prompt", prompt.contains("阿测有20cm巨根"))
+            assertTrue(prompt.contains("关系：阿测的发小"))
+            assertTrue(prompt.contains("人设：对阿测带着本能的保护欲"))
+            assertFalse("macros left in prompt", prompt.contains("{{user}}"))
+        }
+    }
+
     // ----------------------------------------------------------------------
     // 内心描写
     // ----------------------------------------------------------------------
@@ -817,7 +1203,7 @@ class WechatPromptKitTest {
         val messages = listOf(
             WxMessage(id = "m1", senderId = "p1", type = WX_MSG_TEXT, text = "没事，你忙你的吧", inner = "其实特别希望你别走"),
             WxMessage(id = "m2", senderId = "p1", type = WX_MSG_TEXT, text = "没有内心的"),
-            WxMessage(id = "m3", senderId = "p1", type = WX_MSG_VOICE, text = "语音不带内心", inner = "不应出现"),
+            WxMessage(id = "m3", senderId = "p1", type = WX_MSG_VOICE, text = "语音也能带内心", inner = "嘴上说不要"),
         )
         val lines = WechatPromptKit.formatHistory(
             data(contacts = listOf(contact("p1", "林雨"))),
@@ -825,8 +1211,8 @@ class WechatPromptKitTest {
         ).lines()
         assertEquals("[文本]林雨: 没事，你忙你的吧[内心]其实特别希望你别走", lines[0])
         assertEquals("[文本]林雨: 没有内心的", lines[1])
-        // 语音（及引用等类型）不携带内心，原样回灌。
-        assertEquals("[语音]林雨: 语音不带内心", lines[2])
+        // 语音同样把内心按教学写法回灌（引用等其他类型不携带内心）。
+        assertEquals("[语音]林雨: 语音也能带内心[内心]嘴上说不要", lines[2])
     }
 
     @Test fun `built-in chat prompts teach the inner notation and its limits`() {
@@ -851,14 +1237,45 @@ class WechatPromptKitTest {
         assertTrue(prompt.contains("[文本]林雨: 在吗[内心]正想找你"))
         // 正文里写的微信块同样带活人感指引。
         assertTrue(prompt.contains("可以夹 emoji"))
-        assertTrue(prompt.contains("拆成两三条连发"))
+        assertTrue(prompt.contains("拆成几条连发"))
         assertTrue(prompt.contains("打字习惯跟人设走"))
+    }
+
+    @Test fun `built-in story prompt asks the model to judge the occasion before writing`() {
+        WX_TIERS.forEach { tier ->
+            val prompt = WechatPromptKit.initialStoryWechatPrompt(tier)
+            // 场合核对排在「尚未回复必须回」之后、「由剧情决定」之前，后者明确引用它。
+            assertTrue("tier $tier", prompt.contains("3. 写之前先看场合"))
+            assertTrue("tier $tier", prompt.contains("和 {{user}} 当面在一起的，有话当面说"))
+            assertTrue("tier $tier", prompt.contains("在群里也不发言"))
+            assertTrue("tier $tier", prompt.contains("手机不在手边的，发不了"))
+            assertTrue("tier $tier", prompt.contains("没人合适，就一个块都不写"))
+            assertTrue("tier $tier", prompt.contains("会晚回、回得短，或者散了才回"))
+            val occasion = prompt.indexOf("写之前先看场合")
+            val pending = prompt.indexOf("这次回复尽量替对应的联系人或群聊把回应写出来")
+            val plotDecides = prompt.indexOf("过了上一条的场合之后")
+            assertTrue("tier $tier order", pending < occasion && occasion < plotDecides)
+            // 自查项也查在场 / 发不了的人。
+            assertTrue("tier $tier", prompt.contains("有就把 TA 那几行删掉"))
+            // 后面的条目顺延编号，仍然连续；文字版 / 生图版多出 [视频来电] 一条（§4.2），视频版没有。
+            val numbered = if (tier != WX_TIER_VIDEO) {
+                assertTrue("tier $tier missing call line", prompt.contains("[视频来电]"))
+                assertTrue("tier $tier", prompt.contains("正文里不要写通话中的对话内容"))
+                listOf("5. 剧情合适时可以让对方打来视频通话", "6. 一次回复可以输出多个", "7. 联系人在微信里聊天时", "8. 联系人在微信里的称呼")
+            } else {
+                assertTrue("tier $tier must not declare calls", !prompt.contains("[视频来电]"))
+                listOf("5. 一次回复可以输出多个", "6. 联系人在微信里聊天时", "7. 联系人在微信里的称呼")
+            }
+            numbered.forEach {
+                assertTrue("tier $tier missing $it", prompt.contains(it))
+            }
+        }
     }
 
     @Test fun `built-in chat prompts ask for livelier typing habits and capped media`() {
         val textSingle = WechatPromptKit.initialSingleChatPrompt(WX_TIER_TEXT)
         assertTrue(textSingle.contains("emoji 夹在字里"))
-        assertTrue(textSingle.contains("拆成两三条连发"))
+        assertTrue(textSingle.contains("拆成几条连发"))
         assertTrue(textSingle.contains("打字习惯也跟人设走"))
         assertTrue(textSingle.contains("时间戳不必均匀"))
         // 文字版不催发图。
@@ -898,7 +1315,8 @@ class WechatPromptKitTest {
             // 示例不再用客气话把人送走，示例里的人深夜也不是累垮的（不给「该睡了」留引子）。
             assertFalse("tier $tier example", single.contains("你先忙"))
             assertFalse("tier $tier dismissal", single.contains("你忙你的吧"))
-            assertFalse("tier $tier tired", single.contains("累"))
+            // 生图档示例的语音里有一句「快累散架了～」：那是用户指定的新文案，不再拿「累」字做判定。
+            if (tier != WX_TIER_IMAGE) assertFalse("tier $tier tired", single.contains("累"))
             assertTrue(single.contains("留个钩子"))
             assertTrue(single.contains("自己也不要动不动就说困了"))
             assertTrue(single.contains("谁想你了[内心]刚才还在翻你的朋友圈"))
@@ -933,16 +1351,301 @@ class WechatPromptKitTest {
         assertFalse(turn.contains("{{"))
     }
 
-    @Test fun momentsLimitOnlyChangesContentThatUsesTheFeed() {
-        val posts = (1..12).map { WxMomentPost("$it", it, "", "post".repeat(it * 10)) }
-        val phone = storyPhone().copy(moments = posts)
-        fun estimate(limit: Int, rules: String, data: WechatData = phone) =
-            WechatPromptKit.storyEntryContent(rules, data, 200, limit)
-                ?.let { app.tellev.core.prompt.TokenBudget.estimateTokens(it) } ?: 0
-        val counts = listOf(1, 10, 1).map { estimate(it, "{{wxMoments}}") }
-        assertTrue(counts[1] > counts[0])
-        assertEquals(counts.first(), counts.last())
-        assertEquals(estimate(1, "{{wxMe}}"), estimate(10, "{{wxMe}}"))
-        assertEquals(0, estimate(10, "{{wxMoments}}", WechatData()))
+    // ----------------------------------------------------------------------
+    // Picture wording: the built-in one, or the world book's image rules
+    // ----------------------------------------------------------------------
+
+    /** A world book's text as a request carries it: its own format, its own name for the prompt. */
+    private val imageRuleBook = "【文生图世界书】统一采用 [img_Declare][/img_Declare][image][%style%]…[/image] 格式输出，" +
+        "${'$'}{GLOBAL_PROMPT} 即代表 [image] 标签内部的完整中文提示词。"
+    private val placeholderImage = "[img_Declare]${'$'}{IMG_DECLARE}[/img_Declare][image]${'$'}{GLOBAL_PROMPT}[/image]"
+    private val placeholderVideo = "[video_Declare]${'$'}{VIDEO_DECLARE}[/video_Declare][video]${'$'}{GLOBAL_PROMPT}[/video]"
+
+    @Test fun `a world book is read as having image rules by the tags it names`() {
+        assertTrue(WechatPromptKit.worldBookHasImageRules(imageRuleBook))
+        assertTrue(WechatPromptKit.worldBookHasImageRules("先写 <img_Declare>画面描述</img_Declare>"))
+        assertTrue(WechatPromptKit.worldBookHasImageRules("PUT IT IN [IMAGE] TAGS"))
+        assertTrue(WechatPromptKit.worldBookHasImageRules("[img]a cat[/img]"))
+        assertTrue(WechatPromptKit.worldBookHasImageRules("[video_Declare]夜景[/video_Declare][video]night city[/video]"))
+        // A book about the story, and no book at all, have not.
+        assertFalse(WechatPromptKit.worldBookHasImageRules("林雨是江城大学的图书馆管理员。"))
+        assertFalse(WechatPromptKit.worldBookHasImageRules(""))
+    }
+
+    @Test fun `every built-in picture line uses the universal placeholder format`() {
+        // The call slot is tiered too, but its picture line is a frame of the call, not a chat [图片] line.
+        WechatPromptSlot.entries.filter { it.tiered && it != WechatPromptSlot.CALL }.forEach { slot ->
+            val image = slot.defaultText(WX_TIER_IMAGE)
+            assertTrue("$slot image", image.contains(placeholderImage))
+            assertTrue("$slot image rule", image.contains("用中文、英文或标签写都可以"))
+            assertTrue("$slot image placeholder note", image.contains("是占位符"))
+            val video = slot.defaultText(WX_TIER_VIDEO)
+            assertTrue("$slot video", video.contains(placeholderVideo))
+            assertTrue("$slot video rule", video.contains("用中文、英文或标签写都可以"))
+            assertFalse("$slot still hardcodes a language", image.contains("英文生图") || image.contains("英文视频"))
+            assertFalse("$slot video still hardcodes a language", video.contains("英文生图") || video.contains("英文视频"))
+        }
+        // The call and proxy-send slots use the same notation.
+        assertTrue(WechatPromptKit.initialCallPrompt().contains("[image]${'$'}{GLOBAL_PROMPT}[/image]"))
+        assertTrue(WechatPromptKit.initialCallPrompt().contains("用中文、英文或标签写都可以"))
+        assertTrue(WechatPromptKit.initialProxySendPrompt().contains(placeholderImage))
+        assertFalse(WechatPromptKit.initialProxySendPrompt().contains("英文生图"))
+    }
+
+    @Test fun `a world book with rules adds the stronger sentence on both media tiers`() {
+        val builtin = WechatPromptSlot.SINGLE.defaultText(WX_TIER_IMAGE)
+        val byBook = WechatPromptSlot.SINGLE.defaultText(WX_TIER_IMAGE, worldBookImageRules = true)
+        // The universal format is in both; the book only adds the stronger word.
+        assertTrue(builtin.contains(placeholderImage))
+        assertTrue(byBook.contains(placeholderImage))
+        assertTrue(byBook.contains("【世界设定】里有生图规则：这两个标签里写什么——提示词用中文、英文还是标签"))
+        assertTrue(byBook.contains("一律按它，不要按别的习惯写"))
+        // The selfie line leaves the declare's language to the book when it has rules.
+        assertTrue(builtin.contains("状态自拍（中文描述里写清"))
+        assertTrue(byBook.contains("状态自拍（描述里写清"))
+        // The example's picture is two placeholders, said to be ones.
+        assertTrue(byBook.contains("[23:17] [图片]{{chatName}}: $placeholderImage"))
+        assertTrue(byBook.contains("示例里的 ${'$'}{…} 是占位符，代表要写的画面描述和提示词，实际输出里不要出现"))
+        // The placeholders are no macros: a request carries them as written.
+        assertTrue(
+            WechatPromptKit.expandMacros(byBook, mapOf("user" to "阿测", "chatName" to "林雨"))
+                .contains("[23:17] [图片]林雨: $placeholderImage"),
+        )
+        // The video tier gets the same handover with the video tags.
+        val videoBuiltin = WechatPromptSlot.SINGLE.defaultText(WX_TIER_VIDEO)
+        val videoByBook = WechatPromptSlot.SINGLE.defaultText(WX_TIER_VIDEO, worldBookImageRules = true)
+        assertTrue(videoBuiltin.contains(placeholderVideo))
+        assertTrue(videoByBook.contains("【世界设定】里有生图 / 视频规则"))
+        assertTrue(videoByBook.contains("[video] 里的内容会原样交给视频端"))
+    }
+
+    @Test fun `every tiered slot teaches the placeholders and its example says so`() {
+        val tiered = WechatPromptSlot.entries.filter { it.tiered && it != WechatPromptSlot.CALL }
+        val imageSettings = WechatSettings(promptTiers = tiered.associate { it.id to WX_TIER_IMAGE })
+        tiered.forEach { slot ->
+            val byBook = slot.defaultText(WX_TIER_IMAGE, worldBookImageRules = true)
+            val builtin = slot.defaultText(WX_TIER_IMAGE)
+            assertTrue("$slot lacks the placeholder picture", builtin.contains(placeholderImage))
+            assertTrue("$slot lacks the handover", byBook.contains("一律按"))
+            assertTrue("$slot does not say the placeholders are ones", builtin.contains("是占位符"))
+            assertTrue("$slot does not say the placeholders are ones (book)", byBook.contains("是占位符"))
+            assertEquals(builtin, imageSettings.promptText(slot))
+            assertEquals(byBook, imageSettings.promptText(slot, worldBookImageRules = true))
+        }
+        // The story's rules name the world book, not the 【世界设定】 block of a phone request.
+        assertTrue(WechatPromptSlot.STORY.defaultText(WX_TIER_IMAGE, worldBookImageRules = true).contains("世界书里有生图规则"))
+    }
+
+    @Test fun `the book's rules change nothing on the text tier`() {
+        WechatPromptSlot.entries.forEach { slot ->
+            assertEquals("$slot/text", slot.defaultText(WX_TIER_TEXT), slot.defaultText(WX_TIER_TEXT, worldBookImageRules = true))
+        }
+        // On the media tiers the built-in format is the same; only the stronger sentence is added.
+        WechatPromptSlot.entries.filter { it.tiered && it != WechatPromptSlot.CALL }.forEach { slot ->
+            listOf(WX_TIER_IMAGE, WX_TIER_VIDEO).forEach { tier ->
+                val builtin = slot.defaultText(tier)
+                val byBook = slot.defaultText(tier, worldBookImageRules = true)
+                assertTrue("$slot/$tier format", builtin.contains(placeholderImage) || builtin.contains(placeholderVideo))
+                assertTrue("$slot/$tier book", byBook.contains("一律按"))
+            }
+        }
+        // A picked preset is sent as written, whichever wording the book would ask for.
+        val picked = using(WechatPromptSlot.SINGLE, "图片按我写的来。")
+            .copy(promptTiers = mapOf(WechatPromptSlot.SINGLE.id to WX_TIER_IMAGE))
+        assertEquals("图片按我写的来。", picked.promptText(WechatPromptSlot.SINGLE, worldBookImageRules = true))
+    }
+
+    @Test fun `chat and moments requests carry the universal wording and the book's stronger word`() {
+        val contact = contact("p1", "林雨")
+        val settings = WechatSettings(promptTiers = mapOf(WechatPromptSlot.SINGLE.id to WX_TIER_IMAGE))
+        val plain = WechatPromptKit.buildChatSystemPrompt(
+            settings, data(contacts = listOf(contact)), singleChat("p1"), "江城是一座江边的城市。", "", "", 1L,
+        )
+        val withBook = WechatPromptKit.buildChatSystemPrompt(
+            settings, data(contacts = listOf(contact)), singleChat("p1"), imageRuleBook, "", "", 1L,
+        )
+        assertTrue(plain.contains(placeholderImage))
+        assertFalse(plain.contains("一律按它，不要按别的习惯写"))
+        assertTrue(withBook.contains(placeholderImage))
+        assertTrue(withBook.contains("【世界设定】里有生图规则"))
+        assertTrue(withBook.contains("【世界设定】\n$imageRuleBook"))
+
+        val moments = WechatSettings(promptTiers = mapOf(WechatPromptSlot.MOMENTS.id to WX_TIER_IMAGE))
+        val momentsPlain = WechatPromptKit.buildMomentsSystemPrompt(moments, data(contacts = listOf(contact)), "江城的设定", "", "", 1L, 0L)
+        val momentsByBook = WechatPromptKit.buildMomentsSystemPrompt(moments, data(contacts = listOf(contact)), imageRuleBook, "", "", 1L, 0L)
+        assertTrue(momentsPlain.contains(placeholderImage))
+        assertFalse(momentsPlain.contains("一律按它，不要按别的习惯写"))
+        assertTrue(momentsByBook.contains("【世界设定】里有生图规则"))
+    }
+
+    // ----------------------------------------------------------------------
+    // 生图档的历史通话行说明（[WechatPromptKit.callHistoryGuard]）
+    // ----------------------------------------------------------------------
+
+    private fun callMessage(id: String = "m1") = WxMessage(
+        id = id, senderId = "p1", type = WX_MSG_TEXT, text = "通话里说的话",
+        createdAtMillis = 1L, fromAi = true, callId = "call-1",
+    )
+
+    @Test fun `text and image tier chat prompts explain call history lines and forbid imitating them`() {
+        // 文字版也有视频通话了（无画面），历史里的通话行同样要提醒别照抄；视频版没有通话能力。
+        listOf(WX_TIER_IMAGE, WX_TIER_TEXT).forEach { tier ->
+            listOf(
+                WechatPromptKit.initialSingleChatPrompt(tier),
+                WechatPromptKit.initialGroupChatPrompt(tier),
+            ).forEach { prompt ->
+                assertTrue("$tier", prompt.contains("[视频通话·语音]"))
+                assertTrue("$tier", prompt.contains("[视频通话·画面]"))
+                assertTrue("$tier", prompt.contains("只当背景"))
+            }
+            val story = WechatPromptKit.initialStoryWechatPrompt(tier)
+            assertTrue("$tier", story.contains("不要在 <wechat> 块里写这两种行"))
+        }
+        assertFalse(WechatPromptKit.initialSingleChatPrompt(WX_TIER_VIDEO).contains("[视频通话·语音]"))
+        assertFalse(WechatPromptKit.initialGroupChatPrompt(WX_TIER_VIDEO).contains("[视频通话·语音]"))
+        assertFalse(WechatPromptKit.initialStoryWechatPrompt(WX_TIER_VIDEO).contains("[视频通话·语音]"))
+    }
+
+    @Test fun `the user turn carries the call history guard for text and image windows that show calls`() {
+        val called = data(contacts = listOf(contact("p1", "林雨")))
+            .copy(chats = listOf(singleChat("p1", listOf(callMessage()))))
+        val chat = called.chats.single()
+        assertTrue(WechatPromptKit.chatUserTurn(called, chat, mediaTier = WX_TIER_IMAGE).contains("这次不是通话，不要模仿"))
+        assertTrue(WechatPromptKit.chatUserTurn(called, chat, mediaTier = WX_TIER_TEXT).contains("这次不是通话，不要模仿"))
+        assertFalse(WechatPromptKit.chatUserTurn(called, chat, mediaTier = WX_TIER_VIDEO).contains("这次不是通话，不要模仿"))
+        val plain = data(contacts = listOf(contact("p1", "林雨"))).copy(chats = listOf(singleChat("p1")))
+        assertFalse(WechatPromptKit.chatUserTurn(plain, plain.chats.single(), mediaTier = WX_TIER_IMAGE).contains("这次不是通话"))
+        // 通话轮次不加：通话规则要求写 [视频通话]。
+        assertFalse(
+            WechatPromptKit.chatCallUserTurn(
+                called, chat, mediaTier = WX_TIER_IMAGE,
+                opening = false, outgoing = true, elapsedMillis = 1_000L, lastFramePrompt = null,
+            ).contains("这次不是通话"),
+        )
+    }
+
+    @Test fun `a group window carries the guard when a member's private chat shows a call`() {
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf("p1"))
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+            .copy(chats = listOf(singleChat("p1", listOf(callMessage())), group))
+        assertTrue(WechatPromptKit.chatUserTurn(d, group, mediaTier = WX_TIER_IMAGE).contains("这次不是通话，不要模仿"))
+        assertTrue(WechatPromptKit.chatUserTurn(d, group, mediaTier = WX_TIER_TEXT).contains("这次不是通话，不要模仿"))
+        assertFalse(WechatPromptKit.chatUserTurn(d, group, mediaTier = WX_TIER_VIDEO).contains("这次不是通话"))
+    }
+
+    @Test fun `preset mode tail carries the guard before the priority declaration`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+            .copy(chats = listOf(singleChat("p1", listOf(callMessage()))))
+        val chat = d.chats.single()
+        val vars = WechatPromptKit.buildChatMacros(d, chat, 1L)
+        val settings = WechatSettings(promptTiers = mapOf(WechatPromptSlot.SINGLE.id to WX_TIER_IMAGE))
+        val tail = WechatPromptKit.presetModeTail(
+            settings, chat, vars,
+            callHistoryNote = WechatPromptKit.callHistoryGuard(d, chat, WX_TIER_IMAGE),
+        )
+        assertTrue(tail.contains("这次不是通话，不要模仿"))
+        assertTrue(tail.trimEnd().endsWith("一律忽略。"))
+        val callTail = WechatPromptKit.presetModeCallTail(settings, chat, vars)
+        assertFalse(callTail.contains("这次不是通话"))
+    }
+
+    @Test fun `story chats header marks call lines as background on text and image tiers`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+            .copy(chats = listOf(singleChat("p1", listOf(callMessage()))))
+        assertTrue(WechatPromptKit.storyChats(d, 10, WX_TIER_IMAGE).contains("不要在 <wechat> 块里模仿"))
+        assertTrue(WechatPromptKit.storyChats(d, 10, WX_TIER_TEXT).contains("不要在 <wechat> 块里模仿"))
+        assertFalse(WechatPromptKit.storyChats(d, 10, WX_TIER_VIDEO).contains("不要在 <wechat> 块里模仿"))
+        val plain = data(contacts = listOf(contact("p1", "林雨"))).copy(chats = listOf(singleChat("p1")))
+        assertFalse(WechatPromptKit.storyChats(plain, 10, WX_TIER_IMAGE).contains("不要在 <wechat> 块里模仿"))
+    }
+
+    @Test fun `built-in prompts warn against inverted quote senders on every tier`() {
+        for (tier in WX_TIERS) {
+            val single = WechatPromptKit.initialSingleChatPrompt(tier)
+            assertTrue("$tier single", single.contains("整行最前面的发送人永远是 {{chatName}}"))
+            assertTrue("$tier single", single.contains("会被当成 {{user}} 发的消息"))
+            val group = WechatPromptKit.initialGroupChatPrompt(tier)
+            assertTrue("$tier group", group.contains("整行最前面的发送人写发这条消息的成员"))
+            val story = WechatPromptKit.initialStoryWechatPrompt(tier)
+            assertTrue("$tier story", story.contains("整行最前面的发送人写发这条回复的人"))
+            assertTrue("$tier story rule4", story.contains("不要把被引用的人写到最前面"))
+        }
+        val proxy = WechatPromptKit.initialProxySendPrompt()
+        assertTrue(proxy.contains("整行最前面的发送人一律写「我」"))
+    }
+
+    @Test fun `voice prompts ask for spoken text with punctuation and no emoji or stage directions`() {
+        for (tier in WX_TIERS) {
+            val single = WechatPromptKit.initialSingleChatPrompt(tier)
+            val group = WechatPromptKit.initialGroupChatPrompt(tier)
+            val story = WechatPromptKit.initialStoryWechatPrompt(tier)
+            listOf("single" to single, "group" to group, "story" to story).forEach { (kind, prompt) ->
+                assertTrue("$kind/$tier voice rule lacks no-emoji", prompt.contains("不要写 emoji"))
+                assertTrue("$kind/$tier voice rule lacks comma mapping", prompt.contains("顿号、冒号、分号一律写成「，」"))
+                assertTrue("$kind/$tier voice rule lacks ellipsis", prompt.contains("迟疑、欲言又止用「……」"))
+                assertTrue("$kind/$tier voice rule lacks quote ban", prompt.contains("引号（“”「」《》【】）"))
+                // VoxCPM2 可控克隆格式的朗读指令写法。
+                assertTrue("$kind/$tier voice rule lacks punctuation", prompt.contains("标点统一用全角并按说话节奏写全"))
+                assertTrue("$kind/$tier voice rule lacks half-width directive", prompt.contains("朗读指令（VoxCPM2 可控克隆格式）：写在每段正文最前面的半角圆括号 ( ) 内"))
+                assertTrue("$kind/$tier voice rule lacks one-per-segment", prompt.contains("每一段正文都必须带 1 个括号"))
+                assertTrue("$kind/$tier voice rule lacks audible-only", prompt.contains("括号内只填「情绪，语速/音量，质感/尾音」2~3 个短词"))
+                assertTrue("$kind/$tier voice rule lacks visual-action filter", prompt.contains("禁用「带着/又/的/来/一声」等连接修饰词、剧情心理词、纯视觉动作和否定句"))
+                assertTrue("$kind/$tier voice rule lacks positive phrasing", prompt.contains("只做正向描述"))
+                assertTrue("$kind/$tier voice rule lacks segment split", prompt.contains("情绪明显转折或单段偏长时，不要换行，直接在同一行内紧接下一段"))
+                assertTrue("$kind/$tier voice rule lacks persona-bound dialect", prompt.contains("可以说方言"))
+                // 旧的全角语气括号写法不再出现。
+                assertTrue("$kind/$tier still has full-width tone bracket", !prompt.contains("（压低声音）"))
+            }
+            if (tier == WX_TIER_IMAGE) {
+                assertTrue(single.contains("[语音]{{chatName}}: (疲惫，放慢，气声轻)唉，在外面跑了一整天，快累散架了～"))
+            }
+            assertTrue(single.contains("[语音]{{chatName}}: (恼怒，压低声，语速快)啧，我跟你说……今天那个客户真气人！(无奈，低沉，语速慢)算了——不提了，越说越烦。[内心]其实就想让你哄两句"))
+            assertTrue(group.contains("[语音]林雨: (轻快，语速快，含笑)哎呀，刚路过拍的，看着还不错吧～"))
+            assertTrue(group.contains("[语音]陈阳: (恼怒，语速快，音量高)啧，我跟你们说……今天这事儿离谱得很！(无奈，低沉，放慢)算了——真是服了，不提了。[内心]早知道就不接这活了"))
+            assertTrue(story.contains("[语音]林雨: (恼怒，压低声，语速快)啧，我跟你说……今天那个客户真气人！(无奈，低沉，语速慢)算了——不提了，越说越烦。[内心]其实就想让你哄两句"))
+        }
+        val proxy = WechatPromptKit.initialProxySendPrompt()
+        assertTrue(proxy.contains("标点统一用全角并按说话节奏写全"))
+        assertTrue(proxy.contains("朗读指令（VoxCPM2 可控克隆格式）：写在每段正文最前面的半角圆括号 ( ) 内"))
+        assertTrue(proxy.contains("[语音]我: (疲惫，语速慢，声音发虚)今天真的好累啊……先不聊了。"))
+    }
+
+    @Test fun `the chat user turn reminder names the sender rule for single and group windows`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val singleTurn = WechatPromptKit.chatUserTurn(d, singleChat("p1"))
+        assertTrue(singleTurn.contains("发送人一律写「林雨」，不能写成 阿测"))
+        assertTrue(singleTurn.contains("[引用] 行最前面同样写「林雨」"))
+        val group = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "群", memberIds = listOf("p1"))
+        val groupTurn = WechatPromptKit.chatUserTurn(d, group)
+        assertTrue(groupTurn.contains("发送人写发言的群成员"))
+        assertTrue(groupTurn.contains("不能写成 阿测"))
+        assertFalse(groupTurn.contains("{{"))
+    }
+
+    @Test fun `a voice message from the user nudges the contact to answer by voice`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        fun me(id: String, type: String, text: String) = WxMessage(id = id, senderId = WX_ME, type = type, text = text)
+        fun ai(id: String, text: String) = WxMessage(id = id, senderId = "p1", type = WX_MSG_TEXT, text = text, fromAi = true)
+        fun group(messages: List<WxMessage>) = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "觅食群", memberIds = listOf("p1"), messages = messages,
+        )
+        // 待回复里有「我」的语音：强提醒（这一轮可以多回几条 [语音]），宏展开。
+        val pending = WechatPromptKit.chatUserTurn(d, singleChat("p1", listOf(me("m1", WX_MSG_VOICE, "今天好累"))))
+        assertTrue(pending.contains("阿测 刚发来的是语音消息"))
+        assertTrue(pending.contains("多发几条 [语音]"))
+        assertFalse(pending.contains("{{"))
+        // 对方已经回过那条语音、后来只是最近发过：轻提醒。
+        val answered = WechatPromptKit.chatUserTurn(
+            d, singleChat("p1", listOf(me("m1", WX_MSG_VOICE, "今天好累"), ai("m2", "怎么啦"), me("m3", WX_MSG_TEXT, "没事"))),
+        )
+        assertTrue(answered.contains("最近也在发语音"))
+        assertFalse(answered.contains("刚发来的是语音消息"))
+        // 没发过语音：没有提醒；群聊是另一种措辞；通话轮次不加（通话里没有 [语音]）。
+        assertFalse(WechatPromptKit.chatUserTurn(d, singleChat("p1", listOf(me("m1", WX_MSG_TEXT, "早")))).contains("语音"))
+        assertTrue(WechatPromptKit.chatUserTurn(d, group(listOf(me("m1", WX_MSG_VOICE, "都来")))).contains("刚在群里发的是语音消息"))
+        assertFalse(
+            WechatPromptKit.chatUserTurn(d, singleChat("p1", listOf(me("m1", WX_MSG_VOICE, "今天好累"))), call = true)
+                .contains("语音消息"),
+        )
     }
 }

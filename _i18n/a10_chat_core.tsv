@@ -17,6 +17,7 @@ chatvm_memory_vectors_failed	向量更新失败：%1$s
 chatvm_memory_resume_failed	记忆恢复失败：%1$s
 chatvm_switch_session_failed	切换会话失败：%1$s
 chatvm_cleanup_images_failed	清理消息图片失败：%1$s
+chatvm_delete_session_failed	删除会话失败：%1$s
 chatvm_delete_sessions_failed	%1$d 个会话删除失败：%2$s
 chatvm_rename_session_failed	重命名会话失败：%1$s
 chatvm_deleted_cleanup_failed	会话已删除，但清理未完成：%1$s
@@ -53,8 +54,6 @@ chatrt_extension_flush_failed	扩展写入收尾失败：%1$s
 chatrt_session_release_failed	会话写入收尾失败：%1$s
 chatrt_session_unregister_failed	会话写入清理失败：%1$s
 chatrt_exit_pending_writes	退出时仍有未完成写入：%1$s
-chtav_card_module_failed	角色卡“%1$s”的脚本“%2$s”加载失败：%3$s
-chtav_preset_module_failed	预设“%1$s”的脚本“%2$s”加载失败：%3$s
 chtav_script_load_failed	加载角色卡脚本失败：%1$s
 chassets_image_decode_failed	无法解析图片
 chassets_set_background_failed	设置聊天背景失败：%1$s
@@ -80,6 +79,7 @@ qr_add_folder	添加子菜单
 qr_edit_name	名称
 qr_edit_fixed	固定内容
 qr_prompt_input_hint	请输入内容
+qr_prompt_dialog_title	快速回复输入
 qr_prompt_placeholder_hint	可在固定内容中用 %input% 占位符指定输入的插入位置，默认拼在固定内容之后
 qr_edit	编辑
 qr_move_up	上移

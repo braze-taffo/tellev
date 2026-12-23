@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$Serial)
+param([string]$Serial = "HA25GHH4")
 $ErrorActionPreference = "Stop"
 $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
 $package = "app.tellev.mvuvalidation"

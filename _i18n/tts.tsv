@@ -1,0 +1,81 @@
+setscreen_title_tts	TTS 语音
+tts_entry_title	TTS 语音
+tts_entry_summary_off	未开启
+tts_entry_summary_disconnected	未连接
+tts_entry_summary_connected	已开启 · 已连接 %1$d 个音色
+tts_switch_title	开启 TTS 语音
+tts_switch_desc	开启后，微信里的语音消息与视频通话台词可点击合成播放
+tts_provider_header	TTS 服务商
+tts_provider_local	本地 IndexTTS
+tts_provider_voxcpm2	VoxCPM2
+tts_provider_soon	其他（暂未开放）
+tts_install_header	部署本机服务 · %1$s
+tts_install_desc	在电脑上用 Claude Code、Codex 等 AI 工具执行安装提示词，即可自动安装 %1$s 引擎并搭好 OpenAI 兼容服务（需要 NVIDIA 显卡，模型会下载到电脑上）。装完启动服务后回到这里点「连接」；手机与电脑在同一局域网时，服务器地址要填电脑的局域网 IP:端口（端口见上方默认地址）。
+tts_install_hint	提示词较长，无需在手机上阅读；一键复制后粘贴到电脑上的 AI 对话中即可。
+tts_install_copy	复制安装提示词
+tts_install_copied	已复制安装提示词，粘贴到电脑上的 AI 助手即可
+tts_install_copy_failed	读取安装提示词失败，请重试
+tts_server_header	服务端
+tts_server_url_label	服务器地址
+tts_server_url_placeholder	http://127.0.0.1:8092
+tts_server_url_help	填 http/https + 域名/IP + 端口，自动拼接 /v1/audio/voices 与 /v1/audio/speech
+tts_api_key_label	API Key（可选）
+tts_api_key_help	服务端未设置 API_KEY 时留空即可
+tts_connect_button	连接
+tts_connecting	连接中…
+tts_connect_success	连接成功，获取到 %1$d 个音色
+tts_connect_empty	服务端 voices 目录没有 wav 音色文件
+tts_connect_ok_title	连接成功
+tts_connect_failed_title	连接失败
+tts_emotion_header	情绪强度
+tts_emotion_desc	控制朗读贴合文字情绪的程度；关闭会跳过文本情绪识别、合成更快，越高越贴情绪但音色还原度略降。
+tts_emotion_off	关闭
+tts_emotion_slight	轻微
+tts_emotion_medium	适中
+tts_emotion_strong	明显
+tts_emotion_intense	强烈
+tts_preview_header	试听
+tts_favorites	收藏
+tts_preview_voice_label	音色
+tts_preview_voice_empty	先连接获取音色列表
+tts_voices_count	可用音色（%1$d）
+tts_preview_text_label	试听文本
+tts_preview_default_text	你好呀，今天过得怎么样？
+tts_preview_button	试听
+tts_preview_synthesizing	合成中…
+tts_preview_playing	播放中…
+tts_preview_need_voice	请先选择音色
+tts_preview_need_text	试听文本不能为空
+tts_error_network	连接失败：请确认 TTS 服务已启动（如 start_api.bat）以及地址/端口正确
+tts_error_timeout	TTS 请求超时，请稍后再试
+tts_error_auth	API Key 校验失败（401），请检查 TTS 设置里的 Key
+tts_error_voice_missing	音色不存在（404），已刷新音色列表，请重新选择
+tts_error_loading	TTS 模型仍在加载（503），请稍后再试
+tts_error_bad_request	请求参数有误：%1$s
+tts_error_server	TTS 服务端错误：%1$s
+tts_error_empty_audio	服务端返回了空音频
+tts_error_empty_text	没有可朗读的文字
+tts_error_not_connected	TTS 语音未开启或未连接
+tts_error_unknown	语音合成失败：%1$s
+tts_not_ready_contact	请先在 设置 → TTS 语音 中开启并连接服务
+tts_voice_play_cd	朗读
+wx_tts_settings	语音设置
+wx_tts_settings_hint	为该联系人绑定朗读音色
+wx_tts_voice_placeholder	选择音色
+wx_tts_preview_text	试听文本
+wx_tts_preview_button	试听
+wx_tts_no_voice	请先选择音色
+wx_tts_preview_hint	试听结果按 联系人 + 音色 + 参数 + 文本 缓存，未改时重复试听不再请求服务端；本页改动点右上角「保存」后生效
+tts_voxcpm2_params_header	VoxCPM2 语音参数
+tts_cfg_header	风格贴合强度（cfg）
+tts_cfg_desc	控制对括号风格指令（如「(轻快带笑)」）和参考音色的贴合强度，默认 2.0。过高（超过 3）可能出现伪影或破音，过低（低于 1）则括号指令几乎不被理会；想要更强的情绪张力可试 2.5~3.0，追求音色还原度可试 1.5~2.0。
+tts_timesteps_header	合成精细度（steps）
+tts_timesteps_desc	合成时的迭代步数：越多音质越细腻、合成越慢（耗时近似正比），默认 10 是质量与速度的平衡点。想提速可降到 6~8（音质略降），追求音质可升到 15~20；实时对话不建议盲目加大。
+tts_value_is_default	（默认）
+tts_cfg_hint_high	当前值偏高：可能出现伪影或破音，建议回落到 3 以内
+tts_cfg_hint_low	当前值偏低：括号风格指令可能基本被忽略
+tts_cfg_hint_mid	越高越贴括号指令的情绪张力，越低越贴参考音色
+tts_timesteps_hint_high	当前步数偏多：音质更细腻，但合成明显变慢
+tts_timesteps_hint_low	当前步数偏少：合成更快，音质略降
+tts_timesteps_hint_mid	10 是质量与速度的平衡点，实时对话不建议盲目加大
+wx_tts_params_hint	以上参数仅对该联系人生效（不随 App 设置联动），点右上角「保存」后落档

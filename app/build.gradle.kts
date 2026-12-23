@@ -22,19 +22,12 @@ android {
     namespace = "app.tellev"
     compileSdk = 36
 
-    androidResources {
-        localeFilters += listOf(
-            "zh", "zh-rCN", "zh-rTW", "zh-rHK",
-            "en", "en-rAU", "en-rCA", "en-rGB", "en-rIN", "en-rXC", "ja", "ko",
-        )
-    }
-
     defaultConfig {
         applicationId = "app.tellev"
         minSdk = 31
         targetSdk = 36
-        versionCode = 56
-        versionName = "1.7.2.3"
+        versionCode = 58
+        versionName = "1.7.1.16"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -109,14 +102,6 @@ android {
     buildFeatures {
         compose = true
     }
-
-    lint {
-        baseline = file("lint-baseline.xml")
-        warningsAsErrors = true
-        abortOnError = true
-        // Disable upstream version-nag checks so the gate stays deterministic when new library versions publish.
-        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
-    }
 }
 
 // A release must ship fresh update instructions in every supported language.
@@ -164,6 +149,7 @@ dependencies {
     implementation(libs.snakeyaml)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.androidx.window)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

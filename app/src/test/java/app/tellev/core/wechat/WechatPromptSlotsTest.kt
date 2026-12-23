@@ -58,7 +58,13 @@ class WechatPromptSlotsTest {
 
     @Test fun `tiered slots read their built-in text in the stored tier`() {
         val tiered = WechatPromptSlot.entries.filter { it.tiered }
-        assertEquals(setOf(WechatPromptSlot.SINGLE, WechatPromptSlot.GROUP, WechatPromptSlot.STORY, WechatPromptSlot.MOMENTS), tiered.toSet())
+        assertEquals(
+            setOf(WechatPromptSlot.SINGLE, WechatPromptSlot.GROUP, WechatPromptSlot.STORY, WechatPromptSlot.MOMENTS, WechatPromptSlot.CALL),
+            tiered.toSet(),
+        )
+        // The call slot only comes in text and image (calls exist on those tiers only).
+        assertEquals(WX_CALL_TIERS, WechatPromptSlot.CALL.tierChoices)
+        assertEquals(WX_TIERS, WechatPromptSlot.SINGLE.tierChoices)
         // Nothing stored: the text tier.
         val settings = WechatSettings()
         tiered.forEach { slot ->
@@ -66,6 +72,14 @@ class WechatPromptSlotsTest {
             assertEquals(slot.defaultText(WX_TIER_TEXT), settings.promptText(slot))
             assertTrue(settings.promptText(slot).contains("不要模仿"))
         }
+        // The call slot's text built-in has no picture frame; the image one does.
+        assertTrue(settings.promptText(WechatPromptSlot.CALL).contains("这个版本没有画面"))
+        assertTrue(settings.promptText(WechatPromptSlot.CALL).contains("不要模仿"))
+        assertFalse(settings.promptText(WechatPromptSlot.CALL).contains("[img_Declare]"))
+        val imageCall = settings.copy(promptTiers = mapOf(WechatPromptSlot.CALL.id to WX_TIER_IMAGE))
+        assertEquals(WX_TIER_IMAGE, imageCall.slotTier(WechatPromptSlot.CALL))
+        assertTrue(imageCall.promptText(WechatPromptSlot.CALL).contains("[img_Declare]"))
+        assertFalse(imageCall.promptText(WechatPromptSlot.CALL).contains("这个版本没有画面"))
         // A stored tier switches the built-in text; a preset pick still wins over it.
         val video = settings.copy(promptTiers = mapOf(WechatPromptSlot.SINGLE.id to WX_TIER_VIDEO))
         assertEquals(WX_TIER_VIDEO, video.slotTier(WechatPromptSlot.SINGLE))
@@ -95,5 +109,14 @@ class WechatPromptSlotsTest {
         assertEquals(WX_TIER_TEXT, normalizeTier(null))
         assertEquals(WX_TIER_TEXT, normalizeTier("nope"))
         assertEquals(WX_TIER_VIDEO, normalizeTier(WX_TIER_VIDEO))
+    }
+
+    @Test fun `calls are allowed on text and image tiers and frames only on image`() {
+        assertTrue(tierSupportsCall(WX_TIER_TEXT))
+        assertTrue(tierSupportsCall(WX_TIER_IMAGE))
+        assertFalse(tierSupportsCall(WX_TIER_VIDEO))
+        assertFalse(tierCallHasFrames(WX_TIER_TEXT))
+        assertTrue(tierCallHasFrames(WX_TIER_IMAGE))
+        assertFalse(tierCallHasFrames(WX_TIER_VIDEO))
     }
 }

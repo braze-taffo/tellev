@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -63,6 +64,7 @@ import app.tellev.core.media.MEDIA_TYPE_VIDEO
 import app.tellev.core.media.MediaGenStatus
 import app.tellev.core.media.MediaRecord
 import app.tellev.core.wechat.WX_ME
+import app.tellev.core.wechat.WX_MEDIA_DELETED
 import app.tellev.core.wechat.WX_MEDIA_DONE
 import app.tellev.core.wechat.WX_MEDIA_ERROR
 import app.tellev.core.wechat.WX_MEDIA_GENERATING
@@ -72,6 +74,7 @@ import app.tellev.core.wechat.WechatMomentsOps
 import app.tellev.core.wechat.WxMomentComment
 import app.tellev.core.wechat.WxMomentImage
 import app.tellev.core.wechat.WxMomentPost
+import app.tellev.feature.chat.ChatSessionAssets
 import app.tellev.feature.chat.MediaLightbox
 import coil.compose.SubcomposeAsyncImage
 import java.io.File
@@ -91,6 +94,7 @@ import java.util.Locale
 internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onBack: () -> Unit) {
     val timeSync by viewModel.timeSync.collectAsState()
     val busy by viewModel.busyMoments.collectAsState()
+    val aiTimeBusy by viewModel.aiTimeBusy.collectAsState()
     // Entering the page (and any feed change while it is open) clears the unseen count.
     LaunchedEffect(data.moments.size) { viewModel.markMomentsSeen() }
 
@@ -130,7 +134,9 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
                     stale = timeSync.state == WechatViewModel.TimeSyncState.STALE,
                     clockText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
                     hasContacts = data.contacts.isNotEmpty(),
+                    busy = aiTimeBusy,
                     onSetTime = { showTimeDialog = true },
+                    onInferTime = { viewModel.inferTime() },
                     onResync = { viewModel.resyncStory() },
                     modifier = Modifier.statusBarsPadding().padding(top = 44.dp),
                 )
@@ -234,7 +240,7 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
     // Manual clock entry, the same dialog the chat list uses.
     WechatTimeDialog(
         visible = showTimeDialog,
-        initialText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
+        initialMillis = timeSync.clockMillis,
         onDismiss = { showTimeDialog = false },
         onConfirm = { millis ->
             viewModel.setTimeManually(millis)
@@ -559,7 +565,11 @@ private fun commentLine(
     }
 }
 
-/** The post's pictures and videos: up to three per row; slots still generating keep spinning. */
+/**
+ * The post's pictures and videos, laid out like WeChat: one picture alone shows large (its own
+ * ratio), two or four go in two columns, anything else in three — the grid cells square
+ * (centre-cropped), not shrunk to the picture's ratio. Slots still generating keep spinning.
+ */
 @Composable
 private fun MomentImageGrid(
     images: List<WxMomentImage>,
@@ -568,71 +578,111 @@ private fun MomentImageGrid(
 ) {
     val graph = LocalTellevGraph.current
     val dataRoot = remember { graph.dataStore.layout.root.toFile() }
-    // 边长 =（屏宽 − 页边距 32 − 头像 40 − 缩进 10 − 两个 4dp 间距）/ 3
-    val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val cell = ((screenWidth - 32 - 40 - 10 - 8) / 3).dp
-    images.chunked(3).forEach { row ->
-        Row(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            row.forEach { image ->
-                val slot = Modifier.size(cell)
-                when (image.status) {
-                    WX_MEDIA_DONE -> {
-                        val file = remember(image.path) { File(dataRoot, image.path) }
-                        if (image.type == WX_MSG_VIDEO) {
-                            // 同聊天气泡：封面 + ▶；没有封面时用视频底色。
-                            Box(modifier = slot.wxMediaFrame().clickable { onClick(image) }) {
-                                val poster = remember(image.posterPath) {
-                                    image.posterPath.takeIf { it.isNotBlank() }?.let { File(dataRoot, it) }
+    // 列数按正版：1 张一列、2/4 张两列、其余三列。
+    val columns = when (images.size) {
+        1 -> 1
+        2, 4 -> 2
+        else -> 3
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        val gap = 4.dp
+        // 格宽由这块实际可用的宽度算（头像右侧的正文列）；单图限宽 220dp，双列格限 150dp。
+        val cell = if (columns == 1) {
+            minOf(maxWidth, 220.dp)
+        } else {
+            minOf((maxWidth - gap * (columns - 1)) / columns, if (columns == 2) 150.dp else maxWidth)
+        }
+        images.chunked(columns).forEach { row ->
+            Row(Modifier.padding(bottom = gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                row.forEach { image ->
+                    val slot = Modifier.size(cell)
+                    val prompt = remember(image.prompt) { image.prompt.trim() }
+                    when (image.status) {
+                        WX_MEDIA_DONE -> {
+                            val file = remember(image.path) { File(dataRoot, image.path) }
+                            if (image.type == WX_MSG_VIDEO) {
+                                // 同聊天气泡：封面 + ▶；没有封面时用视频底色。
+                                Box(modifier = slot.wxMediaFrame().clickable { onClick(image) }) {
+                                    val poster = remember(image.posterPath) {
+                                        image.posterPath.takeIf { it.isNotBlank() }?.let { File(dataRoot, it) }
+                                    }
+                                    if (poster != null && poster.isFile) {
+                                        SubcomposeAsyncImage(
+                                            model = poster,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Box(Modifier.fillMaxSize().background(Wx.videoPosterBg))
+                                    }
+                                    Text(
+                                        "▶",
+                                        color = Color.White,
+                                        fontSize = 24.sp,
+                                        modifier = Modifier.align(Alignment.Center),
+                                    )
                                 }
-                                if (poster != null && poster.isFile) {
+                            } else if (columns == 1) {
+                                // 单图：高度按图片真实比例自适应（读不出比例时保持正方形）。
+                                WxMediaSlot(width = cell, fallbackHeight = cell, declare = image.declare, onOpen = { onClick(image) }, adaptTo = file, prompt = prompt) {
                                     SubcomposeAsyncImage(
-                                        model = poster,
+                                        model = file,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),
                                     )
-                                } else {
-                                    Box(Modifier.fillMaxSize().background(Wx.videoPosterBg))
                                 }
-                                Text(
-                                    "▶",
-                                    color = Color.White,
-                                    fontSize = 24.sp,
-                                    modifier = Modifier.align(Alignment.Center),
-                                )
-                            }
-                        } else {
-                            // 宽度仍是格宽，高度按图片真实比例自适应（读不出比例时保持正方形）。
-                            WxMediaSlot(width = cell, fallbackHeight = cell, declare = image.declare, onOpen = { onClick(image) }, adaptTo = file) {
-                                SubcomposeAsyncImage(
-                                    model = file,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            } else {
+                                // 多图：正方形格居中裁切（正版九宫格的样子），不再按比例缩成一条。
+                                WxMediaSlot(width = cell, fallbackHeight = cell, declare = image.declare, onOpen = { onClick(image) }, prompt = prompt) {
+                                    SubcomposeAsyncImage(
+                                        model = file,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
                         }
-                    }
-                    // 图没生成出来，简述还能告诉用户这本该是一张什么图（角标原地看）。
-                    WX_MEDIA_ERROR -> WxMediaSlot(width = cell, fallbackHeight = cell, declare = image.declare, onOpen = { onRetry(image) }) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().background(Wx.bg1).padding(8.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        // 媒体库里物理删掉了：格位还在，只显示「已删除」，不给重试。
+                        WX_MEDIA_DELETED -> Box(
+                            modifier = slot.wxMediaFrame().background(Wx.bg1),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            WxIcon(WxIcRefresh, contentDescription = null, tint = Wx.fg1)
-                            Text(stringResource(R.string.wx_media_failed), fontSize = 10.sp, color = Wx.fg1)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                WxIcon(WxIcDelete, contentDescription = null, tint = Wx.fg2, modifier = Modifier.size(22.dp))
+                                Text(
+                                    stringResource(
+                                        if (image.type == WX_MSG_VIDEO) R.string.wx_media_deleted_video
+                                        else R.string.wx_media_deleted_image,
+                                    ),
+                                    fontSize = 10.sp,
+                                    color = Wx.fg2,
+                                )
+                            }
                         }
-                    }
-                    else -> Box(
-                        modifier = slot.wxMediaFrame().background(Wx.bg1),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = if (image.status == WX_MEDIA_GENERATING) Wx.brand else Wx.fg2,
-                        )
+                        // 图没生成出来，简述还能告诉用户这本该是一张什么图（角标原地看）。
+                        WX_MEDIA_ERROR -> WxMediaSlot(width = cell, fallbackHeight = cell, declare = image.declare, onOpen = { onRetry(image) }, prompt = prompt) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().background(Wx.bg1).padding(8.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                WxIcon(WxIcRefresh, contentDescription = null, tint = Wx.fg1)
+                                Text(stringResource(R.string.wx_media_failed), fontSize = 10.sp, color = Wx.fg1)
+                            }
+                        }
+                        else -> Box(
+                            modifier = slot.wxMediaFrame().background(Wx.bg1),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = if (image.status == WX_MEDIA_GENERATING) Wx.brand else Wx.fg2,
+                            )
+                        }
                     }
                 }
             }

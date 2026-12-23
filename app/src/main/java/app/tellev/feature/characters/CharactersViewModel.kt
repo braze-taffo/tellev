@@ -125,6 +125,10 @@ class CharactersViewModel(
         }
     }
 
+    fun clearSelectedCharacter() {
+        _uiState.update { it.copy(selectedCharacter = null, worldBooks = emptyList()) }
+    }
+
     fun loadWorldBooks() {
         viewModelScope.launch {
             val books = runCatching { dataStore.listWorldBookSummaries() }.getOrDefault(emptyList())

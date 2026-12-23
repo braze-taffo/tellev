@@ -77,8 +77,6 @@ class WechatStoreTest {
         assertTrue(store.listIds().contains("s3") == false)
         assertEquals(listOf("s3"), store.listIds(inTrash = true))
         assertTrue(store.exists("s3") == false)
-        store.update("s3") { it.copy(userInfo = WxUserInfo(nickname = "late reply")) }
-        assertTrue(!store.exists("s3"))
         // Restoring brings the whole phone back, byte for byte.
         assertTrue(store.restoreFromTrash("s3"))
         assertEquals("甲", store.read("s3").userInfo.nickname)
@@ -122,5 +120,32 @@ class WechatStoreTest {
         assertTrue(error is WechatDocumentUnreadable)
         // The damaged file is left exactly as it was found.
         assertEquals("not a list", store.readRaw("s4")!!["contacts"].toString().trim('"'))
+    }
+
+    @Test fun `legacy inverted AI quotes are repaired on read and update`() = runBlocking {
+        val store = newStore()
+        val bad = WechatData(
+            userInfo = WxUserInfo(nickname = "赵阳"),
+            contacts = listOf(WxContact(id = "p1", nickname = "江棠")),
+            chats = listOf(WxChat(
+                id = "c1", type = WX_CHAT_SINGLE, contactId = "p1",
+                messages = listOf(
+                    WxMessage(id = "u1", senderId = WX_ME, type = WX_MSG_TEXT, text = "原话", createdAtMillis = 1L),
+                    WxMessage(
+                        id = "q1", senderId = WX_ME, senderName = "赵阳", type = WX_MSG_QUOTE,
+                        text = "回复", quoteText = "原话", fromAi = true, createdAtMillis = 2L,
+                    ),
+                ),
+            )),
+        )
+        store.write("legacy", bad)
+        val read = store.read("legacy").chats.single().messages[1]
+        assertEquals("p1", read.senderId)
+        assertEquals(WX_ME, read.quoteSenderId)
+        assertEquals("赵阳", read.quoteSenderName)
+        // update also decodes through the same repair and persists the fixed document.
+        store.update("legacy") { it.copy(nowMillis = 9L) }
+        val raw = root.resolve("wechat").resolve("legacy.json").toFile().readText()
+        assertTrue(raw.contains("\"senderId\": \"p1\""))
     }
 }

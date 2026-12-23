@@ -1,10 +1,21 @@
 package app.tellev.feature.chat
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,11 +45,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +69,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatInputBar(
     text: String,
@@ -79,9 +93,15 @@ internal fun ChatInputBar(
     onOpenMediaPreview: () -> Unit = {},
     quickReplies: List<app.tellev.core.quickreply.QuickReplyNode> = emptyList(),
     onQuickReplyTap: (app.tellev.core.quickreply.QuickReplyNode) -> Unit = {},
+    onRegenerateLast: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val canSend = text.isNotBlank() || attachments.isNotEmpty()
+    // 快速回复不常驻：点输入框（聚焦）时才在上方弹出 chips 行，焦点离开即收起。
+    // 键盘收起时 Compose 文本框仍持有焦点（isFocused 不会变 false），所以收起条件
+    // 必须同时看 IME 可见性，否则键盘关了 chips 行还挂着。
+    var inputFocused by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
 
     // 沉浸模式的紧凑尺寸：只减内外留白，输入框/按钮本体尺寸不动，保证好按。
     val outerVertical = if (compact) 6.dp else 10.dp
@@ -97,8 +117,13 @@ internal fun ChatInputBar(
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = bubbleAlpha))
                 .padding(innerPadding)),
     ) {
-        // 快速回复按钮行：全局配置的 chips，folder 尾部带 › 表示下级菜单。
-        if (quickReplies.isNotEmpty()) {
+        // 快速回复按钮行：输入框聚焦时展开，folder 尾部带 › 表示下级菜单；
+        // 平时（未聚焦）不占可视面积。
+        AnimatedVisibility(
+            visible = inputFocused && imeVisible && quickReplies.isNotEmpty(),
+            enter = expandVertically(animationSpec = tween(150)) + fadeIn(tween(150)),
+            exit = shrinkVertically(animationSpec = tween(150)) + fadeOut(tween(150)),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,9 +217,11 @@ internal fun ChatInputBar(
                 canSend = canSend,
                 contextRatio = null,
                 onSend = onSend,
+                onSendLongPress = onRegenerateLast,
                 onStop = onStop,
                 onPickFile = onPickImage,
                 onGenerateImage = if (imageGenAvailable && !isGenerating && !isGeneratingImage) onGenerateImage else null,
+                onEditorFocusChanged = { inputFocused = it },
                 onOpenModelMenu = onOpenModelSettings,
                 onOpenContext = {},
                 onLongPressVoice = {},
@@ -273,7 +300,9 @@ internal fun ChatInputBar(
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { inputFocused = it.isFocused },
                 minLines = 1,
                 maxLines = 6,
                 placeholder = { Text(stringResource(R.string.chat_input_hint)) },
@@ -302,16 +331,22 @@ internal fun ChatInputBar(
                     )
                 }
             } else {
-                IconButton(
-                    onClick = onSend,
-                    enabled = canSend,
+                // 发送键：点按发送（需有内容）；长按 = 重新生成最近回复，
+                // 不依赖输入框内容，输入框空着也能长按触发确认弹窗。
+                @OptIn(ExperimentalFoundationApi::class)
+                Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(
                             if (canSend) MaterialTheme.colorScheme.primary.copy(alpha = bubbleAlpha)
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = bubbleAlpha),
+                        )
+                        .combinedClickable(
+                            onClick = { if (canSend) onSend() },
+                            onLongClick = onRegenerateLast,
                         ),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Default.Send,

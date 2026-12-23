@@ -11,8 +11,8 @@ internal class SlashCommandBuiltins(
     private val eventEmitter: ((String, List<String>) -> Unit)?,
     private val onUnimplementedCommand: ((String) -> Unit)?,
     private val reportedStubs: MutableSet<String>,
-    private val executeLines: suspend (List<List<Command>>) -> Result,
-    private val executeScript: suspend (String) -> Result,
+    private val executeLines: (List<List<Command>>) -> Result,
+    private val executeScript: (String) -> Result,
 ) {
 
     private fun stubOk(name: String, output: String = ""): Result {
@@ -20,7 +20,7 @@ internal class SlashCommandBuiltins(
         return Result.ok(output)
     }
 
-    suspend fun execute(cmd: Command): Result {
+    fun execute(cmd: Command): Result {
         return when (cmd.name) {
             "echo" -> Result.ok(cmd.textArgs().joinToString(" "))
 
@@ -28,7 +28,7 @@ internal class SlashCommandBuiltins(
 
             "delay", "wait", "sleep" -> {
                 val ms = cmd.textArgs().firstOrNull()?.toLongOrNull() ?: 1000L
-                kotlinx.coroutines.delay(ms.coerceIn(0L, 30_000L))
+                Thread.sleep(ms.coerceAtMost(30_000L))
                 Result.ok("")
             }
 
@@ -636,9 +636,7 @@ internal class SlashCommandBuiltins(
             "addvar", "addglobalvar", "incvar", "incglobalvar",
             "decvar", "decglobalvar", "flushvar", "flushglobalvar",
             "deletevar", "delvar", "listvar", "hasvar", "varexists", "let",
-            "setchatvar", "getchatvar", "addchatvar", "incchatvar", "decchatvar", "flushchatvar",
-            "listchatvar", "hasglobalvar", "globalvarexists", "is-mobile",
-            "if", "while", "times", "abort", "stop", "run", "call", "exec", ":", "break",
+            "if", "while", "times", "abort", "stop",
             "len", "upper", "lower", "replace", "substr",
             "add", "sub", "mul", "div", "mod", "pow", "abs", "sqrt",
             "round", "max", "min", "rand", "random", "sort",

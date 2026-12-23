@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 internal object PromptTemplateExpressionEvaluator {
@@ -1022,6 +1023,11 @@ internal object PromptTemplateExpressionEvaluator {
 
     private fun setLocalVariable(state: TemplateState, path: String, value: Any?) {
         setPath(state.localVariables, path, value)
+        refreshMergedVariables(state)
+    }
+
+    private fun setGlobalVariable(state: TemplateState, path: String, value: Any?) {
+        setPath(state.globalVariables, path, value)
         refreshMergedVariables(state)
     }
 

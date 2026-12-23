@@ -1,6 +1,7 @@
 package app.tellev.core.wechat
 
 import app.tellev.core.media.MediaTagScanner
+import app.tellev.core.model.MessageReasoning
 import java.util.Calendar
 
 /**
@@ -32,6 +33,8 @@ object WechatReplyParser {
         val type: String = WX_MSG_TEXT,
         val time: ParsedTime? = null,
         val amount: String = "",
+        /** 红包的拼手气份数（`金额元|份数|留言`，带「份 / 个」才认）；0 = 没写。 */
+        val count: Int = 0,
         val note: String = "",
         val targetName: String = "",
         val quoteSender: String? = null,
@@ -40,6 +43,21 @@ object WechatReplyParser {
         val declare: String = "",
         /** Text messages: the thought withheld after `[内心]` — words nobody in the story hears. */
         val inner: String = "",
+        /** 动作行（[ACTION_TAG]）：`WX_ACTION_*` 常量，"" = 普通消息行；[text] 是动作负载。 */
+        val action: String = "",
+        /**
+         * 通话的动作 / 道具行标记（2026-12-21 通话三期）：`[视频通话·动作]` → [WX_CALL_ACT_LINE]，
+         * `[视频通话·道具]` → [WX_CALL_ACT_PROP_PREFIX] + 道具名（带次数 `prop:戳一戳:3`）。
+         * null = 普通消息行；[text] 是进上下文的行内容（道具行是 `[prop:名]` 原文）。
+         * 落库时带进 [WxMessage.act]。
+         */
+        val act: String? = null,
+        /**
+         * 画面行的透视提示词（`[image_xray]` 的内容，未写为 null）：解析时从行里摘出、
+         * 原样透传——派发生帧时**不要**对重建过的 `[image]` 标签二次解析（重建标签里没有
+         * xray 段，二次解析会把透视提示词丢掉，2026-12-21 实测）。
+         */
+        val xrayPrompt: String? = null,
     )
 
     /**
@@ -71,7 +89,7 @@ object WechatReplyParser {
     private val TIME_BARE = Regex("""^(\d{1,2}):(\d{2})\s+""")
 
     /** Inlined reasoning blocks some models mix into the content field. */
-    private val THINK_BLOCK = Regex("""<think(?:ing)?>[\s\S]*?</think(?:ing)?>""", RegexOption.IGNORE_CASE)
+    internal val THINK_BLOCK = MessageReasoning.block
 
     /**
      * The wrapper block the prompt asks for; its content is the whole reply. The opening tag
@@ -84,8 +102,8 @@ object WechatReplyParser {
     /** The first opening `<wechat …>` tag, closed or not: the fallback of [extractReplyBlock]. */
     private val WECHAT_OPEN = Regex("""<wechat\b\s*([^>]*)>""", RegexOption.IGNORE_CASE)
 
-    /** A block tag standing alone on a line (`<wechat …>`, `</wechat>`, `<moments>`). */
-    private val BARE_BLOCK_TAG = Regex("""^</?\s*(?:wechat|moments)\b[^<>]*>$""", RegexOption.IGNORE_CASE)
+    /** A block tag standing alone on a line (`<wechat …>`, `</wechat>`, `<moments>`, `<topics>`). */
+    private val BARE_BLOCK_TAG = Regex("""^</?\s*(?:wechat|moments|topics)\b[^<>]*>$""", RegexOption.IGNORE_CASE)
 
     /** One `name="value"` attribute of the opening tag (straight or curly quotes). */
     private val BLOCK_ATTR = Regex("""(\w+)\s*=\s*["“]([^"”]*)["”]""")
@@ -96,15 +114,30 @@ object WechatReplyParser {
     /**
      * Message type tag in front of the sender: `[文本]江棠: 在吗`. English image/video tags are
      * not type tags — at the start of a line they are the prompt tag itself (no sender).
+     * 视频通话的行用四类标签（2026-12-21 改名，与历史标注同一套；2026-12-22 台词标签
+     * 由 `[视频通话·文本]` 改为 `[视频通话·语音]`，与聊天的 `[语音]` 同规则）：
+     * `[视频通话·语音]`（台词）/ `[视频通话·画面]`（帧）/ `[视频通话·动作]`（纯动作）/
+     * `[视频通话·道具]`（道具动画）；旧输出的 `[视频通话]` / `[视频通话·文本]` 兼容为台词；
+     * 模型偶尔把画面标签写成 `[视频通话·画画]` / `[视频通话·画]`（2026-12-21 实测），
+     * 一并兼容为帧。见 [WX_CALL_HISTORY_TAG] / [WX_CALL_FRAME_HISTORY_TAG]。
      */
     private val TYPE_TAG = Regex(
-        """^\[(文本|text|语音|voice|图片|照片|视频|红包|hongbao|redpacket|转账|transfer|定位|位置|location|引用|quote)\]""",
+        """^\[(文本|text|视频通话·画面|视频通话·画画|视频通话·画|视频通话·语音|视频通话·文本|视频通话·动作|视频通话·道具|视频通话|语音|voice|图片|照片|视频|红包|hongbao|redpacket|转账|transfer|定位|位置|location|引用|quote)\]""",
         RegexOption.IGNORE_CASE,
     )
 
     /** Type-tag spellings folded onto the `WX_MSG_*` constants. */
     private val TYPE_ALIASES = mapOf(
         "文本" to WX_MSG_TEXT, "text" to WX_MSG_TEXT,
+        "视频通话" to WX_MSG_TEXT,
+        "视频通话·语音" to WX_MSG_TEXT,
+        // 旧台词标签（2026-12-22 改名前的聊天记录 / 用户自定义槽位仍可能输出），保留兼容。
+        "视频通话·文本" to WX_MSG_TEXT,
+        "视频通话·动作" to WX_MSG_TEXT,
+        "视频通话·道具" to WX_MSG_TEXT,
+        "视频通话·画面" to WX_MSG_IMAGE,
+        "视频通话·画画" to WX_MSG_IMAGE,
+        "视频通话·画" to WX_MSG_IMAGE,
         "语音" to WX_MSG_VOICE, "voice" to WX_MSG_VOICE,
         "图片" to WX_MSG_IMAGE, "照片" to WX_MSG_IMAGE,
         "视频" to WX_MSG_VIDEO,
@@ -114,8 +147,49 @@ object WechatReplyParser {
         "引用" to WX_MSG_QUOTE, "quote" to WX_MSG_QUOTE,
     )
 
+    /**
+     * 动作行：`[领取红包]` / `[收转账]` / `[退转账]` / `[抢红包]名字1、名字2`。不产生消息，
+     * 只把状态回写到「我」发的对应红包 / 转账上（见 [WechatReplyAssembler.actionsFromLines]）。
+     * 领取与否由模型按剧情判断——提示词规则教它什么场景写哪一行。
+     * 视频通话的两个动作行也在这一协议里：`[挂断]`（通话回复里结束通话）、
+     * `[视频来电]`（正文回复里发起来电），见 [WX_ACTION_HANG_UP] / [WX_ACTION_VIDEO_CALL]。
+     */
+    private val ACTION_TAG = Regex(
+        """^\[(领取红包|收红包|抢红包|收转账|接受转账|退转账|退还转账|挂断|视频来电)\]\s*(.*)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 动作行拼写折叠到 `WX_ACTION_*` 常量（[WechatModels]）。 */
+    private val ACTION_ALIASES = mapOf(
+        "领取红包" to WX_ACTION_CLAIMED, "抢红包" to WX_ACTION_CLAIMED, "收红包" to WX_ACTION_CLAIMED,
+        "收转账" to WX_ACTION_ACCEPTED, "接受转账" to WX_ACTION_ACCEPTED,
+        "退转账" to WX_ACTION_RETURNED, "退还转账" to WX_ACTION_RETURNED,
+        "挂断" to WX_ACTION_HANG_UP,
+        "视频来电" to WX_ACTION_VIDEO_CALL,
+    )
+
     /** The first number of an amount (`66.66元`, `¥500`). */
     private val AMOUNT = Regex("""\d+(?:\.\d{1,2})?""")
+
+    /**
+     * 道具行的负载：`[prop:大锤]`（冒号容忍全角、名字两侧留空），戳一戳带次数
+     * `[prop:戳一戳:3]`（次数可省略 = 1）。名字按提示词教的写法原样留档
+     * （act = [WX_CALL_ACT_PROP_PREFIX] + 名字[:次数]），Lottie / 震屏等效果的挑选在 UI 侧做
+     * 宽松匹配（中文名与内部 id 都认，次数解析见 [WxCallProps.parseAct]）。
+     */
+    private val PROP_TAG = Regex("""\[prop[:：]\s*([^]:：\]]+?)\s*(?:[:：]\s*(\d+)\s*)?]""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 画面行的透视提示词：`[image_xray]…[/image_xray]`（写在 `[/image]` 之后，与主画面
+     * 同构图、仅服装全脱）。解析时先从内容里摘掉，剩下的照旧走主提示词链路。
+     * 收尾标签可省（模型偶尔漏写）：没闭合时把开标签之后的内容都当透视提示词，避免
+     * 被 [ANY_CLOSE_TAG] 剥掉后混进主提示词。跨行写法由 [foldMediaLineBreaks] 先折同一行。
+     */
+    private val XRAY_TAG = Regex("""\[(image_xray|xray)]([\s\S]*?)(?:\[/\1]|$)""", RegexOption.IGNORE_CASE)
+
+    private val XRAY_OPEN_TAG = Regex("""\[(?:image_xray|xray)]""", RegexOption.IGNORE_CASE)
+    private val XRAY_CLOSE_TAG = Regex("""\[/\s*(?:image_xray|xray)\s*]""", RegexOption.IGNORE_CASE)
+    private val XRAY_LINE_START = Regex("""^\[/?\s*(?:image_xray|xray)\s*]""", RegexOption.IGNORE_CASE)
 
     /** Closing tag of any paired media notation, e.g. `[/img]`. */
     private val ANY_CLOSE_TAG = Regex("""\[/[^\]\s]+\]\s*$""")
@@ -134,13 +208,62 @@ object WechatReplyParser {
     private val INNER_CLOSE = Regex("""\[/?(?:内心(?:描写|独白)?|心声|os)]""", RegexOption.IGNORE_CASE)
 
     /**
+     * 通话台词最前面的动作中括号 `[动作/神态]`（2026-12-22 新格式 `[动作](语气)台词`）的结束
+     * 位置（不含；没有或不闭合返回 -1）。按方括号配对找最外层闭合，动作文字里万一嵌套了
+     * 方括号也兜得住；开头的 `[内心]` / `[心声]` / `[os]` 是内心标记本身，不算动作括号。
+     */
+    internal fun leadingActionEnd(text: String): Int {
+        val start = text.indexOfFirst { !it.isWhitespace() }
+        if (start < 0 || text[start] != '[') return -1
+        // 开头的 [内心]/[心声]/[os] 是内心标记本身；[img_Declare]/[image]/[video] 是画面行的
+        // 结构标签——都不是动作括号，不跳过（否则画面行的 declare / 媒体头会被误略过）。
+        if (INNER_OPEN.matchesAt(text, start)) return -1
+        if (STRUCTURAL_SQUARE_HEAD.matchesAt(text, start)) return -1
+        var depth = 0
+        for (i in start until text.length) {
+            when (text[i]) {
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) return i + 1
+                }
+            }
+        }
+        return -1
+    }
+
+    /** 画面行/ declare 开头的方括号结构标签：不算动作中括号。 */
+    private val STRUCTURAL_SQUARE_HEAD =
+        Regex("""^\[/?(?:image|img|video|img_Declare|video_Declare|pic_Declare)]""", RegexOption.IGNORE_CASE)
+
+    /**
      * Split a text message into the words spoken and the thought withheld
      * (`说出口的话[内心]心里话`): the first inner marker opens the part nobody else hears, which
      * runs to the end of the line. The second value is blank when no marker opens a thought —
      * the text then comes back untouched.
      */
     fun splitInnerThought(text: String): Pair<String, String> {
-        val mark = INNER_OPEN.find(text) ?: return text to ""
+        // [内心]/[心声]/[os] 标记只在方括号动作段之外认（2026-12-22 一行可有多个 [动作] 段）：
+        // 动作文字里写到这些字样不算内心标记，按方括号嵌套深度跳过。
+        var depth = 0
+        var cursor = 0
+        var mark: MatchResult? = null
+        val matches = INNER_OPEN.findAll(text).iterator()
+        while (matches.hasNext()) {
+            val m = matches.next()
+            while (cursor < m.range.first) {
+                when (text[cursor]) {
+                    '[' -> depth++
+                    ']' -> if (depth > 0) depth--
+                }
+                cursor++
+            }
+            if (depth == 0) {
+                mark = m
+                break
+            }
+        }
+        if (mark == null) return text to ""
         val spoken = text.substring(0, mark.range.first).trim()
         var inner = text.substring(mark.range.last + 1).trim()
         if (inner.isNotEmpty()) {
@@ -156,17 +279,31 @@ object WechatReplyParser {
      */
     private val MEDIA_HEAD = Regex("""^\[(image|img|video)\]""", RegexOption.IGNORE_CASE)
 
+    /** An opening media tag inside a running text (a moments post's body). */
+    private val INLINE_MEDIA_OPEN = Regex("""\[(image|img|video)\]""", RegexOption.IGNORE_CASE)
+
+    /** A closing bracket tag that does not span lines: how a media tag inside a running text is closed. */
+    private val INLINE_CLOSE_TAG = Regex("""\[/[^\]\n]*\]""")
+
     /**
-     * A media tag inside a running text (a moments post's body) and what it wraps: closed by
-     * any closing tag, or unclosed to the end of its line.
+     * A prompt that is nothing but a placeholder (`${GLOBAL_PROMPT}`, `{{提示词}}`): the model
+     * copied the blank of a format example instead of filling it. Nothing to generate from.
      */
-    private val INLINE_MEDIA = Regex("""\[(image|img|video)\][ \t]*([\s\S]*?)(?:\[/[^\]\n]*\]|(?=\n)|\z)""", RegexOption.IGNORE_CASE)
+    private val PROMPT_PLACEHOLDER = Regex("""^\s*(?:\$\{[^{}]*\}|\{\{[^{}]*\}\})\s*$""")
+
+    private fun isPromptPlaceholder(prompt: String): Boolean = PROMPT_PLACEHOLDER.matches(prompt)
 
     /**
      * One picture / video as written: [type] a `WX_MSG_*` constant, [prompt] what goes to the
      * generator, [declare] the Chinese summary in front of it (blank when none was written).
+     * [xrayPrompt] = 画面行里跟在 `[/image]` 后的透视提示词（[XRAY_TAG]），未写为 null。
      */
-    data class ParsedMedia(val type: String, val prompt: String, val declare: String) {
+    data class ParsedMedia(
+        val type: String,
+        val prompt: String,
+        val declare: String,
+        val xrayPrompt: String? = null,
+    ) {
         /** The stored form: the prompt in the app's own tag. */
         val tag: String get() = mediaTag(type, prompt)
     }
@@ -179,37 +316,69 @@ object WechatReplyParser {
 
     /**
      * The media item of a `[图片]` / `[视频]` line's content, or null when it carries no
-     * prompt. The content is `[img_Declare]中文简述[/img_Declare][image]prompt[/image]`: an
+     * prompt — or only a placeholder copied from a format example. The content is
+     * `[img_Declare]中文简述[/img_Declare][image]prompt[/image]`: an
      * optional declare block opens it, then the app's own tag (`[img]…[/img]` folds onto it)
      * or, with no tag, the bare prompt. Nothing else is interpreted — whatever else was
      * written is the prompt, other image notations included.
      */
     fun parseMedia(content: String, type: String): ParsedMedia? {
-        val (declare, rest) = MediaTagScanner.takeLeadingDeclare(content)
+        val (declare, rest0) = MediaTagScanner.takeLeadingDeclare(content)
+        // 透视提示词先摘走（若有）：主体解析只看主画面标签，两段提示词互不污染。
+        val xrayMatch = XRAY_TAG.find(rest0)
+        val xrayPrompt = xrayMatch?.groupValues?.get(2)?.trim()?.takeIf { it.isNotEmpty() }
+        val rest = if (xrayMatch != null) rest0.removeRange(xrayMatch.range) else rest0
         val text = rest.trim()
         val head = MEDIA_HEAD.find(text)
         val prompt = (if (head != null) text.substring(head.range.last + 1).replace(ANY_CLOSE_TAG, "") else text)
             .trim()
-        if (prompt.isEmpty()) return null
+        if (prompt.isEmpty() || isPromptPlaceholder(prompt)) return null
         val video = if (head != null) head.groupValues[1].equals("video", ignoreCase = true) else type == WX_MSG_VIDEO
-        return ParsedMedia(if (video) WX_MSG_VIDEO else WX_MSG_IMAGE, prompt, declare.orEmpty())
+        return ParsedMedia(if (video) WX_MSG_VIDEO else WX_MSG_IMAGE, prompt, declare.orEmpty(), xrayPrompt)
     }
 
     /**
      * The media items of a moments post's body and the words left between them. Each
      * `[img_Declare]简述[/img_Declare][image]prompt[/image]` (the declare optional; videos the
      * same with `video`) is taken out in order of appearance; the remainder is the post's text.
+     *
+     * A prompt is closed by a closing tag on its own line, or else runs to the end of that
+     * line. One exception: a line break right after the opening tag. A model that lays its tags
+     * out the way an image-prompt world book's examples do writes the prompt on the lines after
+     * `[image]` — with nothing on the tag's own line, it is read on up to its closing tag.
      */
     fun parseInlineMedia(body: String): Pair<List<ParsedMedia>, String> {
         val media = mutableListOf<ParsedMedia>()
         val spans = mutableListOf<IntRange>()
-        for (match in INLINE_MEDIA.findAll(body)) {
-            val declare = MediaTagScanner.declareSpanBefore(body, match.range.first)
-            spans += (declare?.range?.first ?: match.range.first)..match.range.last
-            val prompt = match.groupValues[2].trim()
-            if (prompt.isEmpty()) continue
+        var scanned = 0
+        while (true) {
+            val open = INLINE_MEDIA_OPEN.find(body, scanned) ?: break
+            scanned = open.range.last + 1
+            // The prompt starts after the tag's own spaces; its line ends at the first line break.
+            var start = scanned
+            while (start < body.length && (body[start] == ' ' || body[start] == '\t')) start++
+            val lineEnd = body.indexOf('\n', start).let { if (it < 0) body.length else it }
+            val closedOnLine = INLINE_CLOSE_TAG.find(body, start)?.takeIf { it.range.first < lineEnd }
+            val (content, end) = when {
+                closedOnLine != null -> body.substring(start, closedOnLine.range.first) to closedOnLine.range.last + 1
+                // Nothing on the opening tag's line: the prompt lies on the lines after it, up to
+                // its closing tag — which must come before the next opening tag.
+                start >= lineEnd -> {
+                    val nextOpen = INLINE_MEDIA_OPEN.find(body, scanned)
+                    val close = INLINE_CLOSE_TAG.find(body, lineEnd)
+                        ?.takeIf { nextOpen == null || it.range.first < nextOpen.range.first }
+                    if (close == null) "" to lineEnd else body.substring(lineEnd, close.range.first) to close.range.last + 1
+                }
+                // Unclosed on its line: the prompt is what is left of the line.
+                else -> body.substring(start, lineEnd) to lineEnd
+            }
+            val declare = MediaTagScanner.declareSpanBefore(body, open.range.first)
+            spans += (declare?.range?.first ?: open.range.first) until end
+            scanned = end
+            val prompt = content.trim()
+            if (prompt.isEmpty() || isPromptPlaceholder(prompt)) continue
             media += ParsedMedia(
-                if (match.groupValues[1].equals("video", ignoreCase = true)) WX_MSG_VIDEO else WX_MSG_IMAGE,
+                if (open.groupValues[1].equals("video", ignoreCase = true)) WX_MSG_VIDEO else WX_MSG_IMAGE,
                 prompt,
                 declare?.text.orEmpty(),
             )
@@ -257,6 +426,8 @@ object WechatReplyParser {
         val time: ParsedTime?,
         /** The pictures / videos written in the body, then those of the older `images="a|b"` attribute. */
         val media: List<ParsedMedia>,
+        /** 朋友圈「定位」（发帖协议可选 `location="…"` 属性）；null = 没带。 */
+        val location: String? = null,
     )
 
     /** One `<like post="4" by="…"/>` line; [post] is the referenced post's number as written. */
@@ -336,6 +507,7 @@ object WechatReplyParser {
                 posts += ParsedMomentPost(
                     attrs["id"].orEmpty().trim().removePrefix("#"),
                     author, text, momentTime(attrs["time"]), media + older,
+                    attrs["location"]?.trim()?.takeIf { it.isNotEmpty() },
                 )
             }
             for (like in MOMENT_LIKE.findAll(body)) {
@@ -432,6 +604,9 @@ object WechatReplyParser {
         return ReplyBlock(body, date, chatType, attrs["chatname"])
     }
 
+    /** The message lines of a reply: its `<wechat>` block body, or the whole text. */
+    fun extractReplyBody(reply: String): String = extractReplyBlock(reply).body
+
     /**
      * Split a model reply into message lines. Blank lines, markdown fences and pure-decoration
      * lines are dropped. Every line is `[date time] [类型]发送人: 内容` (see [parseMessageLine]);
@@ -440,13 +615,60 @@ object WechatReplyParser {
      */
     fun parseLines(reply: String): List<ParsedLine> = parseBlock(extractReplyBlock(reply))
 
+    /** 一条话题卡最多留多少字：超长的截断（模型偶尔写半句话进去）。 */
+    private const val TOPIC_CARD_MAX_CHARS = 40
+
+    /** 一轮回复最多收几张话题卡。 */
+    private const val TOPIC_CARD_LIMIT = 3
+
+    /**
+     * 话题卡块（§8.6 通话互动增强）：模型在 `</wechat>` 之后另起一个 `<topics>` 块，
+     * 每行一条「{{user}} 接下来可能说的话」。块是通话回复的顺风车，不是消息——
+     * [parseBlock] 会把它整个剥掉（写进块内也不该变成气泡，未知行会被静默当成文本漏出来），
+     * [extractTopicCards] 负责把它读出来。
+     */
+    private val TOPICS_BLOCK = Regex("""<topics\s*>([\s\S]*?)</topics\s*>""", RegexOption.IGNORE_CASE)
+
+    /** 第一个还没关上的 `<topics …>`：模型忘了写收尾标签时，从它到末尾都算块内。 */
+    private val TOPICS_OPEN = Regex("""<topics\b[^>]*>""", RegexOption.IGNORE_CASE)
+
+    /** 行首的列表记号（`-` / `•` / `*`），读话题时剥掉。 */
+    private val TOPIC_BULLET = Regex("""^[-•*]\s*""")
+
+    /**
+     * 一条回复里所有 `<topics>` 块的话题卡，按书写先后取前 [TOPIC_CARD_LIMIT] 条：空行忽略、
+     * 行首列表记号剥掉、单条截到 [TOPIC_CARD_MAX_CHARS] 字。没有块（或块里没写东西）返回空。
+     */
+    fun extractTopicCards(reply: String): List<String> {
+        val withoutThink = THINK_BLOCK.replace(reply, " ")
+        val bodies = TOPICS_BLOCK.findAll(withoutThink).map { it.groupValues[1] }.toMutableList()
+        if (bodies.isEmpty()) {
+            TOPICS_OPEN.find(withoutThink)?.let { bodies += withoutThink.substring(it.range.last + 1) }
+        }
+        val out = mutableListOf<String>()
+        for (body in bodies) {
+            for (raw in body.lines()) {
+                val line = raw.trim().trim('*', '`', '“', '”').trim()
+                if (line.isEmpty()) continue
+                if (BARE_BLOCK_TAG.containsMatchIn(line)) continue
+                val topic = TOPIC_BULLET.replace(line, "").trim()
+                if (topic.isEmpty()) continue
+                out += topic.take(TOPIC_CARD_MAX_CHARS)
+                if (out.size >= TOPIC_CARD_LIMIT) return out
+            }
+        }
+        return out
+    }
+
     /** The message lines of one already extracted block. */
     fun parseBlock(block: ReplyBlock): List<ParsedLine> {
         // The reply's "time when over" line is read by [extractCurrentTime], never a message.
-        val body = CURRENT_TIME_TAG.replace(block.body, " ")
+        // 话题卡块同理（§8.6）：整个剥掉再逐行读——即使模型把 <topics> 写进了 <wechat> 块内，
+        // 它的行也不会变成气泡（双保险）。
+        val body = CURRENT_TIME_TAG.replace(TOPICS_BLOCK.replace(block.body, " "), " ")
         if (body.isBlank()) return emptyList()
         val out = mutableListOf<ParsedLine>()
-        for (raw in body.lines()) {
+        for (raw in foldMediaLineBreaks(body)) {
             var line = raw.trim()
             if (line.isEmpty()) continue
             if (line.length >= 2 && (line.startsWith("```") || line.startsWith("---"))) continue
@@ -469,6 +691,85 @@ object WechatReplyParser {
         return out
     }
 
+    /** Continuation lines one picture / video message may take at most (a tag left open never runs off with the reply). */
+    private const val MEDIA_LINE_FOLD_LIMIT = 12
+
+    /** A line that opens with one of the media / declare tags, opening or closing. */
+    private val MEDIA_TAG_LINE = Regex(
+        """^\[/?\s*(?:image|img|video|img_Declare|video_Declare|pic_Declare)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val MEDIA_PROMPT_OPEN = Regex("""\[(?:image|img|video)\]""", RegexOption.IGNORE_CASE)
+    private val MEDIA_PROMPT_CLOSE = Regex("""\[/\s*(?:image|img|video)\s*\]""", RegexOption.IGNORE_CASE)
+    private val DECLARE_OPEN = Regex("""(?:\[(?:img_Declare|video_Declare|pic_Declare)\]|<(?:img_Declare|video_Declare|pic_Declare)>)""", RegexOption.IGNORE_CASE)
+    private val DECLARE_CLOSE = Regex("""(?:\[/\s*(?:img_Declare|video_Declare|pic_Declare)\s*\]|</\s*(?:img_Declare|video_Declare|pic_Declare)\s*>)""", RegexOption.IGNORE_CASE)
+
+    /** The line, its time stamp removed (see [splitTimePrefix]). */
+    private fun unstamped(line: String): String = splitTimePrefix(line).second.trimStart()
+
+    /** A `[图片]` / `[视频]` message line, with or without a time stamp. */
+    private fun isTypedMediaLine(line: String): Boolean {
+        val tag = TYPE_TAG.find(unstamped(line)) ?: return false
+        return TYPE_ALIASES[tag.groupValues[1].lowercase()].let { it == WX_MSG_IMAGE || it == WX_MSG_VIDEO }
+    }
+
+    /** Whether a declare or media tag opens in [text] and never closes. */
+    private fun hasOpenMediaTag(text: String): Boolean =
+        MEDIA_PROMPT_OPEN.findAll(text).count() > MEDIA_PROMPT_CLOSE.findAll(text).count() ||
+            DECLARE_OPEN.findAll(text).count() > DECLARE_CLOSE.findAll(text).count() ||
+            XRAY_OPEN_TAG.findAll(text).count() > XRAY_CLOSE_TAG.findAll(text).count()
+
+    /** Whether the picture / video message [mediaLine] is whole: its prompt tag is closed. */
+    private fun hasClosedPromptTag(mediaLine: String): Boolean =
+        MEDIA_PROMPT_OPEN.findAll(mediaLine).count() <= MEDIA_PROMPT_CLOSE.findAll(mediaLine).count() &&
+            MEDIA_PROMPT_CLOSE.containsMatchIn(mediaLine)
+
+    /**
+     * Whether [next] is one more piece of the picture / video message [mediaLine]: a tag it
+     * opened is still unclosed, or the line opens with one of those tags — a closing tag, or
+     * an opening one while the message's prompt tag is not closed yet. Once that tag is
+     * closed the picture is whole: an opening tag after it is another line's.
+     */
+    private fun continuesMediaLine(mediaLine: String, next: String): Boolean {
+        if (hasOpenMediaTag(mediaLine)) return true
+        // 主画面行已闭合时，下一行若另起 [image_xray] / [xray] 标签仍属于同一帧（模型
+        // 把透视提示词写到下一行的写法）；已带过透视段就不再把后续 xray 行并进来。
+        if (XRAY_LINE_START.containsMatchIn(next)) return !XRAY_OPEN_TAG.containsMatchIn(mediaLine)
+        if (!MEDIA_TAG_LINE.containsMatchIn(next)) return false
+        return next.startsWith("[/") || !hasClosedPromptTag(mediaLine)
+    }
+
+    /**
+     * The block body's lines with a picture / video message's line breaks folded back into
+     * one line. A message is one line, but a model writing its tags the way an image-prompt
+     * world book's examples lay them out breaks them across lines — `[img_Declare]`, the
+     * description, `[/img_Declare]` and `[image]…[/image]` each on their own — which reads as
+     * a picture whose prompt is `[img_Declare]`, then a senderless text, then a senderless
+     * picture. So the lines after a `[图片]` / `[视频]` line are joined onto it while they
+     * continue it ([continuesMediaLine]). A line with a time stamp (the next message), a
+     * block or tag line, and a run past [MEDIA_LINE_FOLD_LIMIT] lines end the message.
+     */
+    internal fun foldMediaLineBreaks(body: String): List<String> {
+        val out = mutableListOf<String>()
+        // How many more lines the last output line, a picture / video message, still takes; 0 = none.
+        var room = 0
+        for (raw in body.lines()) {
+            val line = raw.trim()
+            val joins = room > 0 && line.isNotEmpty() && splitTimePrefix(line).first == null &&
+                !line.startsWith("<") && !BARE_BLOCK_TAG.containsMatchIn(line) &&
+                continuesMediaLine(out.last(), line)
+            if (joins) {
+                out[out.lastIndex] = out.last() + (if (line.startsWith("[")) "" else " ") + line
+                room--
+            } else {
+                out += line
+                room = if (isTypedMediaLine(line)) MEDIA_LINE_FOLD_LIMIT else 0
+            }
+        }
+        return out
+    }
+
     /**
      * A reply keeps at most [MAX_INNER_PER_REPLY] inner thoughts; beyond it the words survive
      * and the thought is dropped (a model that took the notation as an every-line habit would
@@ -477,14 +778,19 @@ object WechatReplyParser {
     private const val MAX_INNER_PER_REPLY = 2
 
     /**
-     * One parsed line into the output, reading the inner-thought notation on text messages
-     * ([splitInnerThought]). A thought standing on its own line — nothing spoken, only
-     * `[内心]…` — continues the previous text message when it belongs to the same speaker
+     * One parsed line into the output, reading the inner-thought notation on text and voice
+     * messages ([splitInnerThought]). A thought standing on its own line — nothing spoken, only
+     * `[内心]…` — continues the previous text / voice message when it belongs to the same speaker
      * (a nameless line inherits them) and is dropped whole otherwise; so is a marker with
      * nothing on either side of it.
      */
     private fun addParsed(out: MutableList<ParsedLine>, parsed: ParsedLine) {
-        if (parsed.type != WX_MSG_TEXT) {
+        // 动作行负载为空也不丢：它们不走文本的噪音过滤。
+        if (parsed.action.isNotEmpty()) {
+            out += parsed
+            return
+        }
+        if (parsed.type != WX_MSG_TEXT && parsed.type != WX_MSG_VOICE) {
             out += parsed
             return
         }
@@ -492,9 +798,9 @@ object WechatReplyParser {
         when {
             spoken.isEmpty() && inner.isEmpty() -> return // a marker alone on a line: noise
             spoken.isEmpty() -> {
-                // A thought on its own line continues the previous speaker's text message.
+                // A thought on its own line continues the previous text / voice message.
                 val last = out.lastOrNull() ?: return
-                if (last.type != WX_MSG_TEXT) return
+                if (last.type != WX_MSG_TEXT && last.type != WX_MSG_VOICE) return
                 var thought = inner
                 if (parsed.sender != null && parsed.sender != last.sender) return
                 if (parsed.sender == null && last.sender != null) {
@@ -536,12 +842,53 @@ object WechatReplyParser {
      * what those blocks said. An unclosed trailing moments block goes too — the closed-pass
      * above removes whole blocks, so any opening tag left in the text is one whose closer
      * never came, and everything from it on belongs to the feed.
+     *
+     * [keepTimeTags] keeps the `<CurrentDateTime>` tags: the time-inference request reads
+     * floors with them (they are its evidence), while the phone's regular requests take the
+     * time from `{{now}}` and must not see two.
      */
-    fun stripWechat(text: String): String {
-        var out = CURRENT_TIME_TAG.replace(MOMENTS_BLOCK.replace(WECHAT_BLOCK.replace(text, ""), ""), "")
+    fun stripWechat(text: String, keepTimeTags: Boolean = false): String {
+        var out = MOMENTS_BLOCK.replace(WECHAT_BLOCK.replace(text, ""), "")
+        if (!keepTimeTags) out = CURRENT_TIME_TAG.replace(out, "")
         val unclosed = MOMENTS_OPEN.find(out)
         if (unclosed != null) out = out.substring(0, unclosed.range.first)
         return out.replace(Regex("""\n{3,}"""), "\n\n").trim()
+    }
+
+    /**
+     * A floor rewritten to carry exactly one time: every tag it had is gone first — the
+     * reader keeps the newest of several, so an appended one would be shadowed by an older
+     * tag left in place — then the new tag goes on its own line at the end. A blank floor
+     * becomes the tag alone.
+     */
+    fun floorWithTimeTag(content: String, millis: Long): String {
+        val body = removeAllTimeTags(content)
+        val tag = timeTagText(millis)
+        return if (body.isEmpty()) tag else "$body\n\n$tag"
+    }
+
+    /**
+     * [floorWithTimeTag]'s first half: the floor with every time tag taken out. A tag that
+     * stood on its own line leaves an empty line behind; the blank-line collapse and the
+     * trim clear those without touching the story text.
+     */
+    fun removeAllTimeTags(text: String): String =
+        CURRENT_TIME_TAG.replace(text, "").replace(Regex("""\n{3,}"""), "\n\n").trim()
+
+    /**
+     * The tag the phone reads ([CURRENT_TIME_TAG] / [extractCurrentTime]), in epoch millis on
+     * the phone's calendar, as one line of text — the canonical form the app writes back.
+     */
+    fun timeTagText(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        // Locale.US: the pattern is parsed back by a regex over ASCII digits, so a locale
+        // with its own digit glyphs (ar, fa…) must not format it.
+        return String.format(
+            java.util.Locale.US,
+            "<CurrentDateTime>%1$04d-%2$02d-%3$02d %4$02d:%5$02d</CurrentDateTime>",
+            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+        )
     }
 
     /** The first instant of 2001: a date before it is a slip of the pen, not a time to keep. */
@@ -636,6 +983,80 @@ object WechatReplyParser {
     }
 
     /**
+     * Whether [text] is nothing but parenthesized / bracketed action — the kind of line a
+     * video-call reply slips in place of a spoken line (`（屏幕一晃，画面切过来……）`). Such a
+     * line must carry at least one bracket segment; a bare ellipsis or emoji stays speech.
+     * Brackets may be nested; punctuation and whitespace outside them are ignored.
+     */
+    fun isActionOnlySpeech(text: String): Boolean {
+        if (text.isBlank()) return false
+        var depth = 0
+        var sawBracket = false
+        val rest = StringBuilder()
+        for (ch in text) {
+            when (ch) {
+                '（', '(', '【', '[', '{', '｛' -> { depth++; sawBracket = true }
+                '）', ')', '】', ']', '}', '｝' -> if (depth > 0) depth-- else return false
+                else -> if (depth == 0) rest.append(ch)
+            }
+        }
+        if (!sawBracket) return false
+        return rest.all { it.isWhitespace() || it in "，,。.、；;：:…~～!！?？-—\"'“”‘’" }
+    }
+
+    /**
+     * 通话回复里只有括号动作、没有台词的 `[视频通话]` 行修复：并进相邻的台词行，不留在通话里
+     * 当一条静默气泡。括号动作统一放到台词前面（有后续台词就并到那条台词开头，没有后续就并到
+     * 前一条台词开头）；整轮只有动作行时返回空列表（调用方按空回复处理）。非文本行（画面、
+     * 动作行）原样保留；动作行附带的 `[内心]` 跟文本的内心合并。
+     */
+    fun mergeActionOnlyCallLines(lines: List<ParsedLine>): List<ParsedLine> {
+        // 显式的 [视频通话·动作] 行是合法输出（2026-12-21 起 AI 可输出纯动作行），不参与合并。
+        fun isSpeech(line: ParsedLine) =
+            line.action.isEmpty() && line.act == null && line.type == WX_MSG_TEXT && !isActionOnlySpeech(line.text)
+        val out = mutableListOf<ParsedLine>()
+        val pending = mutableListOf<ParsedLine>()
+        fun actionHead() = pending.joinToString("") { it.text.trim() }
+        fun actionInner() = pending.mapNotNull { it.inner.takeIf(String::isNotBlank) }.joinToString("\n")
+        fun mergeInto(target: ParsedLine) = target.copy(
+            text = actionHead() + target.text.trimStart(),
+            inner = listOf(target.inner, actionInner()).filter { it.isNotBlank() }.joinToString("\n"),
+        )
+        for (line in lines) {
+            when {
+                line.action.isEmpty() && line.act == null && line.type == WX_MSG_TEXT && isActionOnlySpeech(line.text) -> pending += line
+                isSpeech(line) -> {
+                    if (pending.isEmpty()) out += line else {
+                        out += mergeInto(line)
+                        pending.clear()
+                    }
+                }
+                else -> out += line
+            }
+        }
+        if (pending.isNotEmpty()) {
+            val idx = out.indexOfLast { isSpeech(it) }
+            if (idx >= 0) out[idx] = mergeInto(out[idx])
+        }
+        return out
+    }
+
+    /**
+     * 通话回复是不是整轮没有一句说出口的台词：只有括号动作行和 / 或画面行。调用方据此
+     * 重试一次，避免接通首轮只剩一条动作描写或一张画面。只有 `[挂断]` 等动作行的轮次、
+     * 显式 `[视频通话·动作]` / `[视频通话·道具]` 行（合法输出）、以及带引用回复的轮次不算。
+     */
+    fun isCallReplyWithoutSpeech(lines: List<ParsedLine>): Boolean =
+        lines.isNotEmpty() && lines.none { it.action.isNotEmpty() || it.act != null } &&
+            lines.all {
+                when (it.type) {
+                    WX_MSG_IMAGE, WX_MSG_VIDEO -> true
+                    WX_MSG_TEXT -> isActionOnlySpeech(it.text)
+                    else -> false
+                }
+            }
+
+    /**
      * One body line (time stamp already removed) as a message.
      *
      * With a type tag the rest is `发送人: 内容` and the content is read per type:
@@ -647,15 +1068,53 @@ object WechatReplyParser {
      * English `[image]` / `[video]` prompt line that has no sender of its own.
      */
     private fun parseMessageLine(line: String, time: ParsedTime?): ParsedLine? {
+        // 动作行先于消息类型行判断：它们不产生消息，负载原样带走（名字列表等）。
+        val actionMatch = ACTION_TAG.find(line)
+        if (actionMatch != null) {
+            val kind = ACTION_ALIASES[actionMatch.groupValues[1].lowercase()] ?: return null
+            return ParsedLine(null, actionMatch.groupValues[2].trim(), WX_MSG_TEXT, time, action = kind)
+        }
         val tagMatch = TYPE_TAG.find(line)
         if (tagMatch != null) {
-            val type = TYPE_ALIASES[tagMatch.groupValues[1].lowercase()] ?: WX_MSG_TEXT
+            val rawTag = tagMatch.groupValues[1].lowercase()
+            val type = TYPE_ALIASES[rawTag] ?: WX_MSG_TEXT
             val split = splitSenderPrefix(line.substring(tagMatch.range.last + 1).trim())
             val content = split.second.trim()
             if (content.isEmpty()) return null
             if (type == WX_MSG_IMAGE || type == WX_MSG_VIDEO) {
                 val media = parseMedia(content, type) ?: return null
-                return ParsedLine(split.first, media.tag, media.type, time, declare = media.declare)
+                return ParsedLine(
+                    split.first, media.tag, media.type, time,
+                    declare = media.declare, xrayPrompt = media.xrayPrompt,
+                )
+            }
+            // 道具行（[视频通话·道具]）：负载是 `[prop:名]` 或 `[prop:名:次数]`；模型漏写标签
+            // 时整段内容当道具名兜底。也容忍模型把道具写成动作行（[视频通话·动作] + [prop:]）。
+            if (rawTag == "视频通话·道具" || rawTag == "视频通话·动作") {
+                val prop = PROP_TAG.find(content)
+                if (prop != null) {
+                    val name = prop.groupValues[1].trim()
+                    val count = prop.groupValues[2].takeIf { it.isNotEmpty() }?.let { ":" + it }.orEmpty()
+                    return ParsedLine(split.first, prop.value, WX_MSG_TEXT, time, act = WX_CALL_ACT_PROP_PREFIX + name + count)
+                }
+                if (rawTag == "视频通话·道具") {
+                    return ParsedLine(split.first, content, WX_MSG_TEXT, time, act = WX_CALL_ACT_PROP_PREFIX + content)
+                }
+                // 纯动作行：内容原样进上下文（一般是括号动作句），胶囊按原文渲染。
+                val body = content.replace(ANY_CLOSE_TAG, "").trim()
+                if (body.isEmpty()) return null
+                return ParsedLine(split.first, body, WX_MSG_TEXT, time, act = WX_CALL_ACT_LINE)
+            }
+            // 模型在通话里把画面行也写成台词标签（[视频通话]、[视频通话·语音] 或旧名
+            // [视频通话·文本]）：内容带 declare / 媒体标签时按画面行解析（2026-12-18 实测）。
+            if ((rawTag == "视频通话" || rawTag == "视频通话·语音" || rawTag == "视频通话·文本") &&
+                looksLikeMediaContent(content)
+            ) {
+                val media = parseMedia(content, WX_MSG_IMAGE) ?: return null
+                return ParsedLine(
+                    split.first, media.tag, media.type, time,
+                    declare = media.declare, xrayPrompt = media.xrayPrompt,
+                )
             }
             // A matching closing tag (`[/语音]`) is accepted and dropped.
             val body = content.replace(ANY_CLOSE_TAG, "").trim()
@@ -674,18 +1133,39 @@ object WechatReplyParser {
         return ParsedLine(split.first, content, WX_MSG_TEXT, time)
     }
 
+    /** Whether [content] opens with a media declare or prompt tag (a frame line, not speech). */
+    private fun looksLikeMediaContent(content: String): Boolean {
+        // 跳过台词前面的一个或多个动作中括号 [动作/神态]（2026-12-22）：它们只是显示内容，
+        // 不该因为其后的文字/标签被当成画面行。
+        var body = content
+        while (true) {
+            val actionEnd = leadingActionEnd(body)
+            if (actionEnd <= 0) break
+            body = body.substring(actionEnd).trimStart()
+        }
+        val (declare, rest) = MediaTagScanner.takeLeadingDeclare(body)
+        return declare != null || MEDIA_HEAD.containsMatchIn(rest.trimStart())
+    }
+
     /** Content of a typed line, read per message type (pictures and videos are read by [parseMedia]). */
     private fun buildTyped(type: String, sender: String?, content: String, time: ParsedTime?): ParsedLine? {
         val parts = content.split('|', '｜').map { it.trim() }
         return when (type) {
             WX_MSG_VOICE -> ParsedLine(sender, content, type, time)
             WX_MSG_REDPACKET -> {
-                // `金额元|留言`; a line with no number in front is a greeting only.
+                // `金额元|份数|留言`；份数是群聊拼手气用的，必须带「份」或「个」（`8.88元|3份|沾沾喜气`），
+                // 裸数字不算份数（留言「520」是常见彩蛋）。没有份数时留言从第二段起。
                 val amount = amountOf(parts.getOrNull(0))
+                val count = packetCountOf(parts.getOrNull(1))
                 ParsedLine(
                     sender, "", type, time,
                     amount = amount,
-                    note = (if (amount.isEmpty() && parts.size == 1) parts else parts.drop(1)).joinToString("|").trim(),
+                    count = count,
+                    note = when {
+                        amount.isEmpty() && parts.size == 1 -> parts.joinToString("|")
+                        count > 0 -> parts.drop(2).joinToString("|")
+                        else -> parts.drop(1).joinToString("|")
+                    }.trim(),
                 )
             }
             WX_MSG_TRANSFER -> {
@@ -728,6 +1208,13 @@ object WechatReplyParser {
 
     /** `66.66元` / `¥500` → "66.66" / "500"; blank when there is no number. */
     private fun amountOf(raw: String?): String = raw?.let { AMOUNT.find(it)?.value }.orEmpty()
+
+    /** `3份` / `3个` → 3；其他（含裸数字、留言）→ 0。 */
+    private fun packetCountOf(raw: String?): Int =
+        raw?.let { PACKET_COUNT.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+
+    /** 红包负载里第二段的份数写法：1~3 位数字 + 「份」或「个」。 */
+    private val PACKET_COUNT = Regex("""^(\d{1,3})\s*(?:份|个)$""")
 
     /** Split an optional leading `名字: ` off [line]; the name is null when there is none. */
     private fun splitSenderPrefix(line: String): Pair<String?, String> {

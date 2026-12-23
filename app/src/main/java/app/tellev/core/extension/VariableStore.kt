@@ -15,6 +15,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.util.concurrent.ConcurrentHashMap
 
+/** SillyTavern-compatible variable scopes. See [VariableStore]. */
+enum class VariableScope { LOCAL, GLOBAL }
+
 /**
  * Live read/write access to the current chat's `chat_metadata.variables`
  * (the LOCAL scope).  Implemented by the UI layer ([app.tellev.feature.chat.ChatViewModel])
@@ -175,14 +178,6 @@ class VariableStore(
 
     /** The full global object as extensions see it via `getVariables()`. */
     fun globalObject(): JsonObject = withGlobalState { JsonObject(global.toMap()) }
-
-    /** A template returns a complete snapshot. Preserve unrelated writes made while it ran. */
-    internal fun applyGlobalChanges(before: JsonObject, after: JsonObject) = withGlobalState {
-        requireGlobalWritable()
-        (before.keys - after.keys).forEach { global.remove(it) }
-        after.forEach { (key, value) -> if (before[key] != value) global[key] = value }
-        persistGlobal()
-    }
 
     /** Overwrite the entire global store and persist. */
     fun replaceGlobal(obj: JsonObject) = withGlobalState {

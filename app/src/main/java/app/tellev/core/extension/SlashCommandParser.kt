@@ -13,7 +13,6 @@ internal sealed interface SlashCommandToken {
         val text: String,
         val quoted: Boolean,
         val unquotedPrefixLen: Int = text.length,
-        val raw: String = text,
     ) : SlashCommandToken
     data object ClosureStart : SlashCommandToken
     data object ClosureEnd : SlashCommandToken
@@ -35,7 +34,6 @@ internal object SlashCommandParser {
         var inQuote: Char? = null
         var unquotedLen = 0
         var sawQuote = false
-        var wordStart = 0
         var i = 0
 
         fun flushWord() {
@@ -45,7 +43,6 @@ internal object SlashCommandParser {
                         text = current.toString(),
                         quoted = sawQuote && unquotedLen == 0,
                         unquotedPrefixLen = unquotedLen,
-                        raw = script.substring(wordStart, i),
                     ),
                 )
                 current.clear()
@@ -55,7 +52,6 @@ internal object SlashCommandParser {
         }
 
         while (i < script.length) {
-            if (current.isEmpty() && !sawQuote) wordStart = i
             val c = script[i]
             when {
                 inQuote != null -> {
@@ -187,17 +183,6 @@ internal object SlashCommandParser {
         private fun parseCommand(name: String): Command {
             val args = mutableListOf<Command.Arg>()
             val named = mutableMapOf<String, String>()
-            val start = pos
-            fun parsed(): Command {
-                val raw = buildString {
-                    append('/').append(name)
-                    for (index in start until pos) {
-                        val word = tokens[index] as? SlashCommandToken.Word ?: continue
-                        append(' ').append(word.raw)
-                    }
-                }
-                return Command(name, args, named, raw)
-            }
 
             while (pos < tokens.size) {
                 when (val token = tokens[pos]) {
@@ -222,10 +207,10 @@ internal object SlashCommandParser {
                         val body = parseStatements(stopOnClosureEnd = true)
                         args.add(Command.Arg.Closure(body))
                     }
-                    else -> return parsed()
+                    else -> return Command(name, args, named)
                 }
             }
-            return parsed()
+            return Command(name, args, named)
         }
     }
 

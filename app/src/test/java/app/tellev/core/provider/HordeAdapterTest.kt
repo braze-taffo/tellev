@@ -11,7 +11,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.OkHttpClient
 import okhttp3.Interceptor
 import org.junit.Assert.assertEquals
@@ -73,24 +72,6 @@ class HordeAdapterTest {
             HordeAdapter(client = client).streamGenerate(config(), request()).toList()
         }
         assertEquals("provider_network", (chunks.single() as GenerateChunk.Failed).error.code)
-    }
-
-    @Test fun malformedProgressMetadataDoesNotInterruptPolling() = runBlocking {
-        val polls = java.util.concurrent.atomic.AtomicInteger()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val body = when {
-                chain.request().url.encodedPath.endsWith("/async") -> """{"id":"job-test"}"""
-                polls.incrementAndGet() == 1 -> """{"done":false,"wait_time":{},"queue_position":[]}"""
-                else -> """{"done":true,"generations":[{"text":"done"}]}"""
-            }
-            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
-                .code(200).message("OK").body(body.toResponseBody()).build()
-        }.build()
-        val chunks = withTimeout(16_000) {
-            HordeAdapter(client = client).streamGenerate(config(), request()).toList()
-        }
-        assertEquals(2, polls.get())
-        assertEquals(GenerateChunk.Completed("done"), chunks.single())
     }
 
     private fun config() = ProviderConfig(ProviderCatalog.HORDE, "https://example.test")

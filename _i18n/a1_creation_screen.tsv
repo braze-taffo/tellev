@@ -22,6 +22,7 @@ crs_cover_change	更换封面图片
 crs_cover_failed	设置封面失败：%1$s
 crs_cover_missing_hint	尚未设置封面；JSON 可直接导出，PNG 需先选择封面。
 crs_cover_pick	选择封面图片
+crs_cover_title	角色封面
 crs_delete	删除
 crs_delete_draft_body	将删除“%1$s”的对话、原文和封面。已保存到角色列表或世界书的成品会保留。
 crs_delete_draft_title	删除创作草稿？
@@ -76,6 +77,7 @@ crs_field_title_worldbook	世界书名（可选）
 crs_field_worldbook_name	世界书名称
 crs_first_message_preview	开场正文：%1$s
 crs_frontend_hint	前端源代码会随开场消息保存。此处为隔离预览，最终仍需在 SillyTavern 和 Tellev 的真实聊天中验证。
+crs_home_intro	与独立创作 agent 对话，制作角色卡、前端或世界书。
 crs_home_title	AI 协作创作
 crs_import_failed	导入失败
 crs_import_text_file	导入文本文件
@@ -145,10 +147,12 @@ crs_world_to_card	基于世界书制作角色卡
 crs_world_to_card_hint	新建人物卡或导演卡制作会话，AI 可读取这本世界书的设定。
 crs_card_to_world	基于角色卡制作世界书
 crs_workflow_source_card	来源角色卡：%1$s
+crs_link_worldbook	关联世界书
 crs_link_worldbook_empty	暂无可关联的世界书，请先制作或导入世界书。
 crs_link_source_draft	制作草稿
 crs_link_source_saved	已保存世界书
 crs_link_worldbook_source	%1$s · %2$d 条
+crs_reference_worldbook	参考世界书：%1$s（%2$d 条）
 crs_reference_worldbook_hint	AI 可读取参考设定，合并后才会添加到角色卡中。来源世界书修改后，重新关联即可更新参考内容。
 crs_merge_worldbook	合并到角色卡
 crs_merge_worldbook_confirm	将「%1$s」的 %2$d 条参考条目合并到角色卡，并随 PNG/JSON 导出。现有条目保留，已合并的相同条目不会重复添加。

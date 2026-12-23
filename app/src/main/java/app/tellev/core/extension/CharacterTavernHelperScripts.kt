@@ -37,13 +37,10 @@ object CharacterTavernHelperScripts {
     /** Each enabled script is a separate ES module, with its own script-scope API bindings. */
     fun buildIsolatedScriptSource(character: CharacterCard, preset: app.tellev.core.model.GenerationPreset? = null): String {
         val presetCard = preset?.let { CharacterCard(id = it.id, name = it.name, raw = it.raw) }
-        val scripts = extract(character).map { it to "character" } +
-            presetCard?.let(::extract).orEmpty().map { it to "preset" }
+        val scripts = extract(character) + presetCard?.let(::extract).orEmpty()
         if (scripts.isEmpty()) return ""
         val modules = kotlinx.serialization.json.buildJsonArray {
-            scripts.forEach { (script, origin) -> add(kotlinx.serialization.json.buildJsonObject {
-                put("origin", kotlinx.serialization.json.JsonPrimitive(origin))
-                put("sourceName", kotlinx.serialization.json.JsonPrimitive(if (origin == "preset") preset?.name else character.name))
+            scripts.forEach { script -> add(kotlinx.serialization.json.buildJsonObject {
                 put("id", kotlinx.serialization.json.JsonPrimitive(script.id))
                 put("name", kotlinx.serialization.json.JsonPrimitive(script.name))
                 put("content", kotlinx.serialization.json.JsonPrimitive(script.content))
@@ -172,6 +169,8 @@ object CharacterTavernHelperScripts {
     /** True when any enabled script in the card uses ES module syntax. */
     fun hasModuleScripts(character: CharacterCard): Boolean =
         extract(character).any { isModuleScript(it.content) }
+
+    fun hasScripts(character: CharacterCard): Boolean = extract(character).isNotEmpty()
 
     private fun collect(
         element: JsonElement?,

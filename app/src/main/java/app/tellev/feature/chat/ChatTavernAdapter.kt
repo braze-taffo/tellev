@@ -10,7 +10,6 @@ import app.tellev.core.extension.ExtensionPermissionManager
 import app.tellev.core.extension.LocalVariableBackend
 import app.tellev.core.extension.MessageVariableBackend
 import app.tellev.core.extension.RuntimeToken
-import app.tellev.core.extension.ScriptModulesFailed
 import app.tellev.core.extension.StEventCatalog
 import app.tellev.core.extension.applyTavernChatMessages
 import app.tellev.core.i18n.S
@@ -25,10 +24,12 @@ import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.provider.ProviderConfigPersistence
 import app.tellev.core.storage.StDataStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -36,8 +37,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -249,14 +252,13 @@ internal object ChatTavernAdapter {
                 it != ExtensionPermission.ProviderRequest && it != ExtensionPermission.Secrets
             }
             permissionManager.grantAll(extensionId, safePerms)
-            val handle = extensionHost.load(manifest, scriptSource)
+            extensionHost.load(manifest, scriptSource)
             onLoadedIdChanged(extensionId)
             emitStEvent(extensionHost, StEventCatalog.APP_INITIALIZED)
             emitStEvent(extensionHost, StEventCatalog.APP_READY)
-            if (handle.scriptFailures.isNotEmpty()) onError(handle.scriptFailures.joinToString("\n", limit = 3))
         }.onFailure { e ->
             if (e is kotlinx.coroutines.CancellationException) throw e
-            onError(if (e is ScriptModulesFailed) e.message.orEmpty() else UiStrings.get(S.chtav_script_load_failed, e.message))
+            onError(UiStrings.get(S.chtav_script_load_failed, e.message))
         }
     }
 
@@ -580,7 +582,7 @@ internal object ChatTavernAdapter {
         promptEngine: PromptEngine,
         dataStore: StDataStore,
         characterScriptJob: Job?,
-        loadedCharacterScriptExtensionId: () -> String?,
+        loadedCharacterScriptExtensionId: String?,
         messageActions: ChatMessageActions,
         onDeleteMessage: (Int) -> Unit,
         onSendMessage: (String) -> Boolean,
@@ -598,9 +600,7 @@ internal object ChatTavernAdapter {
                         characterScriptJob?.join()
                         sessionRuntime.requireMessageRuntime(token, uiState.value.currentSession?.id)
                         val runtime = extensionHost as? app.tellev.core.extension.WebViewJsExtensionHost ?: error("MVU runtime unavailable")
-                        // Loading publishes the owner during join. A pre-join snapshot
-                        // can still be null on the first request from a fresh page.
-                        val owner = loadedCharacterScriptExtensionId() ?: error("Character scripts are not ready")
+                        val owner = loadedCharacterScriptExtensionId ?: error("Character scripts are not ready")
                         val expression = if (operation == "mvuReady") "window.__tellevReady().then(()=>{if(!window.Mvu)throw Error('MVU is not initialized');return window.Mvu.events})"
                         else {
                             val method = payload["method"]?.jsonPrimitive?.content ?: error("Missing MVU method")
@@ -615,7 +615,7 @@ internal object ChatTavernAdapter {
                         val messages = applyTavernChatMessages(session.messages, updates)
                         // MVU's init writes the greeting's swipes_data while the chat is one floor old.
                         val next = if (rebuildsGreetingSwipes(updates, session.messages.size)) {
-                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId())
+                            messageActions.withScriptRebuiltGreeting(session, session.copy(messages = messages), uiState.value, loadedCharacterScriptExtensionId)
                         } else session.copy(messages = messages)
                         sessionRuntime.persistSessionMutation(session, next) { updated ->
                             uiState.update { if (it.currentSession?.id == updated.id) it.copy(currentSession = updated, messages = updated.messages) else it }

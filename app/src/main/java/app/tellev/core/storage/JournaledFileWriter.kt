@@ -104,16 +104,6 @@ class JournaledFileWriter(
         receipt
     }
 
-    /** Redact an archived pre-migration snapshot without touching the live file or recovery records. */
-    internal fun redactOriginal(target: Path, redact: (String) -> String) = synchronized(lock) {
-        val backup = journal.resolve(key(checked(target)) + ".original")
-        if (backup.exists()) {
-            val old = backup.readText()
-            val redacted = redact(old)
-            if (redacted != old) atomicWrite(backup, redacted.toByteArray())
-        }
-    }
-
     /** Call at bootstrap, before exposing any data. A conflict is reported, never guessed away. */
     fun recover(): List<Receipt> = synchronized(lock) {
         if (!journal.exists()) return@synchronized emptyList()

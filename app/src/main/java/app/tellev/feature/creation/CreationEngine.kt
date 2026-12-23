@@ -157,7 +157,7 @@ internal fun visibleCreationStream(raw: String, providerReasoning: String): Crea
         return CreationStreamUpdate(UiStrings.get(S.creng_phase_receiving_draft), parts.body, parts.reasoning,
             assistantMessage = proseWithoutToolBlocks(parts.body))
     }
-    val opening = Regex("""^\s*<(think|reasoning)>""", RegexOption.IGNORE_CASE).find(raw)
+    val opening = MessageReasoning.openTag.find(raw)
     if (opening != null && (parts.status == "ambiguous" || parts.status == "unclosed")) {
         val inlineReasoning = raw.substring(opening.range.last + 1)
         return CreationStreamUpdate(UiStrings.get(S.creng_phase_model_thinking), reasoning = listOf(providerReasoning, inlineReasoning)

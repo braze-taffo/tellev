@@ -38,69 +38,6 @@ class CharacterScriptWebViewTest {
     }
 
     @Test
-    fun customCommandsSurviveSiblingFailureAndRetireWithRuntime() = runBlocking {
-        val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
-        val id = "commands-${UUID.randomUUID()}"
-        val manifest = ExtensionManifest(id = id, version = "character-card")
-        val scripts = buildJsonArray {
-            fun module(name: String, origin: String, source: String) = buildJsonObject {
-                put("origin", JsonPrimitive(origin))
-                put("sourceName", JsonPrimitive("Fixture"))
-                put("id", JsonPrimitive(name))
-                put("name", JsonPrimitive(name))
-                put("content", JsonPrimitive(source))
-            }
-            add(module("first", "character", """
-                const { SlashCommand, SlashCommandParser } = SillyTavern.getContext();
-                SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-                    name: "prefix", aliases: ["pfx"],
-                    callback: async (args, value) => { await Promise.resolve(); return args.label + ":" + value; }
-                }));
-                eventOn("probe", () => { parent.hits = (parent.hits || 0) + 1; });
-            """))
-            add(module("broken", "preset", """
-                SillyTavern.SlashCommandParser.addCommand("retired", () => "leak");
-                eventOn("probe", () => { parent.hits = 999; });
-                throw Error("broken fixture");
-            """))
-            add(module("last", "preset", """
-                registerSlashCommand("last-command", () => "after");
-                registerSlashCommand("never-resolves", () => new Promise(() => {}));
-                registerSlashCommand("reject-command", async () => { throw Error("fixture rejection"); });
-                parent.bootResult = await triggerSlash('/echo hi | /pfx label=test | /upper');
-            """))
-        }
-        try {
-            val result = host.load(manifest, "export {}; await window.__tellevLoadScripts($scripts);")
-            org.junit.Assert.assertTrue(result.scriptFailures.toString(), result.scriptFailures.single().contains("broken fixture"))
-            assertEquals("true", host.evaluateRuntime(id, "window.bootResult === 'TEST:HI'"))
-            assertEquals("A B:VALUE", host.executeStScript("""/echo value | /prefix label="a b" | /upper""").output)
-            assertEquals("after", host.executeStScript("/last-command").output)
-            assertEquals(false, host.executeStScript("/retired").handled)
-            val failed = host.executeStScript("/reject-command | /echo ignored")
-            assertEquals(false, failed.handled)
-            org.junit.Assert.assertTrue(failed.metadata.toString().contains("fixture rejection"))
-            host.emit(ExtensionEvent(name = "probe"))
-            assertEquals("1", host.evaluateRuntime(id, "window.hits"))
-            val timeout = host.executeStScript("/never-resolves | /echo ignored")
-            assertEquals(false, timeout.handled)
-            org.junit.Assert.assertTrue(timeout.metadata.toString().contains("timed out"))
-            val waiting = async { host.executeStScript("/never-resolves") }
-            delay(250)
-            host.load(manifest, "export {};")
-            assertEquals(false, withTimeout(3000) { waiting.await() }.handled)
-            assertEquals(false, host.executeStScript("/pfx label=test hello").handled)
-            assertEquals(false, host.executeStScript("/last-command").handled)
-            val failure = runCatching {
-                host.load(manifest, "export {}; await window.__tellevLoadScripts([${scripts[1]}]);")
-            }.exceptionOrNull()
-            org.junit.Assert.assertTrue(failure.toString(), failure is ScriptModulesFailed)
-            assertEquals(null, host.capabilityToken(id))
-        } finally { host.unload(id) }
-    }
-
-    @Test
     fun nativeMutableGenerationEventsReturnEditsAcrossChildFramesAndRuntimes() = runBlocking {
         val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
         val host = graph.extensionHost as WebViewJsExtensionHost
@@ -152,32 +89,6 @@ class CharacterScriptWebViewTest {
             assertEquals("true", host.evaluateRuntime(id, "window.reloaded"))
         } finally {
             host.unload(id)
-        }
-    }
-
-    @Test fun settingsApiUpdatesAlreadyLoadedRuntime() = runBlocking {
-        val graph = TellevGraph.create(InstrumentationRegistry.getInstrumentation().targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
-        val id = "settings-test-${UUID.randomUUID()}"
-        val original = graph.extensionSettingsStore.readEjsTemplateSettings()
-        try {
-            host.load(ExtensionManifest(id = id), "window.testInstance = 'same';")
-            val request = VirtualApiRequest("POST", "/api/settings/save",
-                body = """{"EjsTemplate":{"enabled":${!original.enabled}}}""")
-            assertEquals(200, graph.apiRouter.route(request).status)
-            withTimeout(5_000) {
-                while (host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled") != (!original.enabled).toString()) {
-                    delay(30)
-                }
-            }
-            assertEquals("true", host.evaluateRuntime(id, "window.testInstance === 'same'"))
-            assertEquals(!original.enabled, graph.extensionSettingsStore.readEjsTemplateSettings().enabled)
-            host.unload(id)
-            host.load(ExtensionManifest(id = id), "export {};")
-            assertEquals((!original.enabled).toString(), host.evaluateRuntime(id, "EjsTemplate.getFeatures().enabled"))
-        } finally {
-            host.unload(id)
-            graph.applyEjsTemplateSettings(original)
         }
     }
 

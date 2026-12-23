@@ -68,8 +68,9 @@ data class DshPalette(
     // Compose 无廉价 backdrop-blur，取等效高不透明近似（亮 F8F9FA / 暗 43454A）。
     val menuSurface: Color,
     // 上下文分段条（ContextMeter.module.css:121-132 字面值）：
-    // System neutral-bluish-400 / Messages blue-450 rgb(77,147,248)
+    // System neutral-bluish-400 / Tools 紫 rgb(167,139,250) / Messages blue-450 rgb(77,147,248)
     val segSystem: Color,
+    val segTools: Color,
     val segMessages: Color,
     /** bre 思考滑杆渐变（dsh-work styles.ts 100deg 五段，非官方宿主 token）。 */
     val trackDark: List<Color>,
@@ -104,6 +105,7 @@ val DshLightPalette = DshPalette(
     statusIdle = Color(0xFFD4D4D4),         // neutral-300
     menuSurface = Color(0xFFF8F9FA),
     segSystem = Color(0xFFADB2B8),          // neutral-bluish-400
+    segTools = Color(0xFFA78BFA),           // rgb(167,139,250)
     segMessages = Color(0xFF4D93F8),        // blue-450 rgb(77,147,248)
     trackDark = listOf(
         Color(0xFF03040A), Color(0xFF071126), Color(0xFF101D4C),
@@ -140,6 +142,7 @@ val DshDarkPalette = DshPalette(
     statusIdle = Color(0xFF545557),
     menuSurface = Color(0xFF43454A),
     segSystem = Color(0xFFADB2B8),
+    segTools = Color(0xFFA78BFA),
     segMessages = Color(0xFF4D93F8),
     trackDark = DshLightPalette.trackDark,
 )
@@ -150,12 +153,14 @@ val LocalDshPalette = staticCompositionLocalOf { DshLightPalette }
 /**
  * dsh token 门面（全部 @Composable 读取）。绘制层（Canvas/DrawScope）不是
  * composable 作用域，取值要先在 composable 里提出来再传进 draw lambda。
- * 圆角体系：sm8 / md12 / lg16 / panel28（base.css:16-21）。
+ * 圆角体系：xs4 / sm8 / md12 / lg16 / xl20 / panel28（base.css:16-21）。
  */
 object Dsh {
+    const val RADIUS_XS = 4
     const val RADIUS_SM = 8
     const val RADIUS_MD = 12
     const val RADIUS_LG = 16
+    const val RADIUS_XL = 20
     const val RADIUS_PANEL = 28
 
     val palette: DshPalette
@@ -170,12 +175,14 @@ object Dsh {
     val userBubble: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.userBubble
     val inputMajor: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.inputMajor
     val selector: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.selector
+    val composerBg: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.inputMajor
     val hover: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.hover
 
     val textPrimary: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.textPrimary
     val textSecondary: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.textSecondary
     val textTertiary: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.textTertiary
     val textCaption: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.textCaption
+    val textDimmed: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.textCaption
 
     val borderL1: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.borderL1
     val borderL2: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.borderL2
@@ -184,6 +191,7 @@ object Dsh {
 
     val blue: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.blue
     val sendBlue: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.sendBlue
+    val effortBlue: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.blue
     val blue400: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.blue400
     val errorPrimary: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.errorPrimary
 
@@ -194,6 +202,7 @@ object Dsh {
     val menuSurface: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.menuSurface
 
     val segSystem: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.segSystem
+    val segWorld: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.segTools
     val segMessages: Color @Composable @ReadOnlyComposable get() = LocalDshPalette.current.segMessages
 
     val trackDark: List<Color> @Composable @ReadOnlyComposable get() = LocalDshPalette.current.trackDark
@@ -257,7 +266,7 @@ internal val DshTypography = Typography(
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
 )
 
-/** dsh 圆角体系（base.css:16-21）：sm8 / md12 / lg16 / panel28。 */
+/** dsh 圆角体系（base.css:16-21）：xs4 / sm8 / md12 / lg16 / xl20 / panel28。 */
 internal val DshShapes = Shapes(
     extraSmall = RoundedCornerShape(Dsh.RADIUS_MD.dp),
     small = RoundedCornerShape(Dsh.RADIUS_SM.dp),

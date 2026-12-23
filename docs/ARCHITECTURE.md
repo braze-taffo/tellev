@@ -7,7 +7,7 @@
 - Data compatibility uses SillyTavern file formats as the source of truth.
 - SQLite/Room may be added only as a rebuildable index/cache.
 - Third-party frontend extensions run in an isolated JS host and talk through bridges.
-- Node server plugins are not executed in-process. There is currently no in-app plugin runtime bridge (the early `NativePluginApi` placeholder has been removed); any future plugin support must be permissioned and explicit.
+- Node server plugins are not executed in-process. They must be ported to `NativePluginApi`.
 - Public releases must remain AGPL-3.0 and clearly attribute SillyTavern.
 
 ## Layers
@@ -39,12 +39,10 @@ Preserve unknown fields in `raw`.
 
 `PromptEngine` converts app state into provider-ready prompt messages.
 
-`DefaultPromptEngine` is the full SillyTavern-style assembler: macros and
-per-scope variables, instruct/context templates, lorebook activation and
-injection positions, depth/system/post-history prompts, group chat ordering,
-token-budget trimming, extension-injected prompts, EJS template processing,
-OpenAI preset behaviors, and Normal/Display/Prompt regex stages. Keep new prompt
-assembly behavior inside this layer rather than in UI or provider code.
+`DefaultPromptEngine` is deliberately small. Future work must port SillyTavern
+prompt assembly behavior here: lorebook depth, insertion order, instruct mode,
+reasoning blocks, tool calling, macros, group chat ordering, and tokenizer-aware
+budgeting.
 
 ### Provider Layer
 
@@ -59,12 +57,9 @@ Adapters should normalize:
 - retryable errors
 - provider-specific preset fields
 
-`OpenAiCompatibleAdapter` is one concrete adapter among many. The registry also
-ships chat adapters for Anthropic, Gemini, OpenRouter, Azure OpenAI, Ollama,
-Kobold, KoboldCpp, TextGen, llama.cpp server, NovelAI, Horde, and generic
-OpenAI-compatible endpoints, plus ComfyUI, NovelAI image, generic image, speech,
-and Google translation adapters. New providers should follow the same
-`ProviderAdapter` contract and normalize the same fields.
+`OpenAiCompatibleAdapter` is the first concrete adapter and should become the
+template for Anthropic, Gemini, OpenRouter, Kobold, TextGen, Ollama, NovelAI,
+Horde, image, speech, translation, search, and vector providers.
 
 ### Extension Layer
 
@@ -109,8 +104,8 @@ Out of scope (do not assume these work):
   Only script-style extensions are supported — character-card scripts
   that depend on Tailwind classes, Vue components, or `toastr` will not
   render correctly.
-- **Per-scope variables** (character, preset, script, extension) in extension
-  scripts beyond the local/global/message scopes wired through the host.
+- **Per-scope variables** (character, preset, chat, message, script,
+  extension).  Currently only a global variable scope is implemented.
 - Arbitrary Node server plugins
 - Direct filesystem access from JS
 - Non-`/api` network fetches (blocked by CSP)
@@ -125,10 +120,8 @@ real `load` / `unload` through the host.
 
 ### Plugin Layer
 
-Not implemented. The earlier `NativePluginApi` placeholder has been removed;
-the app has no in-process native plugin API and does not execute Node server
-plugins. If plugin support is introduced later, it must stay permissioned and
-explicit — do not add arbitrary code execution.
+`NativePluginApi` is the replacement for server-side Node plugins. It must stay
+permissioned and explicit. Do not add arbitrary code execution.
 
 ## Data Root
 

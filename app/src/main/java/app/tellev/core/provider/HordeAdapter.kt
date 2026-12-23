@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -168,6 +169,7 @@ class HordeAdapter(
         } finally {
             submitCallGuard.complete()
         }
+        submitCallGuard.complete()
 
         // Step 2: Poll for completion
         val maxAttempts = 120 // 10 minutes at 5-second intervals
@@ -246,6 +248,11 @@ class HordeAdapter(
                             }
                             return@flow
                         }
+
+                        // Still processing - emit a status update as empty delta (optional)
+                        val waitTime = statusObj["wait_time"]?.jsonPrimitive?.contentOrNull
+                        val queuePosition = statusObj["queue_position"]?.jsonPrimitive?.contentOrNull
+                        // Could emit a progress indicator here if needed
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e

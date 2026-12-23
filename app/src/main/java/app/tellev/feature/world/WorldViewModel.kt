@@ -382,6 +382,12 @@ class WorldViewModel(
         }
     }
 
+    fun clearSelectedEntry() {
+        selectionVersion++
+        selectionJob?.cancel()
+        _uiState.update { it.copy(selectedEntry = null) }
+    }
+
     fun saveEntry(bookId: String, entry: WorldBookEntry, onSaved: (() -> Unit)? = null) {
         if (_uiState.value.selectedBook?.id != bookId) {
             _uiState.update { it.copy(error = UiStrings.get(S.wbvm_save_context_changed)) }

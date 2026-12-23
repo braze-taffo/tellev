@@ -130,6 +130,7 @@ extvm_manifest_not_found	未找到扩展清单：%1$s
 extvm_client_version_too_low	扩展 %1$s 要求客户端版本 ≥ %2$s，当前 tellev 版本更低
 extvm_toggle_failed	扩展切换失败：%1$s
 extvm_regex_script_not_found	未找到正则脚本：%1$s
+extvm_regex_toggle_failed	更新正则开关失败：%1$s
 extvm_permission_request_failed	权限请求处理失败：%1$s
 extvm_builtin_th_name	酒馆助手兼容
 extvm_builtin_th_desc	SillyTavern 事件总线、getContext、TavernHelper、fetch /api/* 桥与角色卡脚本运行

@@ -38,16 +38,7 @@
   window.getVariables = variables;
   window.getAllVariables = variables;
   window.getCurrentMessageId = function() { return TellevMessage.getCurrentMessageId(); };
-  function executeSlashCommandsWithOptions(text) {
-    return request('triggerSlash', { script: String(text || '') });
-  }
-  window.executeSlashCommands = window.executeSlashCommandsWithOptions = executeSlashCommandsWithOptions;
-  window.triggerSlash = async function(text) {
-    const result = await executeSlashCommandsWithOptions(text);
-    if (result && result.isError) throw Error(result.errorMessage || 'Slash command failed');
-    return result?.pipe ?? '';
-  };
-  window.triggerSlashWithResult = window.triggerSlash;
+  window.triggerSlash = function(text) { return request('triggerSlash', { script: String(text || '') }); };
   window.getLorebooks = function() { return request('getLorebooks', {}); };
   window.createLorebook = function(name) { return request('createLorebook', { name: String(name || '') }); };
   window.createLorebookEntry = function(name, entry) { return request('createLorebookEntry', { name: String(name || ''), entry: entry || {} }); };
@@ -61,7 +52,6 @@
   window.TavernHelper.getVariables = variables;
   window.TavernHelper.getAllVariables = variables;
   window.TavernHelper.triggerSlash = window.triggerSlash;
-  window.TavernHelper.triggerSlashWithResult = window.triggerSlash;
   window.TavernHelper.getLorebooks = window.getLorebooks;
   window.TavernHelper.createLorebook = window.createLorebook;
   window.TavernHelper.createLorebookEntry = window.createLorebookEntry;
@@ -361,9 +351,9 @@
     st.getContext = function() {
       var context = snapshot.apply(this, arguments) || {};
       if (typeof context.executeSlashCommands !== 'function' && typeof window.triggerSlash === 'function') {
-        context.executeSlashCommands = executeSlashCommandsWithOptions;
-        context.executeSlashCommandsWithOptions = executeSlashCommandsWithOptions;
-        context.triggerSlash = window.triggerSlash;
+        context.executeSlashCommands = function(commands) { return window.triggerSlash(commands); };
+        context.executeSlashCommandsWithOptions = context.executeSlashCommands;
+        context.triggerSlash = context.executeSlashCommands;
       }
       return context;
     };

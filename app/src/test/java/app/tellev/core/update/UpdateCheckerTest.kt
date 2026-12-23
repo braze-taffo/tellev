@@ -58,18 +58,18 @@ class UpdateCheckerTest {
               "tag_name": "v1.4.1",
               "name": "v1.4.1 - 修复",
               "body": "修复了一些问题",
-              "html_url": "https://github.com/braze-taffo/tellev/releases/tag/v1.4.1",
+              "html_url": "https://github.com/4312311/tellev/releases/tag/v1.4.1",
               "published_at": "2026-07-28T00:00:00Z",
               "assets": [
                 {
                   "name": "checksums.txt",
-                  "browser_download_url": "https://github.com/braze-taffo/tellev/releases/download/v1.4.1/checksums.txt",
+                  "browser_download_url": "https://github.com/4312311/tellev/releases/download/v1.4.1/checksums.txt",
                   "size": 128,
                   "content_type": "text/plain"
                 },
                 {
                   "name": "tellev-1.4.1.apk",
-                  "browser_download_url": "https://github.com/braze-taffo/tellev/releases/download/v1.4.1/tellev-1.4.1.apk",
+                  "browser_download_url": "https://github.com/4312311/tellev/releases/download/v1.4.1/tellev-1.4.1.apk",
                   "size": 4400000,
                   "content_type": "application/vnd.android.package-archive",
                   "digest": "sha256:abc123"
@@ -98,7 +98,7 @@ class UpdateCheckerTest {
               "assets": [
                 {
                   "name": "app-release.apk",
-                  "browser_download_url": "https://github.com/braze-taffo/tellev/releases/download/1.5.0/app-release.apk",
+                  "browser_download_url": "https://github.com/4312311/tellev/releases/download/1.5.0/app-release.apk",
                   "size": 4500000,
                   "content_type": "application/vnd.android.package-archive"
                 }

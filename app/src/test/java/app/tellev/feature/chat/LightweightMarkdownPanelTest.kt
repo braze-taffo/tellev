@@ -45,8 +45,6 @@ class LightweightMarkdownPanelTest {
         assertTrue(markdown.contains("<div id=\"tellev-md-root\"><!--TELLEV_MD_START-->$body<!--TELLEV_MD_END--></div>"))
         assertTrue(markdown.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no\">"))
         assertEquals(hostStyle(frontend), hostStyle(markdown))
-        assertTrue(frontend.contains("/fontawesome/icons.css"))
-        assertFalse(markdown.contains("/fontawesome/icons.css"))
         for (name in listOf("globals.js", "message-host.js", "chat.js", "message.js")) {
             assertTrue(frontend.contains("/compat/$name"))
             assertFalse(markdown.contains("/compat/$name"))

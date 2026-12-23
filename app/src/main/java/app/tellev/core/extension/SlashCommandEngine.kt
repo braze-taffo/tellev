@@ -1,8 +1,5 @@
 package app.tellev.core.extension
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runBlocking
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -11,8 +8,10 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Supports a practical subset of SillyTavern's STScript syntax:
  * - `/command arg1 arg2 key=value "quoted arg"`
- * - Pipe: `|` passes output to `{{pipe}}` or fills a missing positional value.
- * - Extension callbacks run at the same stage as built-ins, including in closures.
+ * - Pipe: `|` passes the previous command's output as the next command's
+ *   input (appended to its arguments).
+ * - `|>` injects pipe input at the `{{pipe}}` placeholder in the next
+ *   command's argument list.
  * - Line comments: `// ...`
  * - Named arguments: `key=value` (parsed into [Command.namedArgs]).
  *
@@ -52,7 +51,6 @@ class SlashCommandEngine(
      * leaves a trace.
      */
     private val onUnimplementedCommand: ((String) -> Unit)? = null,
-    private val dispatchExtension: (suspend (Command, String) -> Result?)? = null,
 ) {
 
     private val reportedStubs = Collections.newSetFromMap(
@@ -67,7 +65,7 @@ class SlashCommandEngine(
         onUnimplementedCommand = onUnimplementedCommand,
         reportedStubs = reportedStubs,
         executeLines = ::executeLines,
-        executeScript = ::executeAsync,
+        executeScript = ::execute,
     )
 
     data class RegisteredCommandRef(
@@ -78,7 +76,6 @@ class SlashCommandEngine(
         val name: String,
         val args: List<Arg>,
         val namedArgs: Map<String, String>,
-        val rawInput: String = "",
     ) {
         /** A command argument: plain text or a parsed `{: ... :}` closure. */
         sealed interface Arg {
@@ -132,13 +129,6 @@ class SlashCommandEngine(
      * (possibly spanning lines) are parsed as first-class arguments.
      */
     fun execute(scriptText: String): Result {
-        // Synchronous API for standalone built-in callers only. A WebView callback
-        // must always suspend so the main looper can service evaluateJavascript.
-        check(dispatchExtension == null) { "Use executeAsync for extension commands" }
-        return runBlocking { executeAsync(scriptText) }
-    }
-
-    suspend fun executeAsync(scriptText: String): Result {
         val tokens = SlashCommandParser.tokenizeScript(scriptText)
         val lines = SlashCommandParser.ScriptParser(tokens).parseStatements(stopOnClosureEnd = false)
         // Nothing parsed as a command (empty text, or plain prose): report it
@@ -151,7 +141,7 @@ class SlashCommandEngine(
         return if (result.isBreak) Result.abort() else result
     }
 
-    private suspend fun executeLines(lines: List<List<Command>>): Result {
+    private fun executeLines(lines: List<List<Command>>): Result {
         var lastResult = Result.ok()
         for (line in lines) {
             lastResult = executeLine(line)
@@ -160,19 +150,12 @@ class SlashCommandEngine(
         return lastResult
     }
 
-    private suspend fun executeLine(line: List<Command>): Result {
+    private fun executeLine(line: List<Command>): Result {
         var pipeInput = ""
         var result = Result.ok()
         for ((index, cmd) in line.withIndex()) {
-            currentCoroutineContext().ensureActive()
             val piped = if (index > 0) SlashCommandParser.applyPipe(cmd, pipeInput) else cmd
-            val expanded = SlashCommandParser.expandMacros(piped, macroExpander)
-            result = builtins.execute(expanded)
-            if (!result.handled && !result.isError) {
-                result = dispatchExtension?.invoke(expanded, pipeInput) ?: result
-                // An unknown stage must not feed a diagnostic string into a later write.
-                if (!result.handled) return result.copy(isError = true, errorMessage = result.output)
-            }
+            result = builtins.execute(SlashCommandParser.expandMacros(piped, macroExpander))
             if (result.isAborted || result.isError || result.isBreak) return result
             pipeInput = result.output
         }

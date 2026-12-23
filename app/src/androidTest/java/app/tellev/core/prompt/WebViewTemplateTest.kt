@@ -17,15 +17,9 @@ class WebViewTemplateTest {
     @Test fun realChromiumEvaluatesAsyncEjsWithBundledDependencies() = runBlocking {
         val evaluator = WebViewTemplateEvaluator(InstrumentationRegistry.getInstrumentation().targetContext)
         val result = evaluator.evaluateAsync(buildJsonObject {
-            put("template", "<% const n = await Promise.resolve(21); setvar('answer', n * 2);" +
-                " setvar('localAnswer', n * 2, {scope: 'local'}); %><%= getvar('answer') %>")
+            put("template", "<% const n = await Promise.resolve(21); setvar('answer', n * 2); %><%= getvar('answer') %>")
         })
         assertEquals("42", result["content"]!!.jsonPrimitive.content)
-        val message = result.getValue("message").jsonObject
-        val local = result.getValue("local").jsonObject
-        assertEquals(42, message.getValue("answer").jsonPrimitive.int)
-        assertEquals(42, local.getValue("localAnswer").jsonPrimitive.int)
-        assertEquals(null, local["answer"])
-        assertEquals(null, message["localAnswer"])
+        assertEquals(42, result["local"]!!.jsonObject["answer"]!!.jsonPrimitive.int)
     }
 }

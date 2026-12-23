@@ -5,6 +5,7 @@ import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.TellevError
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -168,7 +169,7 @@ class ComfyUiAdapter(
         // The request is built inside runCatching: a malformed base URL must surface
         // as an unavailable status instead of crashing the caller.
         return runCatching {
-            val request = config.requestBuilder()
+            val request = Request.Builder()
                 .url(config.endpoint("/system_stats"))
                 .get()
                 .build()
@@ -186,7 +187,7 @@ class ComfyUiAdapter(
 
     override suspend fun listModels(config: ProviderConfig): List<ProviderModel> {
         return runCatching {
-            val request = config.requestBuilder()
+            val request = Request.Builder()
                 .url(config.endpoint("/object_info"))
                 .get()
                 .build()
@@ -370,10 +371,11 @@ class ComfyUiAdapter(
 
     /** Submits the rendered workflow; returns the prompt id, or null when the server did not provide one. */
     private suspend fun submitWorkflow(config: ProviderConfig, body: String): String? {
-        val request = config.requestBuilder()
+        val request = Request.Builder()
             .url(config.endpoint("/prompt"))
             .post(body.toRequestBody(JSON))
             .header("Content-Type", "application/json")
+            .apply { config.headers.forEach { (name, value) -> header(name, value) } }
             .build()
 
         return client.newCall(request).executeCancellable { response ->
@@ -417,7 +419,7 @@ class ComfyUiAdapter(
             }
             delay(POLL_INTERVAL_MS)
 
-            val request = config.requestBuilder()
+            val request = Request.Builder()
                 .url(config.endpoint("/history/$promptId"))
                 .get()
                 .build()
@@ -479,9 +481,10 @@ class ComfyUiAdapter(
             .addQueryParameter("subfolder", image.subfolder)
             .addQueryParameter("type", image.type)
             .build()
-        val request = config.requestBuilder()
+        val request = Request.Builder()
             .url(url)
             .get()
+            .apply { config.headers.forEach { (name, value) -> header(name, value) } }
             .build()
 
         return client.newCall(request).executeCancellable { response ->
@@ -514,10 +517,6 @@ class ComfyUiAdapter(
         }
         UiStrings.get(S.comfy_error_execution)
     }.getOrDefault(UiStrings.get(S.comfy_error_execution))
-
-    private fun ProviderConfig.requestBuilder() = Request.Builder().apply {
-        this@requestBuilder.headers.forEach { (name, value) -> header(name, value) }
-    }
 
     private fun ProviderConfig.endpoint(path: String): String =
         baseUrl.trimEnd('/') + path
@@ -604,7 +603,7 @@ class ComfyUiAdapter(
      */
     private suspend fun fetchComboOptions(config: ProviderConfig, nodeClass: String, inputName: String): List<String> {
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val request = config.requestBuilder()
+            val request = Request.Builder()
                 .url(config.endpoint("/object_info/$nodeClass"))
                 .get()
                 .build()

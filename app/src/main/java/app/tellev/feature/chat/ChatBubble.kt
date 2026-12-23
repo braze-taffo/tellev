@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -676,26 +677,11 @@ internal fun ChatBubbleImage(file: java.io.File) {
             .clickable { showFull = true },
     )
     if (showFull) {
-        Dialog(
-            onDismissRequest = { showFull = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { showFull = false },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(file)
-                        .size(coil.size.SizeResolver(decodeBudget))
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        // 全屏查看不做解码预算：捏合放大后按预算解码的小图会糊，按原始尺寸解码。
+        FullscreenImageViewer(
+            imageRequest = ImageRequest.Builder(context).data(file).build(),
+            contentDescription = null,
+            onDismiss = { showFull = false },
+        )
     }
 }

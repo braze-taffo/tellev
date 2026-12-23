@@ -1,10 +1,6 @@
 # tellev Dependency Report
 Generated: 2026-08-25
 
-Chat HTML uses @fortawesome/fontawesome-free 6.5.2 (npm). The local stylesheet
-combines fontawesome, solid, regular and brands with relative WOFF2 URLs only.
-See [Font Awesome Free licenses](app/src/main/assets/fontawesome/LICENSE.txt).
-
 - androidx.activity:activity-compose:1.10.1
 - androidx.compose.material3:material3:1.3.1
 - androidx.compose.material:material-icons-extended:1.7.6

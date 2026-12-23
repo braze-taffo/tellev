@@ -135,7 +135,7 @@ internal class MediaGenEditState(
     var cropAspectLocked by mutableStateOf(false)
 
     suspend fun load() {
-        settings = store.loadForEdit()
+        settings = store.load()
     }
 
     suspend fun save() {
@@ -171,10 +171,7 @@ internal class MediaGenEditState(
         if (url.isBlank() || comfyConnecting) return
         comfyConnecting = true
         comfyStatusText = UiStrings.get(S.mediagen_fetching, "")
-        val config = ProviderConfig(
-            providerType = ProviderCatalog.COMFYUI, baseUrl = url,
-            headers = app.tellev.core.media.comfyAuthHeaders(cur.activePreset()?.comfyAuth.orEmpty()),
-        )
+        val config = ProviderConfig(providerType = ProviderCatalog.COMFYUI, baseUrl = url)
         val lists = try {
             kotlinx.coroutines.withTimeout(cur.fetchTimeoutSec * 1000L) {
                 adapter.fetchConnectionLists(config)
@@ -188,12 +185,13 @@ internal class MediaGenEditState(
         }
         comfyConnecting = false
         if (lists.failures.size == FETCH_LIST_COUNT) {
-            if (cur.comfyListCache?.url == url) update { it.copy(comfyListCache = null) }
+            if (cur.comfyListCache?.url == url) updatePreset { it.copy(comfyListCache = null) }
             comfyStatusText = "✗ " + UiStrings.get(S.mediagen_connect_failed, firstFailure(lists))
             onNotify(UiStrings.get(S.mediagen_connect_failed, firstFailure(lists)))
             return
         }
         // Merge: refreshed lists replace their cache entries; failed categories keep old values.
+        // Cache lives on the active preset alongside its URL (连接信息随档).
         val old = cur.comfyListCache?.takeIf { it.url == url }
         val cache = ComfyListCache(
             url = url,
@@ -204,7 +202,7 @@ internal class MediaGenEditState(
             loras = lists.loras.ifEmpty { old?.loras.orEmpty() },
             upscaleModels = lists.upscaleModels.ifEmpty { old?.upscaleModels.orEmpty() },
         )
-        update { it.copy(comfyListCache = cache) }
+        updatePreset { it.copy(comfyListCache = cache) }
         comfyStatusText = "✓ " + UiStrings.get(
             S.mediagen_connect_success,
             cache.checkpoints.size, cache.samplers.size, cache.schedulers.size, cache.loras.size, cache.upscaleModels.size,
@@ -230,9 +228,8 @@ internal class MediaGenEditState(
 }
 
 /**
- * Tab 2「连接」: preset toolbar (dropdown + new/duplicate/delete) on top, then the ComfyUI
- * connection (URL, auth, list fetch) and the active preset's parameter card. The preset owns
- * auth and parameters while the URL is global, so the order is select → connect → parameters.
+ * Tab 2「连接」: the active preset's ComfyUI connection (URL, auth, list fetch) and parameter
+ * card. 配置档工具栏在「基础」页顶部；地址/鉴权/列表缓存全部随档，页面只是编辑当前激活档。
  */
 internal fun LazyListScope.mediaGenConnectionItems(
     mg: MediaGenEditState,
@@ -241,110 +238,12 @@ internal fun LazyListScope.mediaGenConnectionItems(
 ) {
     val s = mg.settings ?: return
 
-    // ── 配置档工具栏（plugin renderPresetDropdown 同款语义）：下拉切换 + 新建/复制/删除。──
-    item(key = "mg_presets_header") {
-        Column {
-            Text(stringResource(R.string.mediagen_presets), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            var menuOpen by remember { mutableStateOf(false) }
-            var deleteConfirm by remember { mutableStateOf<String?>(null) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // 触发器：readOnly 字段在本页 LazyColumn 有吞点击前科（见 MediaGenComboField 注释），
-                // 上面盖一层透明点击层自己接管展开。
-                Box(Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = s.activePreset()?.name ?: "",
-                        onValueChange = {},
-                        readOnly = true,
-                        singleLine = true,
-                        placeholder = { Text(stringResource(R.string.mediagen_preset_empty)) },
-                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .clickable { menuOpen = true },
-                    )
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        s.presets.forEach { preset ->
-                            DropdownMenuItem(
-                                text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                trailingIcon = if (preset.name == s.activePresetName) {
-                                    {
-                                        Icon(
-                                            Icons.Filled.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    mg.nameDraft = null
-                                    mg.update { it.copy(activePresetName = preset.name) }
-                                    menuOpen = false
-                                },
-                            )
-                        }
-                    }
-                }
-                // ＋ 新建：取最小未占用「Preset n」并激活（plugin createPreset；按数量取名在支持删除后会撞名）
-                IconButton(onClick = {
-                    mg.nameDraft = null
-                    mg.update { it.withNewPreset() }
-                }) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.mediagen_preset_new)) }
-                // ⧉ 复制当前配置档（plugin duplicatePreset）：名字去重 + 风格逐条拷贝 + 游标归零，并激活副本。
-                IconButton(
-                    enabled = s.presets.isNotEmpty(),
-                    onClick = {
-                        mg.nameDraft = null
-                        mg.update { cur ->
-                            val source = cur.activePreset() ?: return@update cur
-                            val copy = source.duplicated(cur.presets.map { it.name })
-                            cur.copy(
-                                presets = cur.presets + copy,
-                                activePresetName = copy.name,
-                            )
-                        }
-                    },
-                ) { Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.mediagen_duplicate_preset)) }
-                // 🗑 删除当前配置档（plugin deletePreset）：确认后删除，激活指针回落到剩余第一档；
-                //   测试图按配置档名分库，不随档删除。
-                IconButton(
-                    enabled = s.presets.isNotEmpty(),
-                    onClick = { deleteConfirm = s.activePresetName },
-                ) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.mediagen_preset_delete)) }
-            }
-            deleteConfirm?.let { target ->
-                AlertDialog(
-                    onDismissRequest = { deleteConfirm = null },
-                    title = { Text(stringResource(R.string.mediagen_preset_delete)) },
-                    text = { Text(stringResource(R.string.mediagen_preset_delete_confirm, target)) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            mg.nameDraft = null
-                            mg.update { it.withoutPreset(target) }
-                            deleteConfirm = null
-                        }) { Text(stringResource(R.string.setimg_ok)) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { deleteConfirm = null }) { Text(stringResource(R.string.setimg_cancel)) }
-                    },
-                )
-            }
-        }
-    }
-
     item(key = "mg_comfy_url") {
         LabeledSectionMediaGen(title = stringResource(R.string.mediagen_comfy_url)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = s.comfyUrl,
-                    onValueChange = { v -> mg.update { current ->
-                        current.copy(comfyUrl = v, presets = current.presets.map { it.copy(comfyAuth = "") })
-                    } },
+                    onValueChange = { v -> mg.updatePreset { it.copy(comfyUrl = v) } },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     placeholder = { Text("http://192.168.1.10:8188") },
@@ -367,7 +266,6 @@ internal fun LazyListScope.mediaGenConnectionItems(
             LabeledSectionMediaGen(title = stringResource(R.string.mediagen_comfy_auth)) {
                 OutlinedTextField(
                     value = active.comfyAuth,
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     onValueChange = { v -> mg.updatePreset { it.copy(comfyAuth = v) } },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
@@ -383,30 +281,6 @@ internal fun LazyListScope.mediaGenConnectionItems(
             }
             Card(colors = CardDefaults.cardColors()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 名称输入走草稿：合法（trim 非空且不与其他档重名）即时落库并同步激活指针
-                    //（withActivePresetRenamed 对非法值原样返回）；非法时不落库只标错；失焦丢弃草稿回显已存名。
-                    // 修掉旧实现两个 bug：改名不同步 activePresetName（激活档非首位时改名即回落写串档）、改名可重名。
-                    val nameInvalid = mg.nameDraft?.trim()?.let { t ->
-                        t.isNotEmpty() && s.presets.any { it.name == t && it.name != active.name }
-                    } == true
-                    OutlinedTextField(
-                        value = mg.nameDraft ?: active.name,
-                        onValueChange = { v ->
-                            mg.nameDraft = v
-                            mg.update { it.withActivePresetRenamed(v) }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { if (!it.isFocused) mg.nameDraft = null },
-                        label = { Text(stringResource(R.string.mediagen_preset_name)) },
-                        singleLine = true,
-                        isError = nameInvalid,
-                        supportingText = if (nameInvalid) {
-                            { Text(stringResource(R.string.mediagen_preset_name_taken)) }
-                        } else {
-                            null
-                        },
-                    )
                     val cache = s.comfyListCache
                     MediaGenComboField(
                         label = "Model",
@@ -942,9 +816,136 @@ internal fun LazyListScope.mediaGenStyleItems(mg: MediaGenEditState) {
     }
 }
 
-/** Tab 1「基础」: trigger behavior — master switch, regex, cooldown, tags, beauty pack. */
+/**
+ * Tab 1「基础」: 配置档工具栏（切换/新建/复制/删除）置顶，其后全部触发行为字段——总开关、
+ * 媒体类型、正则、冷却、超时、描述标签、角色 tag、美化包——与「连接」「风格」一样都是
+ * 激活档自己的字段：一个配置档 = 基础 + 连接 + 风格 完整一套。
+ */
 internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
     val s = mg.settings ?: return
+
+    // ── 配置档工具栏（plugin renderPresetDropdown 同款语义）：下拉切换 + 新建/复制/删除。──
+    item(key = "mg_presets_header") {
+        Column {
+            Text(stringResource(R.string.mediagen_presets), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            var menuOpen by remember { mutableStateOf(false) }
+            var deleteConfirm by remember { mutableStateOf<String?>(null) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // 触发器：readOnly 字段在本页 LazyColumn 有吞点击前科（见 MediaGenComboField 注释），
+                // 上面盖一层透明点击层自己接管展开。
+                Box(Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = s.activePreset()?.name ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.mediagen_preset_empty)) },
+                        trailingIcon = { Icon(Icons.Filled.ArrowDropDown, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clickable { menuOpen = true },
+                    )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        s.presets.forEach { preset ->
+                            DropdownMenuItem(
+                                text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                trailingIcon = if (preset.name == s.activePresetName) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    mg.nameDraft = null
+                                    mg.update { it.copy(activePresetName = preset.name) }
+                                    menuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+                // ＋ 新建：取最小未占用「Preset n」并激活（plugin createPreset；按数量取名在支持删除后会撞名）
+                IconButton(onClick = {
+                    mg.nameDraft = null
+                    mg.update { it.withNewPreset() }
+                }) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.mediagen_preset_new)) }
+                // ⧉ 复制当前配置档（plugin duplicatePreset）：名字去重 + 基础/连接/风格整套装拷贝，并激活副本。
+                IconButton(
+                    enabled = s.presets.isNotEmpty(),
+                    onClick = {
+                        mg.nameDraft = null
+                        mg.update { cur ->
+                            val source = cur.activePreset() ?: return@update cur
+                            val copy = source.duplicated(cur.presets.map { it.name })
+                            cur.copy(
+                                presets = cur.presets + copy,
+                                activePresetName = copy.name,
+                            )
+                        }
+                    },
+                ) { Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.mediagen_duplicate_preset)) }
+                // 🗑 删除当前配置档（plugin deletePreset）：确认后删除，激活指针回落到剩余第一档；
+                //   测试图按配置档名分库，不随档删除。
+                IconButton(
+                    enabled = s.presets.isNotEmpty(),
+                    onClick = { deleteConfirm = s.activePresetName },
+                ) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.mediagen_preset_delete)) }
+            }
+            deleteConfirm?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { deleteConfirm = null },
+                    title = { Text(stringResource(R.string.mediagen_preset_delete)) },
+                    text = { Text(stringResource(R.string.mediagen_preset_delete_confirm, target)) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            mg.nameDraft = null
+                            mg.update { it.withoutPreset(target) }
+                            deleteConfirm = null
+                        }) { Text(stringResource(R.string.setimg_ok)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { deleteConfirm = null }) { Text(stringResource(R.string.setimg_cancel)) }
+                    },
+                )
+            }
+            // 改名紧跟工具栏：名称输入走草稿，合法（trim 非空且不与其他档重名）即时落库并同步
+            // 激活指针（withActivePresetRenamed 对非法值原样返回）；非法时不落库只标错；失焦丢弃
+            // 草稿回显已存名。修掉旧实现两个 bug：改名不同步 activePresetName、改名可重名。
+            s.activePreset()?.let { active ->
+                val nameInvalid = mg.nameDraft?.trim()?.let { t ->
+                    t.isNotEmpty() && s.presets.any { it.name == t && it.name != active.name }
+                } == true
+                OutlinedTextField(
+                    value = mg.nameDraft ?: active.name,
+                    onValueChange = { v ->
+                        mg.nameDraft = v
+                        mg.update { it.withActivePresetRenamed(v) }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (!it.isFocused) mg.nameDraft = null },
+                    label = { Text(stringResource(R.string.mediagen_preset_name)) },
+                    singleLine = true,
+                    isError = nameInvalid,
+                    supportingText = if (nameInvalid) {
+                        { Text(stringResource(R.string.mediagen_preset_name_taken)) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
     item(key = "mg_master") {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -953,7 +954,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(checked = s.enabled, onCheckedChange = { v -> mg.update { it.copy(enabled = v) } })
+                Switch(checked = s.enabled, onCheckedChange = { v -> mg.updatePreset { it.copy(enabled = v) } })
             }
             Text(
                 stringResource(
@@ -971,12 +972,12 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(
                     selected = s.mediaType == MEDIA_TYPE_IMAGE,
-                    onClick = { mg.update { it.copy(mediaType = MEDIA_TYPE_IMAGE) } },
+                    onClick = { mg.updatePreset { it.copy(mediaType = MEDIA_TYPE_IMAGE) } },
                     label = { Text(stringResource(R.string.mediagen_media_type_image)) },
                 )
                 FilterChip(
                     selected = s.mediaType == MEDIA_TYPE_VIDEO,
-                    onClick = { mg.update { it.copy(mediaType = MEDIA_TYPE_VIDEO) } },
+                    onClick = { mg.updatePreset { it.copy(mediaType = MEDIA_TYPE_VIDEO) } },
                     label = { Text(stringResource(R.string.mediagen_media_type_video)) },
                 )
             }
@@ -993,7 +994,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
             OutlinedTextField(
                 value = if (isVideo) s.videoRegex else s.tagRegex,
                 onValueChange = { v ->
-                    if (isVideo) mg.update { it.copy(videoRegex = v) } else mg.update { it.copy(tagRegex = v) }
+                    if (isVideo) mg.updatePreset { it.copy(videoRegex = v) } else mg.updatePreset { it.copy(tagRegex = v) }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -1010,7 +1011,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
         LabeledSectionMediaGen(title = stringResource(R.string.mediagen_declare_tags)) {
             OutlinedTextField(
                 value = s.declareTags,
-                onValueChange = { v -> mg.update { it.copy(declareTags = v) } },
+                onValueChange = { v -> mg.updatePreset { it.copy(declareTags = v) } },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -1023,7 +1024,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                 value = (s.cooldownMs / 1000).toString(),
                 onChanged = { v ->
                     val sec = v.toLongOrNull() ?: return@MediaGenNumberField
-                    mg.update { it.copy(cooldownMs = sec * 1000) }
+                    mg.updatePreset { it.copy(cooldownMs = sec * 1000) }
                 },
             )
         }
@@ -1032,7 +1033,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                 LabeledSectionMediaGen(title = stringResource(R.string.mediagen_fetch_timeout_sec)) {
                     MediaGenNumberField(
                         value = s.fetchTimeoutSec.toString(),
-                        onChanged = { v -> v.toIntOrNull()?.let { n -> mg.update { it.copy(fetchTimeoutSec = n) } } },
+                        onChanged = { v -> v.toIntOrNull()?.let { n -> mg.updatePreset { it.copy(fetchTimeoutSec = n) } } },
                     )
                 }
             }
@@ -1043,12 +1044,12 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                     if (isVideo) {
                         MediaGenNumberField(
                             value = s.videoGenTimeoutSec.toString(),
-                            onChanged = { v -> v.toIntOrNull()?.let { n -> mg.update { it.copy(videoGenTimeoutSec = n) } } },
+                            onChanged = { v -> v.toIntOrNull()?.let { n -> mg.updatePreset { it.copy(videoGenTimeoutSec = n) } } },
                         )
                     } else {
                         MediaGenNumberField(
                             value = s.imageGenTimeoutSec.toString(),
-                            onChanged = { v -> v.toIntOrNull()?.let { n -> mg.update { it.copy(imageGenTimeoutSec = n) } } },
+                            onChanged = { v -> v.toIntOrNull()?.let { n -> mg.updatePreset { it.copy(imageGenTimeoutSec = n) } } },
                         )
                     }
                 }
@@ -1058,7 +1059,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
             // 播放行为设置，对所有已生成视频生效；仅在视频模式露出。
             LabeledSectionMediaGen(title = stringResource(R.string.mediagen_video_default_sound)) {
                 MediaGenSwitchRow(stringResource(R.string.mediagen_video_default_sound_hint), s.videoDefaultSound) { v ->
-                    mg.update { it.copy(videoDefaultSound = v) }
+                    mg.updatePreset { it.copy(videoDefaultSound = v) }
                 }
             }
         }
@@ -1074,7 +1075,8 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
             val tagsText = s.characterTags.entries.joinToString("\n") { "${it.key}=${it.value}" }
             // Local text state: rebuilding the map on every keystroke would drop
             // lines that do not contain '=' yet and snap the field mid-typing.
-            var tagsEdit by remember { mutableStateOf(tagsText) }
+            // Keyed by preset so switching 配置档 re-seeds the field with that preset's tags.
+            var tagsEdit by remember(s.activePresetName) { mutableStateOf(tagsText) }
             OutlinedTextField(
                 value = tagsEdit,
                 onValueChange = { v ->
@@ -1083,7 +1085,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                         val idx = line.indexOf('=')
                         line.substring(0, idx).trim() to line.substring(idx + 1).trim()
                     }
-                    mg.update { it.copy(characterTags = map) }
+                    mg.updatePreset { it.copy(characterTags = map) }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
@@ -1108,7 +1110,7 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                 packs.forEach { pack ->
                     FilterChip(
                         selected = pack.name == activePackName,
-                        onClick = { mg.update { it.copy(activeBeautyPack = pack.name) } },
+                        onClick = { mg.updatePreset { it.copy(activeBeautyPack = pack.name) } },
                         label = { Text(pack.name) },
                     )
                 }
@@ -1116,12 +1118,12 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                 FilterChip(
                     selected = false,
                     onClick = {
-                        mg.update { cur ->
+                        mg.updatePreset { p ->
                             val base = UiStrings.get(S.mediagen_beauty_pack_default)
-                            val name = uniquePackName(base, cur.beautyPacks.map { it.name })
-                            val seed = if (cur.beautyPacks.isEmpty()) cur.beautyPack else emptyMap()
-                            cur.copy(
-                                beautyPacks = cur.beautyPacks + MediaBeautyPack(name = name, items = seed),
+                            val name = uniquePackName(base, p.beautyPacks.map { it.name })
+                            val seed = if (p.beautyPacks.isEmpty()) p.beautyPack else emptyMap()
+                            p.copy(
+                                beautyPacks = p.beautyPacks + MediaBeautyPack(name = name, items = seed),
                                 activeBeautyPack = name,
                             )
                         }
@@ -1139,9 +1141,9 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                     FilterChip(
                         selected = false,
                         onClick = {
-                            mg.update { cur ->
-                                val remaining = cur.beautyPacks.filter { it.name != activePackName }
-                                cur.copy(
+                            mg.updatePreset { p ->
+                                val remaining = p.beautyPacks.filter { it.name != activePackName }
+                                p.copy(
                                     beautyPacks = remaining,
                                     activeBeautyPack = remaining.firstOrNull()?.name.orEmpty(),
                                 )
@@ -1171,12 +1173,12 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
                                 (renameText.trim() == activePackName || packs.none { it.name == renameText.trim() }),
                             onClick = {
                                 val newName = renameText.trim()
-                                mg.update { cur ->
-                                    cur.copy(
-                                        beautyPacks = cur.beautyPacks.map {
+                                mg.updatePreset { p ->
+                                    p.copy(
+                                        beautyPacks = p.beautyPacks.map {
                                             if (it.name == activePackName) it.copy(name = newName) else it
                                         },
-                                        activeBeautyPack = if (cur.activeBeautyPack == activePackName) newName else cur.activeBeautyPack,
+                                        activeBeautyPack = if (p.activeBeautyPack == activePackName) newName else p.activeBeautyPack,
                                     )
                                 }
                                 renameOpen = false
@@ -1191,17 +1193,17 @@ internal fun LazyListScope.mediaGenAutoItems(mg: MediaGenEditState) {
             if (packs.isEmpty()) {
                 BeautyPackJsonEditor(
                     initial = s.beautyPack,
-                    key = "legacy",
-                    onChange = { parsed -> mg.update { it.copy(beautyPack = parsed) } },
+                    key = "${s.activePresetName}:legacy",
+                    onChange = { parsed -> mg.updatePreset { it.copy(beautyPack = parsed) } },
                 )
             } else {
                 val activeItems = packs.firstOrNull { it.name == activePackName }?.items.orEmpty()
                 BeautyPackJsonEditor(
                     initial = activeItems,
-                    key = activePackName,
+                    key = "${s.activePresetName}:$activePackName",
                     onChange = { parsed ->
-                        mg.update { cur ->
-                            cur.copy(beautyPacks = cur.beautyPacks.map {
+                        mg.updatePreset { p ->
+                            p.copy(beautyPacks = p.beautyPacks.map {
                                 if (it.name == activePackName) it.copy(items = parsed) else it
                             })
                         }

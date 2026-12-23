@@ -84,7 +84,6 @@ class WebViewJsExtensionHost(
     override val events: SharedFlow<ExtensionEvent> = mutableEvents
 
     private val webViews = ConcurrentHashMap<String, WebView>()
-    @Volatile private var latestCompatUpdate: String? = null
 
     /** The loaded runtime is also the character card's interactive surface. Call on the UI thread. */
     fun webViewForUi(extensionId: String): WebView? = webViews[extensionId]
@@ -118,7 +117,6 @@ class WebViewJsExtensionHost(
     /** Built-in STScript command engine; handles /echo, /setvar, /getvar, etc. */
     private val slashCommandEngine = SlashCommandEngine(
         variableStore = variableStore,
-        dispatchExtension = ::dispatchScriptCommand,
         eventEmitter = { name, args ->
             scope.launch {
                 mutableEvents.emit(
@@ -230,17 +228,14 @@ class WebViewJsExtensionHost(
         scriptSource: String,
     ): ExtensionHandle {
         val readySignal = CompletableDeferred<Unit>()
-        val scriptFailures = java.util.concurrent.ConcurrentLinkedQueue<String>()
-        var initialUpdate: String? = null
         val token = UUID.randomUUID().toString()
         var loaded = false
         try {
             val handle =
                 withContext(Dispatchers.Main) {
                     webViews.remove(manifest.id)?.let(::destroyRuntimeWebView)
-                    capabilityTokens.remove(manifest.id)
-                    slashCommands.entries.removeIf { it.value.extensionId == manifest.id }
-                    requests.cancelPendingForExtension(manifest.id)
+                    requests.pendingLoads.remove(manifest.id)?.cancel()
+                    requests.pendingLoadFailures.remove(manifest.id)
 
                     capabilityTokens[manifest.id] = token
                     declaredPermissions[manifest.id] = manifest.permissions
@@ -251,10 +246,17 @@ class WebViewJsExtensionHost(
                     val settingsJson = settingsStore.getSettings(manifest.id)
                     settingsCache[manifest.id] = json.encodeToString(JsonObject.serializer(), settingsJson)
 
-                    initialUpdate = latestCompatUpdate
-                    val initial = settingsStore.compat.snapshot()
-                    val ejsSettingsStr = json.encodeToString(EjsTemplateSettings.serializer(), initial.ejs)
-                    val tavernHelperSettingsStr = json.encodeToString(TavernHelperSettings.serializer(), initial.helper)
+                    // Read built-in compat-module settings so they can be
+                    // injected into the WebView's _ejsFeatures and
+                    // _tavernHelperSettings globals.
+                    val ejsSettings = settingsStore.readEjsTemplateSettings()
+                    val ejsSettingsStr = json.encodeToString(
+                        EjsTemplateSettings.serializer(), ejsSettings,
+                    )
+                    val tavernHelperSettings = settingsStore.readTavernHelperSettings()
+                    val tavernHelperSettingsStr = json.encodeToString(
+                        TavernHelperSettings.serializer(), tavernHelperSettings,
+                    )
 
                     val webView = WebView(context.applicationContext).apply {
                         setBackgroundColor(Color.TRANSPARENT)
@@ -311,7 +313,7 @@ class WebViewJsExtensionHost(
                             }
                         }
 
-                        addJavascriptInterface(Bridge(manifest.id, token, scriptFailures), "tellevNative")
+                        addJavascriptInterface(Bridge(manifest.id, token), "tellevNative")
 
                         loadDataWithBaseURL(
                             extensionBaseUrl(manifest.id),
@@ -361,21 +363,11 @@ class WebViewJsExtensionHost(
                         payload = buildJsonObject { put("message", message) },
                     ),
                 )
-                if (scriptFailure != null && scriptFailures.isNotEmpty()) {
-                    throw ScriptModulesFailed(scriptFailures.joinToString("\n", limit = 3))
-                }
                 throw IllegalStateException(message)
-            }
-            // A save can race page bootstrap, before the JS closure has been installed.
-            withContext(Dispatchers.Main) {
-                val latest = latestCompatUpdate
-                if (latest != null && latest !== initialUpdate && capabilityTokens[manifest.id] == token) {
-                    webViews[manifest.id]?.let { applyCompatUpdate(it, latest) }
-                }
             }
             emit(ExtensionEvent(name = "extension_loaded", extensionId = manifest.id))
             loaded = true
-            return handle.copy(scriptFailures = scriptFailures.toList())
+            return handle
         } finally {
             if (!loaded) withContext(NonCancellable + Dispatchers.Main) {
                 // Cancellation while awaiting ready must retire the old WebView too.
@@ -508,40 +500,9 @@ class WebViewJsExtensionHost(
         )
     }
 
-    private suspend fun dispatchScriptCommand(
-        cmd: SlashCommandEngine.Command,
-        pipe: String,
-    ): SlashCommandEngine.Result? {
-        val registered = slashCommands[cmd.name] ?: return null
-        if (cmd.closureArgs().isNotEmpty()) {
-            return SlashCommandEngine.Result.error("Passing an executable closure to /${cmd.name} is unsupported")
-        }
-        val args = buildJsonObject {
-            put("named", buildJsonObject { cmd.namedArgs.forEach { (key, value) -> put(key, value) } })
-            putJsonArray("unnamed") { cmd.textArgs().forEach { add(JsonPrimitive(it)) } }
-            put("pipe", pipe)
-        }
-        val result = invokeCommand(registered, SlashCommandInput(cmd.name, cmd.rawInput, args))
-        val detail = result.metadata["error"]?.jsonPrimitive?.contentOrNull
-            ?: result.metadata["errorMessage"]?.jsonPrimitive?.contentOrNull
-        return when {
-            result.metadata["timeout"]?.jsonPrimitive?.content == "true" ->
-                SlashCommandEngine.Result.error("/${cmd.name} timed out")
-            !result.handled || detail != null || result.metadata["isError"]?.jsonPrimitive?.content == "true" ->
-                SlashCommandEngine.Result.error(detail ?: result.output.ifBlank { "/${cmd.name} failed" })
-            result.metadata["isAborted"]?.jsonPrimitive?.content == "true" -> SlashCommandEngine.Result.abort()
-            else -> SlashCommandEngine.Result.ok(result.output)
-        }
-    }
-
     override suspend fun executeStScript(script: String): SlashCommandResult {
-        val result = try {
-            slashCommandEngine.executeAsync(script)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            SlashCommandEngine.Result.error(error.message ?: "execution error")
-        }
+        val result = runCatching { slashCommandEngine.execute(script) }
+            .getOrElse { SlashCommandEngine.Result.error(it.message ?: "execution error") }
         return SlashCommandResult(
             handled = result.handled && !result.isError,
             output = result.output,
@@ -557,48 +518,52 @@ class WebViewJsExtensionHost(
         val registered = slashCommands[input.commandName]
             ?: return SlashCommandResult(handled = false, output = "Unknown command: " + input.commandName)
 
-        return invokeCommand(registered, input)
-    }
-
-    private suspend fun invokeCommand(registered: RegisteredCommand, input: SlashCommandInput): SlashCommandResult {
         val requestId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<SlashCommandResult>()
-        try {
-            withContext(Dispatchers.Main) {
-                val webView = webViews[registered.extensionId]
-                if (webView == null || slashCommands[input.commandName] !== registered) {
-                    deferred.complete(SlashCommandResult(false, "Command owner no longer active"))
-                    return@withContext
-                }
-                requests.pendingCommands[requestId] = deferred
-                requests.pendingCommandOwners[requestId] = registered.extensionId
-                val args = listOf(requestId, input.commandName, input.rawInput, input.args.toString())
-                    .joinToString(",") { "'${ExtensionScriptTemplate.jsEscape(it)}'" }
-                webView.evaluateJavascript("window.Tellev.onCommandExecute($args);", null)
+        requests.pendingCommands[requestId] = deferred
+        requests.pendingCommandOwners[requestId] = registered.extensionId
+
+        withContext(Dispatchers.Main) {
+            val webView = webViews[registered.extensionId]
+            if (webView != null) {
+                val argsStr = json.encodeToString(JsonObject.serializer(), input.args)
+                val js = "if(window.Tellev&&window.Tellev.onCommandExecute){" +
+                    "window.Tellev.onCommandExecute(" +
+                    "'" + ExtensionScriptTemplate.jsEscape(requestId) + "'," +
+                    "'" + ExtensionScriptTemplate.jsEscape(input.commandName) + "'," +
+                    "'" + ExtensionScriptTemplate.jsEscape(input.rawInput) + "'," +
+                    "'" + ExtensionScriptTemplate.jsEscape(argsStr) + "'" +
+                    ");}"
+                webView.evaluateJavascript(js, null)
+            } else {
+                deferred.complete(SlashCommandResult(handled = false, output = "Extension WebView not available"))
             }
-            // A ready handler can await its own command. Event dispatch in turn
-            // waits for ready, so never hold up the command result on this event.
-            scope.launch {
-                if (slashCommands[input.commandName] !== registered) return@launch
-                emit(ExtensionEvent(
-                    name = "slash_command",
-                    extensionId = registered.extensionId,
-                    payload = buildJsonObject {
-                        put("command", input.commandName)
-                        put("rawInput", input.rawInput)
-                    },
-                ))
-            }
-            return withTimeoutOrNull(commandTimeoutMs) { deferred.await() }
-                ?: SlashCommandResult(false, "", buildJsonObject { put("timeout", true) })
-        } catch (cancelled: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            return SlashCommandResult(false, "Command owner unloaded")
+        }
+
+        emit(
+            ExtensionEvent(
+                name = "slash_command",
+                extensionId = registered.extensionId,
+                payload = buildJsonObject {
+                    put("command", input.commandName)
+                    put("rawInput", input.rawInput)
+                },
+            ),
+        )
+
+        val result = try {
+            withTimeoutOrNull(commandTimeoutMs) { deferred.await() }
         } finally {
             requests.pendingCommands.remove(requestId)
             requests.pendingCommandOwners.remove(requestId)
             deferred.cancel()
         }
+
+        return result ?: SlashCommandResult(
+            handled = false,
+            output = "",
+            metadata = buildJsonObject { put("timeout", true) },
+        )
     }
 
     override fun registerVirtualRoute(extensionId: String, route: VirtualApiRoute) {
@@ -702,23 +667,16 @@ class WebViewJsExtensionHost(
     ) {
         val ejsJson = json.encodeToString(EjsTemplateSettings.serializer(), ejsSettings)
         val thJson = json.encodeToString(TavernHelperSettings.serializer(), tavernHelperSettings)
-        val js = "window.__tellevApplyCompatSettings?.($ejsJson,$thJson)"
-        latestCompatUpdate = js
+        val safeEjs = ejsJson.replace("\\", "\\\\").replace("'", "\\'")
+        val safeTh = thJson.replace("\\", "\\\\").replace("'", "\\'")
+        val js = "if(typeof _ejsFeatures!=='undefined')" +
+            "_ejsFeatures=Object.assign({},_ejsDefaultFeatures," + safeEjs + ");" +
+            "if(typeof _tavernHelperSettings!=='undefined')" +
+            "_tavernHelperSettings=" + safeTh + ";"
         scope.launch(Dispatchers.Main) {
-            if (latestCompatUpdate !== js) return@launch
-            for ((id, view) in webViews) {
-                if (id !in requests.pendingLoads.keys) applyCompatUpdate(view, js)
+            for ((_, webView) in webViews) {
+                runCatching { webView.evaluateJavascript(js, null) }
             }
-        }
-    }
-
-    private fun applyCompatUpdate(view: WebView, js: String) {
-        try {
-            view.evaluateJavascript(js) { result ->
-                if (result != "true") android.util.Log.w("tellev-ext", "Compat settings not acknowledged")
-            }
-        } catch (e: RuntimeException) {
-            android.util.Log.w("tellev-ext", "Compat settings dispatch failed", e)
         }
     }
 
@@ -727,7 +685,6 @@ class WebViewJsExtensionHost(
     inner class Bridge(
         private val extensionId: String,
         private val token: String,
-        private val scriptFailures: java.util.Queue<String> = java.util.concurrent.ConcurrentLinkedQueue(),
     ) {
         private val storageReadSlots = Semaphore(2)
         private val runtimeGeneration = _contextProvider?.snapshot(setOf("__runtimeGeneration"))?.get("__runtimeGeneration")
@@ -776,23 +733,11 @@ class WebViewJsExtensionHost(
         }
 
         @JavascriptInterface
-        fun registerCommand(name: String, description: String, argsJson: String): Boolean {
-            if (capabilityTokens[extensionId] != token || name.isBlank() ||
-                name in SlashCommandEngine.BUILTIN_COMMANDS || name.any { it.isWhitespace() || it == '|' }
-            ) return false
+        fun registerCommand(name: String, description: String, argsJson: String) {
             val schema = runCatching { json.parseToJsonElement(argsJson).jsonObject }
                 .getOrElse { buildJsonObject { } }
             val command = SlashCommand(name = name, description = description, argumentSchema = schema, extensionId = extensionId)
-            val registration = RegisteredCommand(extensionId, command)
-            val accepted = slashCommands.compute(name) { _, current ->
-                if (capabilityTokens[extensionId] == token && (current == null || current.extensionId == extensionId))
-                    registration else current
-            }
-            if (accepted !== registration) return false
-            if (capabilityTokens[extensionId] != token) {
-                slashCommands.computeIfPresent(name) { _, current -> current.takeUnless { it === registration } }
-                return false
-            }
+            slashCommands[name] = RegisteredCommand(extensionId, command)
             scope.launch {
                 mutableEvents.emit(
                     ExtensionEvent(
@@ -805,20 +750,11 @@ class WebViewJsExtensionHost(
                     ),
                 )
             }
-            return true
-        }
-
-        @JavascriptInterface
-        fun unregisterCommand(name: String) {
-            slashCommands.computeIfPresent(name) { _, current ->
-                if (current.extensionId == extensionId && capabilityTokens[extensionId] == token) null else current
-            }
         }
 
         @JavascriptInterface
         fun commandResult(requestId: String, resultJson: String) {
-            if (capabilityTokens[extensionId] != token ||
-                !requests.pendingCommandOwners.remove(requestId, extensionId)) return
+            requests.pendingCommandOwners.remove(requestId)
             val deferred = requests.pendingCommands.remove(requestId) ?: return
             val result = runCatching {
                 val obj = json.parseToJsonElement(resultJson).jsonObject
@@ -1014,16 +950,6 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun getCapabilityToken(): String = token
-
-        @JavascriptInterface
-        fun scriptLoadFailed(origin: String, source: String, name: String, detail: String) {
-            if (capabilityTokens[extensionId] != token || !requests.pendingLoads.containsKey(extensionId)) return
-            val key = if (origin == "preset") S.chtav_preset_module_failed else S.chtav_card_module_failed
-            val reason = detail.lineSequence().first().removePrefix("Error: $name: ").take(180)
-            val summary = UiStrings.get(key, source.take(80), name.take(80), reason)
-            scriptFailures.add(summary)
-            reportExtensionLog(extensionId, "error", "[$origin] $source / $name: $detail")
-        }
 
         @JavascriptInterface
         fun extensionReady() {
@@ -1327,16 +1253,40 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun executeSlashCommands(requestId: String, scriptText: String) {
-            if (capabilityTokens[extensionId] != token) return
-            val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                if (capabilityTokens[extensionId] != token) return@launch
-                val result = executeStScript(scriptText)
+            scope.launch {
+                val engineResult = runCatching {
+                    slashCommandEngine.execute(scriptText)
+                }.getOrElse {
+                    SlashCommandEngine.Result.error(it.message ?: "execution error")
+                }
+
+                val result = if (engineResult.handled) {
+                    SlashCommandResult(
+                        handled = true,
+                        output = engineResult.output,
+                        metadata = buildJsonObject {
+                            put("isError", engineResult.isError)
+                            if (engineResult.isError) put("errorMessage", engineResult.errorMessage)
+                        },
+                    )
+                } else {
+                    val firstToken = scriptText.trim().split(Regex("\\s+")).firstOrNull()?.removePrefix("/") ?: ""
+                    if (firstToken.isNotBlank() && slashCommands.containsKey(firstToken)) {
+                        executeSlashCommand(
+                            SlashCommandInput(commandName = firstToken, rawInput = scriptText),
+                        )
+                    } else {
+                        SlashCommandResult(handled = false, output = engineResult.output.ifBlank { "Unknown command" })
+                    }
+                }
+
                 withContext(Dispatchers.Main) {
-                    if (capabilityTokens[extensionId] != token) return@withContext
                     val payload = buildJsonObject {
                         put("pipe", result.output)
+                        put("isError", engineResult.isError)
+                        put("isAborted", engineResult.isAborted)
                         put("handled", result.handled)
-                        result.metadata.forEach { (key, value) -> put(key, value) }
+                        if (engineResult.isError) put("errorMessage", engineResult.errorMessage)
                         putJsonArray("results") {
                             add(buildJsonObject {
                                 put("handled", result.handled)
@@ -1354,9 +1304,6 @@ class WebViewJsExtensionHost(
                     )
                 }
             }
-            requests.runningScripts[job] = extensionId
-            job.invokeOnCompletion { requests.runningScripts.remove(job) }
-            job.start()
         }
 
         private suspend fun deliverApiResponseToJs(requestId: String, response: VirtualApiResponse) {

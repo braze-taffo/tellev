@@ -52,4 +52,49 @@ internal object WechatTimeFormat {
         return DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withLocale(locale)
             .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
     }
+
+    /**
+     * 微信时间落在哪个时段（§8.4 通话互动增强）：白天 06–17、黄昏 17–19、夜晚 19–06。
+     * 通话画面按它套「本机屏幕感」（夜晚偏暖压暗收拢），时间源是微信全局时间，不读系统时间；
+     * 未同步（=0）按白天。JVM 可测，与 [listTime] / [separator] 放一起。
+     */
+    fun callDayPart(millis: Long): CallDayPart {
+        if (millis <= 0L) return CallDayPart.DAY
+        val hour = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).hour
+        return when (hour) {
+            in 6..16 -> CallDayPart.DAY
+            in 17..18 -> CallDayPart.DUSK
+            else -> CallDayPart.NIGHT
+        }
+    }
+
+    /**
+     * 附近的人的心情 / 近况刷新段 key（设计纪要 §4：4 段固定 0–6 凌晨 / 6–12 上午 /
+     * 12–18 下午 / 18–24 晚上，按微信时间）。返回 `"yyyyMMdd#dawn|morning|afternoon|evening"`：
+     * 日期变了或跨段都算过期，懒刷新按它判断；未同步（=0）返回空串（不能刷）。
+     */
+    fun nearbySegmentKey(millis: Long): String {
+        if (millis <= 0L) return ""
+        val zoned = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+        val dayPart = when (zoned.hour) {
+            in 0..5 -> "dawn"
+            in 6..11 -> "morning"
+            in 12..17 -> "afternoon"
+            else -> "evening"
+        }
+        return "%04d%02d%02d#%s".format(
+            Locale.ROOT,
+            zoned.year, zoned.monthValue, zoned.dayOfMonth, dayPart,
+        )
+    }
+
+    /** [nearbySegmentKey] 的段部分（`#` 后）：换日期的旧值判断「过期了几个段」用。 */
+    fun nearbySegmentPart(segmentKey: String): String =
+        segmentKey.substringAfter('#', missingDelimiterValue = "")
 }
+
+/** 通话画面的时段（[WechatTimeFormat.callDayPart]）：决定画面的色调滤镜与暗角强度。 */
+internal enum class CallDayPart { DAY, DUSK, NIGHT }
+
+/** 附近的人的刷新段（[WechatTimeFormat.nearbySegmentKey]）。 */
+internal enum class WxDayPart { DAWN, MORNING, AFTERNOON, EVENING }

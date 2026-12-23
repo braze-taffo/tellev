@@ -37,10 +37,80 @@ const val WX_MSG_TRANSFER = "transfer"
 const val WX_MSG_LOCATION = "location"
 const val WX_MSG_QUOTE = "quote"
 
-/** User actions on a red packet / transfer ([WxMessage.actionState]); "" = not acted on yet. */
+/** 视频通话的主叫方向（[WxVideoCall.direction]）。 */
+const val WX_CALL_DIRECTION_OUT = "out"
+const val WX_CALL_DIRECTION_IN = "in"
+
+/** 通话场景的行标注（历史注入 / 预设模式楼层还原时给 [WxMessage.callId] 消息用的标签）。 */
+const val WX_CALL_HISTORY_TAG = "[视频通话·语音]"
+const val WX_CALL_FRAME_HISTORY_TAG = "[视频通话·画面]"
+const val WX_CALL_ACT_HISTORY_TAG = "[视频通话·动作]"
+const val WX_CALL_PROP_HISTORY_TAG = "[视频通话·道具]"
+
+/**
+ * 通话动作的内置 id（[WxMessage.act]，[WechatSettings.callActions] 为 null 时的默认动作）。
+ * act 标的是「玩家在通话里做的动作」：消息本身仍是 text（text 是进上下文的动作句），
+ * id 只给 UI（渲染成动作胶囊）与提示词侧说明用。互动型的戳一戳 / 爱心已归入道具
+ * （[WxCallProps]，2026-12-21 修正轮），不再是动作 id。
+ */
+const val WX_CALL_ACT_CLOSEUP = "closeup"
+const val WX_CALL_ACT_SILENT = "silent"
+
+/**
+ * 通话内的设备状态动作（2026-12-21 通话三期）：闭麦是唯一真开关（开着禁发台词），
+ * 后置 / 截屏 / 遮挡全是纯提示词仿真——只让 AI 以为发生并做出反应。act 消息的
+ * [WxMessage.text] 是进上下文的句子（用真实昵称写明谁关了麦，不用你我指代）。
+ */
+const val WX_CALL_ACT_MIC_OFF = "mic-off"
+const val WX_CALL_ACT_MIC_ON = "mic-on"
+const val WX_CALL_ACT_CAM_REAR = "cam-rear"
+const val WX_CALL_ACT_CAM_FRONT = "cam-front"
+const val WX_CALL_ACT_SCREENSHOT = "screenshot"
+const val WX_CALL_ACT_COVER_ON = "cover-on"
+const val WX_CALL_ACT_COVER_OFF = "cover-off"
+
+/** `[视频通话·动作]` 纯动作行（只许 {{user}} 发；AI 误输出时兜底解析成此 id，胶囊按 [WxMessage.text] 原文渲染）。 */
+const val WX_CALL_ACT_LINE = "act"
+
+/** AI / 用户输出的 `[视频通话·道具]` 行：act = [WX_CALL_ACT_PROP_PREFIX] + 道具 id。 */
+const val WX_CALL_ACT_PROP_PREFIX = "prop:"
+
+/**
+ * Actions on a red packet / transfer ([WxMessage.actionState]); "" = not acted on yet.
+ * 写回这个字段的两个来源：用户点气泡（对方发来的），或模型回复里的动作行（我发出去的，
+ * 模型按场景判断要不要领——见 [WechatReplyParser] 的动作行协议）。
+ */
 const val WX_ACTION_CLAIMED = "claimed"
 const val WX_ACTION_ACCEPTED = "accepted"
 const val WX_ACTION_RETURNED = "returned"
+
+/**
+ * 视频通话的动作行（[WechatReplyParser] 解析，不产生消息）：
+ *  - [WX_ACTION_HANG_UP]（`[挂断]`）：通话场景的回复置通话结束标记；
+ *  - [WX_ACTION_VIDEO_CALL]（`[视频来电]`）：正文回复置「待处理来电」标记，调用方写
+ *    [WechatData.pendingVideoCall]。
+ */
+const val WX_ACTION_HANG_UP = "hangup"
+const val WX_ACTION_VIDEO_CALL = "videoCall"
+
+/**
+ * 拼手气红包的一次领取记录（[WxMessage.claims]）。群聊红包（不管谁发）在落库瞬间由
+ * 系统按微信拼手气算法随机拆好 [WxMessage.shares]，模型回复动作行决定群成员谁抢
+ * （按先后依次对应剩余份额），「我」点红包也领一份（[WX_ME]），抢到的份额在这里落名。
+ */
+@Serializable
+data class WxPacketClaim(
+    /** 抢到的联系人 id（解析不出名字时为空，[name] 兜底展示）。 */
+    val contactId: String = "",
+    /** 领取时的展示名（模型写的名字原样留档）。 */
+    val name: String,
+    /** 抢到的金额（分），来自预分配份额，不是模型给的。 */
+    val cents: Long,
+)
+
+/** Ledger direction of [WxWalletHistory]. */
+const val WX_WALLET_IN = "in"
+const val WX_WALLET_OUT = "out"
 
 /**
  * The declare block in front of a picture / video: the model's one-sentence Chinese summary
@@ -61,6 +131,12 @@ const val WX_MEDIA_PENDING = "pending"
 const val WX_MEDIA_GENERATING = "generating"
 const val WX_MEDIA_DONE = "done"
 const val WX_MEDIA_ERROR = "error"
+
+/**
+ * 用户在媒体库里物理删除的媒体：引用位置还在，但显示「已删除」且不可重试——
+ * 重试会重新生成，等于没删。文件已从磁盘移走。
+ */
+const val WX_MEDIA_DELETED = "deleted"
 
 /** Sender id used for the user's own messages. */
 const val WX_ME = "me"
@@ -91,9 +167,78 @@ data class WxContact(
      * AI 生成的（上传或角色卡），没有原图可裁。
      */
     val avatarOriginalPath: String = "",
+    /**
+     * 头像构图轮换指针：每为这个联系人生成一次头像就 +1，出图提示词按它取下一个
+     * 机位（正面/侧面 × 近景/半身循环），连续重新生成能轮着挑构图。
+     */
+    val avatarPoseIndex: Int = 0,
     val blocked: Boolean = false,
     /** "manual" | "ai" */
     val source: String = "manual",
+    /**
+     * 绑定的 TTS 音色文件名（App 设置 → TTS 语音 连接后获取的 voices 之一，如「软糯萝莉.wav」）；
+     * 空 = 未绑定，该联系人的语音消息 / 通话台词不显示语音播放入口。
+     */
+    val ttsVoice: String = "",
+    /**
+     * 联系人语音设置里上次的试听文本（联系人级缓存按 联系人+音色+文本 命中）；空 = 用默认试听句。
+     */
+    val ttsPreviewText: String = "",
+    /**
+     * 该联系人独立的 VoxCPM2 风格贴合强度（cfg_value，[0,5]）；null = 跟随 App 设置的全局值。
+     * 只在 VoxCPM2 引擎下参与合成与缓存 key。
+     */
+    val ttsCfg: Double? = null,
+    /**
+     * 该联系人独立的 VoxCPM2 合成精细度（inference_timesteps，[1,20]）；null = 跟随 App 设置。
+     */
+    val ttsTimesteps: Int? = null,
+    /**
+     * 该联系人独立的 IndexTTS 情绪（与设置页同一五档滑块的值）；null = 跟随 App 设置的全局值。
+     * 私聊 ⋯ 菜单与联系人资料页的滑块读写这一份；群聊没有联系人档，维持全局。
+     */
+    val ttsEmotion: Double? = null,
+    /**
+     * 音色收藏（联系人级，完整服务端路径）：只有该联系人的音色目录树弹层用这份，与 App 设置
+     * 页的全局收藏（TtsSettings.favoriteVoices）互不影响。服务端已不存在的音色展示时过滤，
+     * 存储保留。
+     */
+    val ttsFavoriteVoices: List<String> = emptyList(),
+    /**
+     * 回复后自动生成语音：开 = 每次回复落地后，把该联系人新回复里的语音消息逐条调 TTS
+     * 接口合成进缓存（不用手动点，点开即播）；生成期间手动点的语音排在当前生成的那条
+     * 之后优先合成。
+     */
+    val ttsAutoGenerate: Boolean = false,
+    /**
+     * 生成完自动播放：开 = 自动生成的语音合成完成后自动播放一次（默认关；配合
+     * [ttsAutoGenerate] 使用）。
+     */
+    val ttsAutoPlay: Boolean = false,
+    /**
+     * 视频通话（文字版）的背景图路径，相对数据根；空 = 用默认背景（大头像）。用户在通话页
+     * ⋯ 菜单上传或恢复默认，按联系人各存一张。
+     */
+    val callBackgroundPath: String = "",
+    // ---- 地图 / 附近的人（设计纪要 docs/WECHAT_MAP_NEARBY_DESIGN.md）----
+    /**
+     * 当前所在地点：[WxMapData.places] 的 id（位置协议标签 / 定位消息 / 作息表回落写这里）。
+     * null = 还没定过位（地图未初始化或从无声明）。
+     */
+    val placeId: String? = null,
+    /** 所在远方区域名；"" = 本地主城（与 [placeId] 二选一：远方联系人只挂 region）。 */
+    val placeRegion: String = "",
+    /** 位置的来源 ∈ story|wechat|routine|manual（标签 / 消息 / 作息表 / 手动），过期回落判断用。 */
+    val placeSource: String = "",
+    /** 位置写入时的微信时间（0 = 没写过）；过期回落按它 + 刷新段判断。 */
+    val placeSetAtMillis: Long = 0L,
+    /**
+     * 挂接的世界书条目（附近的人第 2 类转正后类比 characterId 挂角色卡）：
+     * 档案实时读条目内容，微信请求按 WechatModuleHooks.forcedWorldEntries 强制注入。
+     */
+    val worldBookRef: WxWorldBookRef? = null,
+    /** 转正来源 ∈ nearby-worldbook|nearby-generated|nearby-user；null = 不是附近的人转正的。 */
+    val nearbySource: String? = null,
 ) {
     fun displayName(): String = remark.ifBlank { nickname }
 }
@@ -135,8 +280,83 @@ data class WxMessage(
     val quoteSenderId: String = "",
     val quoteSenderName: String = "",
     val quoteText: String = "",
+    /** 拼手气红包的预分配份额（分，群聊红包落库时随机拆好，不管谁发）；单聊/旧数据为空（整额）。 */
+    val shares: List<Long> = emptyList(),
+    /** 拼手气红包已被抢走的份额（按时间先后；金额取自 [shares]，不是模型给的）。 */
+    val claims: List<WxPacketClaim> = emptyList(),
     /** Red packet / transfer state after the user tapped it (see [WX_ACTION_CLAIMED]). */
     val actionState: String = "",
+    /** 属于哪场视频通话（[WxVideoCall.id]）；null = 普通消息。通话内台词、帧图、记录行都带它。 */
+    val callId: String? = null,
+    /**
+     * 通话内用户动作标识（[WX_CALL_ACT_POKE]、设备动作 id、[WX_CALL_ACT_LINE] 或
+     * [WX_CALL_ACT_PROP_PREFIX] + 道具 id）；null = 普通消息。type 仍是 text，
+     * [text] 是进上下文的动作句（如「（戳了戳你）」）；通话页把它渲染成动作胶囊而非台词气泡。
+     */
+    val act: String? = null,
+    /**
+     * 通话帧的透视提示词（AI 在画面行里写的 `[image_xray]` 内容）：只挂在这条帧消息上，
+     * 不并进 [text]——mediaTag / 媒体扫描的正则按「整条 text 是一个 [image] 标签」解析，
+     * 拼进去会把主提示词一起吃掉。兜底续帧的透视沿用内存态帧链（不落消息）。
+     */
+    val xrayPrompt: String = "",
+)
+
+/**
+ * 一场已结束的视频通话（[WechatData.videoCalls]）。通话里的消息以 [WxMessage.callId] 挂在
+ * 私聊窗口里，本类只存通话本身的簿记：方向、起止与时长，以及兜底续帧的最新画面
+ * （[lastFramePath] 不落消息、不进上下文，只供 UI 与快照回看取图）。
+ */
+@Serializable
+data class WxVideoCall(
+    val id: String,
+    val contactId: String,
+    /** [WX_CALL_DIRECTION_OUT] 用户主叫 / [WX_CALL_DIRECTION_IN] 对方主叫。 */
+    val direction: String,
+    val startedAtMillis: Long,
+    val endedAtMillis: Long,
+    val durationSec: Int,
+    /** 兜底续帧的最新画面路径（相对数据根）；空 = 没有兜底续帧过。 */
+    val lastFramePath: String = "",
+    /**
+     * 本场通话生成过的全部帧（相对数据根，按生成完成先后排序，声明帧与兜底续帧都在内）。
+     * 通话页的左右滑动回看按它取图；旧文档没有这个字段（默认空）时回退「帧消息 + lastFramePath」。
+     */
+    val framePaths: List<String> = emptyList(),
+    /**
+     * 与 [framePaths] 平行的透视图路径（开启透视时每帧多生成一张脱衣版）：i 号帧的透视是
+     * [xrayFramePaths] 的 i 号元素，没生成的帧占位空串。放大镜透视态与媒体库按它取图。
+     */
+    val xrayFramePaths: List<String> = emptyList(),
+)
+
+/**
+ * 一条待处理的视频来电（[WechatData.pendingVideoCall]），由正文 `<wechat>` 块里的
+ * `[视频来电]` 行产生。不落消息：接听才建通话，拒接 / 被新来电顶替落「未接来电」记录。
+ * 同一时间至多一条，新来电顶替旧来电。
+ */
+@Serializable
+data class WxPendingCall(
+    val id: String,
+    val contactId: String,
+    val createdAtMillis: Long,
+)
+
+/**
+ * 通话动作条上的一颗（§8.5 通话互动增强）：点它 = 以「我」的口吻把 [text] 落一条带 callId
+ * 的动作消息（[WxMessage.act] 标 id），进下一轮上下文。内置动作的 label / text 走四语言、
+ * 由 [WechatCallActions.builtin] 现算；自定义动作是用户填什么发什么。
+ */
+@Serializable
+data class WxCallAction(
+    /** 动作唯一 id ← 内置固定串（[WX_CALL_ACT_POKE] 等）/ 自定义 uuid。 */
+    val id: String,
+    /** chip 上的短标签 ← 内置走四语言，自定义是用户填的。 */
+    val label: String,
+    /** 进上下文的句子（用户口吻）← 内置走四语言，自定义是用户填的。 */
+    val text: String,
+    /** 飘过画面的表情 ← 空 = 只上浮小字。 */
+    val emoji: String = "",
 )
 
 @Serializable
@@ -244,6 +464,52 @@ data class WxMomentPost(
      * 「待互动」 bar until an interaction arrives (and kept when a round produced none).
      */
     val awaitingInteractions: Boolean = false,
+    /** 朋友圈「定位」（发帖协议可选 `location="…"` 属性；空 = 没带）。 */
+    val location: String? = null,
+)
+
+/**
+ * 「我」的钱包（资产档案）。金额一律存「分」；[openingCents] 是 AI 初始化（或用户手改）写入
+ * 的基数，之后的红包 / 转账由 [WechatWalletOps] 在此之上推导，零钱本身不落盘。
+ */
+@Serializable
+data class WxWallet(
+    /** 初始零钱基数（分）：记账起点之前的余额，AI 初始化写入或手改后重算。 */
+    val openingCents: Long = 0L,
+    /** 总资产（分）：存款、理财、房车折算后的全部家当（含零钱），AI 给出、可手改。 */
+    val totalAssetsCents: Long = 0L,
+    /**
+     * 初始化/重锚定时刻的零钱（分）：总资产的现金部分以它为基准，展示值 =
+     * [totalAssetsCents] − [cashAtInitCents] + 推导零钱（[WechatWalletOps.totalAssetsCents]），
+     * 于是零钱的每笔增减都带动总资产。手改总资产时重锚定为改时的零钱。
+     */
+    val cashAtInitCents: Long = 0L,
+    /** 负债（分）：房贷、花呗、借款，AI 给出、可手改。 */
+    val debtCents: Long = 0L,
+    /** AI 对经济状况的一句话说明（≤ 80 字，可空）。 */
+    val summary: String = "",
+    /**
+     * 记账起点（手机时钟）：此时刻之后的红包 / 转账消息计入零钱增减；之前的已含在
+     * [openingCents] 里（AI 初始化时看得到它们）。重新初始化会把它推到新的当下。
+     */
+    val sinceMillis: Long = 0L,
+    /** 初始化的时刻（手机时钟），0 = 从未初始化过。 */
+    val initializedAtMillis: Long = 0L,
+    /** AI 补的、故事之前的历史明细（只展示，已含在初始零钱里，≤ [WechatWalletOps.HISTORY_LIMIT] 条）。 */
+    val history: List<WxWalletHistory> = emptyList(),
+)
+
+/** 一条 AI 初始化补出的历史收支；金额单位分，[direction] 是 [WX_WALLET_IN] / [WX_WALLET_OUT]。 */
+@Serializable
+data class WxWalletHistory(
+    /** 事由（「12 月工资」）。 */
+    val title: String = "",
+    /** 收付的对方（「公司」「房东」，或联系人名）。 */
+    val counterparty: String = "",
+    val direction: String = WX_WALLET_IN,
+    val cents: Long = 0L,
+    /** 故事时间；0 = AI 没给出，页面排在最后。 */
+    val timeMillis: Long = 0L,
 )
 
 /**
@@ -256,6 +522,16 @@ data class WechatSessionSettings(
     val worldBookIds: List<String> = emptyList(),
     /** Entries unchecked for the phone, per world book id (absent book = every enabled entry). */
     val worldBookExcludedEntries: Map<String, List<String>> = emptyMap(),
+    /**
+     * Entries the world book itself disables yet the phone checks, per book id: the phone's
+     * check is the only switch, so a disabled entry rides along once picked here.
+     */
+    val worldBookExtraEntries: Map<String, List<String>> = emptyMap(),
+    /**
+     * 勾选的条目不看关键词、每次请求全部注入（默认）；关掉后常驻条目必带，关键词条目要
+     * 正文最近的消息命中关键词才注入（[WorldInfoScanner] 的 ST 规则，递归关闭）。
+     */
+    val worldBookAlwaysInject: Boolean = true,
     val storyContextFloors: Int = 10,
     val storyContextFilter: String = WX_STORY_FILTER_ALL,
     val storyContextFilterTags: String = "",
@@ -278,6 +554,98 @@ fun WechatSessionSettings.withoutEmptyStoryFilter(): WechatSessionSettings =
     } else {
         this
     }
+
+/** Milestone kinds of [WxRelationshipMilestone]: icon picks only, never a fixed checklist. */
+const val WX_MS_MEET = "meet"
+const val WX_MS_CHAT = "chat"
+const val WX_MS_DATE = "date"
+const val WX_MS_GIFT = "gift"
+const val WX_MS_KISS = "kiss"
+const val WX_MS_NIGHT = "night"
+const val WX_MS_CONFESS = "confess"
+const val WX_MS_FIGHT = "fight"
+const val WX_MS_PROMISE = "promise"
+const val WX_MS_OTHER = "other"
+
+/** Milestone source values ([WxRelationshipMilestone.source]). */
+const val WX_REL_SOURCE_WECHAT = "wechat"
+const val WX_REL_SOURCE_STORY = "story"
+
+/** 关系分析的自动模式（[WechatSettings.relAutoMode]）：只手动 / 正文每新增 N 层自动重跑。 */
+const val WX_REL_AUTO_MANUAL = "manual"
+const val WX_REL_AUTO_FLOORS = "floors"
+
+/** 一次关系分析的触发来源（[WxRelLog.trigger]）。 */
+const val WX_REL_TRIGGER_MANUAL = "manual"
+const val WX_REL_TRIGGER_AUTO = "auto"
+
+/**
+ * One entry of the analysis log shown at the bottom of the relationship page: when it ran,
+ * what triggered it (manual / auto), and how it ended. Display-only — no prompt pipeline
+ * reads it. [atMillis] is the phone clock (real clock when the phone has none yet).
+ */
+@Serializable
+data class WxRelLog(
+    val contactId: String = "",
+    val atMillis: Long = 0L,
+    val trigger: String = WX_REL_TRIGGER_MANUAL,
+    val ok: Boolean = true,
+    /** Success: the stage label; failure: the error text (trimmed to 60 chars at write). */
+    val message: String = "",
+)
+
+/**
+ * One memorable event between the user and a contact, picked by the model itself — every
+ * relationship has different ones, there is no fixed checklist. [kind] only picks the
+ * timeline icon. [timeMillis] is story time; 0 = the material carried no usable time.
+ */
+@Serializable
+data class WxRelationshipMilestone(
+    val kind: String = WX_MS_OTHER,
+    val title: String = "",
+    val timeMillis: Long = 0L,
+    val detail: String = "",
+    val quote: String = "",
+    val source: String = "",
+)
+
+/**
+ * One contact's 攻略 analysis, written by a manual phone-side request. Shown to the user only —
+ * nothing in the prompt pipeline (chat requests, moments requests, story injection) ever reads
+ * it. The four scores grade the contact's one-sided state toward 「我」; 身/心 and the overall
+ * percentage are derived (see WechatRelationshipOps). Completion means 身心都属于：both derived
+ * gauges ≥ 90 — having slept together is merely one step of 身, never completion by itself.
+ */
+@Serializable
+data class WxRelationship(
+    val contactId: String = "",
+    /** Current stage label, ≤ 8 characters, e.g. 「暧昧期」. */
+    val stage: String = "",
+    /** One-sentence state of the relationship right now. */
+    val summary: String = "",
+    /** Willingness to tell the truth and show weakness. */
+    val trust: Int = 0,
+    /** Caring, missing, jealousy, can't-leave. */
+    val affection: Int = 0,
+    /** Physical progress and ease (holding hands → kiss → sharing a bed → taking initiative). */
+    val intimacy: Int = 0,
+    /** Exclusivity: body and heart belonging to 「我」 alone. */
+    val devotion: Int = 0,
+    /** One line of evidence per score, as written. */
+    val trustNote: String = "",
+    val affectionNote: String = "",
+    val intimacyNote: String = "",
+    val devotionNote: String = "",
+    /** Memorable events, oldest first (no-time ones last), ≤ 50. */
+    val milestones: List<WxRelationshipMilestone> = emptyList(),
+    /** The phone clock when the analysis ran (display only). */
+    val analyzedAtMillis: Long = 0L,
+    /** Material bookkeeping for the staleness check: window sizes at analysis time. */
+    val messageCount: Int = 0,
+    val storyFloorCount: Int = 0,
+    /** How many of the carried story floors mentioned this contact (display only). */
+    val storyMentionCount: Int = 0,
+)
 
 /**
  * One story floor's contribution to the phone: the floor is identified by its message id and
@@ -349,6 +717,41 @@ data class WechatData(
      * 正文选择的身份是否已经换人——换了就进「我」页时询问是否跟随。
      */
     val personaSourceId: String? = null,
+    /**
+     * 联系人 id → 该联系人的攻略分析（[WxRelationship]）。只给用户看：聊天请求、朋友圈
+     * 请求、正文注入一律不读它。联系人删除 / AI 联系人重生成消失时随之移除。
+     */
+    val relationships: Map<String, WxRelationship> = emptyMap(),
+    /** 分析日志（最新的在前，上限 100 条）。只给用户看；联系人删除时不清理，展示侧过滤。 */
+    val relLogs: List<WxRelLog> = emptyList(),
+    /**
+     * 「我」的钱包（[WxWallet]）。null = 从未初始化：不校验、不记账（初始化请求会把
+     * 已有的红包 / 转账算进初始零钱）。按对话存，不跨对话继承。
+     */
+    val wallet: WxWallet? = null,
+    /** 已结束的视频通话（由早到晚追加；只增不删）。通话内的消息挂在私聊窗口的消息里。 */
+    val videoCalls: List<WxVideoCall> = emptyList(),
+    /** 待处理的视频来电（正文 `[视频来电]` 行产生）；null = 没有。至多一条，新顶旧。 */
+    val pendingVideoCall: WxPendingCall? = null,
+    // ---- 地图 / 附近的人 / 同城动态（设计纪要 docs/WECHAT_MAP_NEARBY_DESIGN.md）----
+    /** 地图（地点词典 / 片区 / 雾团 / 作息表）；null = 还没初始化（首次进地图或附近的人触发）。 */
+    val map: WxMapData? = null,
+    /** 附近的人（转正前不是联系人；第 2 / 3 类与已互动者永久保留）。 */
+    val nearbyPeople: List<WxNearbyPerson> = emptyList(),
+    /** 打招呼临时会话（半临时，不进 [chats]、不挂未读角标），personId 对齐 [nearbyPeople]。 */
+    val greetingChats: List<WxGreetingChat> = emptyList(),
+    /** 发现页「附近的人」入口红点数（主动敲门事件等），照 momentsUnread 规格；进页清零。 */
+    val nearbyUnread: Int = 0,
+    /** 心情 / 近况懒刷新所属段 key（WechatTimeFormat.nearbySegmentKey）；空 = 从没刷过。 */
+    val nearbyRefreshedSegment: String = "",
+    /** 当天同城氛围事件（懒刷新时 AI 生成，影响心情 / 动态 / 话题 / 偶遇开场）。 */
+    val localEvents: List<WxLocalEvent> = emptyList(),
+    /** 同城动态墙；null = 从没刷过。 */
+    val localFeed: WxLocalFeed? = null,
+    /** 活动（报名中 / 进行中 / 已结束；结束后群保留）。 */
+    val activities: List<WxActivity> = emptyList(),
+    /** 世界书角色扫描结果（bookId → 扫描）；条目数变化时重扫。 */
+    val worldBookScans: Map<String, WxWorldBookScan> = emptyMap(),
 ) {
     fun contact(id: String): WxContact? = contacts.firstOrNull { it.id == id }
 

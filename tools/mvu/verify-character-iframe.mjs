@@ -5,11 +5,10 @@ import { chromium } from 'playwright-core';
 // Browser check for the actual Android host template plus authored adapters.
 // Run after the JVM test exports app/build/compat-host.html.
 const read = path => readFile(new URL(path, import.meta.url), 'utf8');
-const [template, globals, chat, slash, host] = await Promise.all([
+const [template, globals, chat, host] = await Promise.all([
   read('../../app/build/compat-host.html'),
   read('../../app/src/main/assets/compat/globals.js'),
   read('../../app/src/main/assets/compat/chat.js'),
-  read('../../app/src/main/assets/compat/slash.js'),
   read('../../app/src/main/assets/compat/host.js'),
 ]);
 assert.match(template, /__HOST_ADAPTER__/);
@@ -40,7 +39,7 @@ const html = (template.includes("frame-src 'self' blob:;") ? template :
   .replaceAll('__EJS_SETTINGS_JSON__', '{}')
   .replaceAll('__TAVERN_HELPER_SETTINGS_JSON__', '{}')
   .replace('__SHOWDOWN_SOURCE__', '')
-  .replace('__HOST_ADAPTER__', () => `${chat}\n${slash}\n${host}`)
+  .replace('__HOST_ADAPTER__', () => `${chat}\n${host}`)
   .replace('__EXTENSION_SCRIPT__', () => module);
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 try {
@@ -49,10 +48,7 @@ try {
     window.__testReady = false;
     window.__testFailure = null;
     window.tellevNative = new Proxy({
-      getSettings: () => localStorage.getItem('test-settings') || '{}',
-      saveSettings: value => localStorage.setItem('test-settings', value),
-      stCompatStorage: () => JSON.stringify({ variables: {} }),
-      stGetContextFields: () => window.tellevNative.stGetContext(),
+      getSettings: () => '{}',
       stGetContext: () => JSON.stringify({ chat: [], chatId: 'probe' }),
       stGetVariablesForScope: () => '{}',
       stGetAllVariables: () => '{}',
@@ -101,77 +97,6 @@ try {
   assert.equal(result.sound, 'on');
   assert.deepEqual(result.registrations.slice(1), ['storage', 'listener']);
   assert.equal(result.childSession, 'ok');
-  await page.evaluate(() => {
-    for (const frame of document.querySelectorAll('#tavern_helper iframe')) {
-      const child = frame.contentWindow;
-      child.registerVariableSchema(child.z.object({ probe: child.z.string() }), { type: 'script' });
-      child.replaceVariables({ owner: child.getScriptId() }, { type: 'script' });
-    }
-  });
-  await page.reload();
-  await page.waitForFunction(() => window.__testReady || window.__testFailure, null, { timeout: 15000 });
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tavern_helper iframe')]
-    .map(frame => frame.contentWindow.getAllVariables().owner)), ['storage', 'listener']);
-  const isolated = await page.evaluate(async () => {
-    const warnings = [], nativeNames = new Set();
-    tellevNative.scriptLoadFailed = (...parts) => warnings.push(parts);
-    tellevNative.registerCommand = name => nativeNames.add(name);
-    tellevNative.unregisterCommand = name => nativeNames.delete(name);
-    window.hits = 0;
-    await window.__tellevLoadScripts([
-      { id: 'first', name: 'First', origin: 'character', sourceName: 'Card', content: `
-        const { SlashCommandParser, SlashCommand } = SillyTavern.getContext();
-        SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-          name: 'keep', aliases: ['alias'], callback: async (args, text) => text.toUpperCase()
-        }));
-        eventOn('probe', () => parent.hits++);
-      ` },
-      { id: 'second', name: 'Broken', origin: 'preset', sourceName: 'Preset', content: `
-        SillyTavern.SlashCommandParser.addCommand('bad', () => 'wrong', ['badalias']);
-        eventOnce('probe', () => parent.hits += 100);
-        getContext().eventSource.on('probe', () => parent.hits += 100);
-        throw Error('fixture failure');
-      ` },
-      { id: 'third', name: 'Ready', origin: 'preset', sourceName: 'Preset', content: `
-        $(async () => { registerSlashCommand('badready', () => 'wrong'); throw Error('ready failure'); });
-      ` },
-      { id: 'last', name: 'Last', origin: 'preset', sourceName: 'Preset', content: `
-        getContext().registerSlashCommand('last', () => 'ok');
-      ` },
-    ]);
-    await window.__tellevDispatch('probe', '{"args":[]}');
-    const reply = await new Promise(resolve => {
-      tellevNative.commandResult = (_, data) => resolve(JSON.parse(data));
-      Tellev.onCommandExecute('fixture', 'alias', '/alias ok', '{"unnamed":["ok"]}');
-    });
-    return { warnings, reply, hits, nativeNames: [...nativeNames], failed: window.__testFailure,
-      commands: Object.keys(SillyTavern.SlashCommandParser.commands),
-      frames: [...document.querySelectorAll('#tavern_helper iframe')].map(f => f.dataset.scriptId) };
-  });
-  assert.equal(isolated.failed, null);
-  assert.equal(isolated.hits, 1);
-  assert.equal(isolated.reply.output, 'OK');
-  assert.deepEqual(isolated.nativeNames, ['keep', 'alias', 'last']);
-  assert.deepEqual(isolated.commands, isolated.nativeNames);
-  assert.deepEqual(isolated.frames, ['storage', 'listener', 'first', 'last']);
-  assert.equal(isolated.warnings.length, 2);
-  assert.deepEqual(isolated.warnings[0].slice(0, 3), ['preset', 'Preset', 'Broken']);
-  assert.match(isolated.warnings[0][3], /fixture failure/);
-  assert.match(isolated.warnings[1][3], /ready failure/);
-  const stalled = await page.evaluate(async () => {
-    const warnings = [];
-    tellevNative.scriptLoadFailed = (...parts) => warnings.push(parts);
-    await window.__tellevLoadScripts([
-      { id: 'stalled', name: 'Missing dependency', origin: 'preset', content:
-        "registerSlashCommand('lost', () => 'leak'); await new Promise(() => {});" },
-      { id: 'independent', name: 'Independent', origin: 'preset', content:
-        "registerSlashCommand('survivor', () => 'ok');" },
-    ], 2400);
-    return { warnings, names: Object.keys(SillyTavern.SlashCommandParser.commands) };
-  });
-  assert.equal(stalled.warnings.length, 1);
-  assert.match(stalled.warnings[0][3], /initialization timed out: Missing dependency/);
-  assert.deepEqual(stalled.names, ['keep', 'alias', 'last', 'survivor']);
   const failure = await page.evaluate(async () => {
     try {
       await window.__tellevLoadScripts([{ id: 'broken', name: 'Broken card script',

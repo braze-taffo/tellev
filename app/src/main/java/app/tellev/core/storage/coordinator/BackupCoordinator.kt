@@ -1,6 +1,5 @@
 package app.tellev.core.storage.coordinator
 
-import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.security.SensitiveFieldScanner
 import app.tellev.core.storage.JournaledFileWriter
 import app.tellev.core.storage.StDirectoryLayout
@@ -46,11 +45,7 @@ internal class BackupCoordinator(
                     val relativePath = baseDir.relativize(filePath).toString().replace('\\', '/')
                     zos.putNextEntry(ZipEntry(relativePath))
 
-                    if (filePath == layout.extensions.resolve(MediaGenSettingsStore.EXTENSION_ID).resolve("settings.json")) {
-                        // Backups may race first launch or follow an import. Never copy raw legacy credentials.
-                        val clean = MediaGenSettingsStore.withoutLegacyAuth(json.parseToJsonElement(filePath.readText()).jsonObject)
-                        zos.write((if (includeSecrets) clean else SensitiveFieldScanner.sanitize(clean)).toString().toByteArray())
-                    } else if (!includeSecrets && filePath.extension.lowercase() == "json") {
+                    if (!includeSecrets && filePath.extension.lowercase() == "json") {
                         val sanitizedContent = runCatching {
                             val jsonObj = json.parseToJsonElement(filePath.readText()).jsonObject
                             val sanitized = SensitiveFieldScanner.sanitize(jsonObj)

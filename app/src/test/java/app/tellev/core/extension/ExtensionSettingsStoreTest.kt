@@ -13,22 +13,6 @@ class ExtensionSettingsStoreTest {
     private val root = Files.createTempDirectory("mvu-settings")
     @After fun clean() { root.toFile().deleteRecursively() }
 
-    @Test fun compatSnapshotObservesExternalChangesAndKeepsLastGoodStateOnFailedWrite() = runBlocking {
-        val store = ExtensionSettingsStore(root)
-        assertTrue(store.compat.snapshot().ejs.enabled)
-        store.saveSettings("EjsTemplate", buildJsonObject { put("enabled", false) })
-        val latest = store.compat.snapshot()
-        assertFalse(latest.ejs.enabled)
-        Files.write(root.resolve("tavern_helper"), byteArrayOf(1))
-        try {
-            store.compat.save(helper = TavernHelperSettings(macro = TavernHelperMacroSettings(enabled = false)))
-            fail("Settings directory is blocked by a file")
-        } catch (failure: IOException) {
-            assertFalse(failure is PartialSettingsSave)
-        }
-        assertEquals(latest, store.compat.state.value)
-    }
-
     @Test fun `typed settings updates preserve unknown imported fields`() = runBlocking {
         val store = ExtensionSettingsStore(root)
         val extra = buildJsonObject { putJsonObject("future_extension") { put("keep", 7) } }

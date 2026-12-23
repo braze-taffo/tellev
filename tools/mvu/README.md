@@ -4,7 +4,7 @@ The implementation project is tellev. Sibling repositories are read-only fixed r
 
 ## Build inputs
 
-From tellev, run `npm --prefix tools/mvu ci`, `npm --prefix tools/mvu run build`, then `gradlew.bat :app:testDebugUnitTest` to export the actual legacy host HTML used by browser integration tests. `npm --prefix tools/mvu test` runs the JavaScript suite using repository fixtures and the exported host HTML. Never copy model credentials into test fixtures.
+From tellev, run `npm --prefix tools/mvu ci`, `npm --prefix tools/mvu run build`, then `gradlew.bat :app:testDebugUnitTest` to export the actual legacy host HTML used by browser integration tests. `npm --prefix tools/mvu test` needs the user-owned workspace-root `card_4.7.json`. Never copy model credentials into test fixtures.
 
 ## Independent upstream environment
 

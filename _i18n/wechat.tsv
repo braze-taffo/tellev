@@ -8,8 +8,7 @@ wx_time_yesterday	昨天
 wx_more	更多
 wx_menu_delete_chat	删除该聊天
 wx_delete_chat_confirm	将删除「%1$s」的全部聊天记录，联系人会保留。
-wx_voice_unsupported	这部手机不支持语音输入，请用键盘打字
-wx_plus_unsupported	暂时只能发送文字和表情
+wx_emoji_panel	表情
 wx_empty_chats	还没有聊天，去通讯录添加联系人吧
 wx_chat_unnamed	未命名
 wx_preview_image	[图片]
@@ -19,6 +18,7 @@ wx_preview_redpacket	[红包]
 wx_preview_transfer	[转账]
 wx_preview_location	[位置]
 wx_preview_quote	[引用]
+wx_preview_none	暂无消息
 wx_msg_quote	引用
 wx_msg_edit	编辑
 wx_msg_delete	删除
@@ -28,6 +28,15 @@ wx_quote_bar	引用 %1$s：%2$s
 wx_redpacket_default_note	恭喜发财，大吉大利
 wx_redpacket_open	领取红包
 wx_redpacket_opened_amount	已领取 %1$s 元
+wx_redpacket_pending	待领取
+wx_redpacket_group_count	已领 %1$d/%2$d
+wx_redpacket_group_done	已领完
+wx_redpacket_detail_title	领取详情
+wx_redpacket_nobody	还没人抢
+wx_redpacket_best	（手气最佳）
+wx_redpacket_claim_amount	%1$s元
+wx_redpacket_your_amount	你抢到 %1$s
+wx_redpacket_missed	手慢了，红包已被抢完
 wx_transfer_to_you	转账给你
 wx_transfer_to	转账给%1$s
 wx_transfer_accept	收款
@@ -37,18 +46,34 @@ wx_transfer_returned	已退还
 wx_location_view	点击查看地图
 wx_location_no_app	没有可用的地图应用
 wx_sys_redpacket_claimed	你领取了%1$s的红包
+wx_sys_redpacket_group_claimed	你领取了%1$s的红包，抢到 %2$s
+wx_sys_redpacket_missed	%1$s的红包已被抢完，你手慢了
 wx_sys_transfer_accepted	你已收下%1$s的转账
 wx_sys_transfer_returned	你已退还%1$s的转账
 wx_typing_indicator	对方正在输入…
+wx_typing_elapsed	已等待 %1$d 秒
+wx_reply_done_elapsed	已回复 · 耗时 %1$d 秒
+wx_menu_auto_hide_timer	回复完成后自动收起计时
+wx_menu_tts_emotion	TTS 情绪：%1$s
 wx_chat_time_label	微信时间 %1$s
 wx_time_unsynced_banner	微信时间未同步：先回正文聊一轮（回复会带时间标签），或手动设置时间
 wx_time_unsynced_no_contacts	微信时间未同步：先到「我」页生成联系人，再回正文聊一轮（回复会带时间标签）
 wx_time_stale_banner	最新一条正文回复没有时间标签，微信时间停留在 %1$s，这一条的微信内容没有导入
 wx_time_set_manually	手动设置时间
+wx_time_ai_action	AI生成时间
 wx_time_resync	重新同步
 wx_time_dialog_title	设置微信时间
-wx_time_dialog_invalid	时间格式不对，按「年-月-日 时:分」填写，例如 2026-12-05 23:20
-wx_time_dialog_note	正文下次给出时间时会以正文为准，微信时间可能回拨。
+wx_time_pick_date	日期
+wx_time_pick_time	时间
+wx_time_wheel_hour	时
+wx_time_wheel_minute	分
+wx_time_dialog_note	保存后：微信时间更新，并把这一时间写进正文最近一条 AI 回复末尾的时间标签（没有 AI 回复时只改时钟）。正文下次给出时间时会以正文为准，可能回拨。
+wx_time_write_failed	时间标签写回正文失败：会话不在前台或正在生成
+wx_time_ai_failed	AI生成时间失败：%1$s
+wx_time_ai_no_floor	正文还没有 AI 回复（连开场白都没有）
+wx_time_ai_request_failed	请求失败（%1$s）
+wx_time_ai_unparseable	模型没有返回有效的时间标签
+wx_time_ai_implausible	推断的时间（%1$s）早于剧情已知时间
 wx_time_unsynced_hint	微信时间未同步，点此手动设置
 wx_time_input_disabled	时间未同步，暂时不能发消息
 wx_pending_bar	已发送 %1$d 条消息，尚未回复
@@ -70,22 +95,37 @@ wx_menu_ai_contacts	AI 生成联系人
 wx_me_ai_contacts_desc	从勾选的世界书里提取主要角色
 wx_ai_intro	根据「世界书设置」里勾选的条目和剧情背景，提取主要角色生成联系人。想调整结果，改「提示词设置」里的 AI 联系人生成提示词。
 wx_ai_existing	已有 %1$d 个 AI 生成的联系人
+wx_ai_mode_prompt	已有 %1$d 个联系人，请选择生成方式：
+wx_ai_mode_append	增量添加
+wx_ai_mode_append_desc	保留现有联系人，只追加 AI 新生成的联系人（同名不覆盖）
+wx_ai_mode_replace	全量替换
+wx_ai_mode_replace_desc	清空全部现有联系人后按 AI 结果重新生成，相关聊天记录、朋友圈和攻略记录会一并删除
 wx_ai_no_worlds	还没有勾选世界书条目。AI 联系人按「世界书设置」里勾选的条目生成，先去勾选。
 wx_ai_go_worlds	去选择世界书
-wx_ai_generating	正在分析世界书并生成联系人…
+wx_ai_generating	正在生成联系人…
+wx_avatar_contacts_busy	联系人生成中…
 wx_ai_regenerate	重新生成
 wx_ai_replace_confirm	重新生成会替换现有的 %1$d 个 AI 联系人：不再出现的联系人连同它的聊天记录会被删除，手动添加的联系人和重新生成的联系人的聊天记录不受影响。
 wx_ai_done	已生成，通讯录共 %1$d 个联系人
+wx_ai_inherit_title	检测到上一会话的联系人
+wx_ai_inherit_text	上一个会话生成过 %1$d 个联系人，可以直接继承它们的资料和头像，无需重新生成。
+wx_ai_inherit	继承联系人
+wx_ai_inherit_generate	AI 生成
+wx_ai_inherit_done_title	继承完成
+wx_ai_inherit_done	已继承 %1$d 个联系人
 wx_close	关闭
 wx_menu_new_group	发起群聊
 wx_contact_new	添加联系人
 wx_contact_edit	联系人资料
 wx_group_info	群聊信息
+wx_group_delete_confirm	将删除群聊「%1$s」的全部聊天记录。
 wx_field_nickname	昵称
 wx_field_remark	备注
 wx_field_gender	性别
 wx_field_relation	关系
 wx_field_persona	人设简介
+wx_field_character_id	关联角色 ID
+wx_field_character_hint	填写应用内角色卡 ID 可使用其头像
 wx_gender_unknown	未知
 wx_gender_male	男
 wx_gender_female	女
@@ -93,6 +133,7 @@ wx_save	保存
 wx_saved	已保存
 wx_delete	删除
 wx_cancel	取消
+wx_stop	停止
 wx_ai_generate	生成
 wx_group_name	群聊名称
 wx_create	创建
@@ -115,6 +156,8 @@ wx_api_custom_key	API 密钥
 wx_api_custom_model	模型名
 wx_api_custom_models_path	模型列表路径
 wx_api_custom_chat_path	对话接口路径
+wx_api_custom_extra_body	附加请求体（JSON）
+wx_api_custom_extra_body_hint	原样并入请求 body 末尾，可覆盖 temperature 等同名参数；留空或 JSON 非法则不发送。例如 {"reasoning_effort":"low"}
 wx_api_test	测试连接
 wx_api_testing	测试中…
 wx_api_fetch_models	拉取模型列表
@@ -122,19 +165,38 @@ wx_api_test_ok	连接正常，接口可用
 wx_api_test_failed	连接失败：%1$s
 wx_api_models_found	拉取到 %1$d 个模型，点击选用
 wx_api_need_baseurl	请先填写接口地址
+wx_api_no_options	没有可选配置，请先在主设置中添加
 wx_gen_max_tokens	回复 token 上限
 wx_gen_max_tokens_hint	推理模型（GLM、R1 等）的思考过程也计入这个上限，太小会导致没有正文。建议 4096 以上
 wx_gen_temperature	温度
+wx_gen_top_p	Top P
+wx_gen_top_p_hint	核采样范围（0–1）。留空不发送 top_p，由服务端按默认值处理
 wx_prompt_jailbreak_label	破限提示词
 wx_prompt_single_label	单聊提示词
+wx_prompt_call_label	视频通话提示词
 wx_prompt_group_label	群聊提示词
 wx_prompt_moments_label	朋友圈提示词
 wx_prompt_ai_contacts_label	AI 联系人生成提示词
 wx_prompt_slots_note	每个提示词在选择单里选要用哪一版：内置的档位版本只读、随版本更新；要用自己的，点「复制」在当前这版上改，或点「新增」从头写。改动立即生效
+wx_preset_mode_switch	强力破限模式
+wx_preset_mode_switch_hint	给设防严的模型（如 Gemini）叠一层破限预设：开启后微信里的聊天回复（私聊/群聊/视频通话）和 AI 代发改用下面选好的预设，关闭即恢复原样。从下方选一个已有预设，再选择要启用的条目；微信里存的是独立副本，这里的条目开关与主设置里的预设互不影响
+wx_preset_mode_choose_preset	选择预设…
+wx_preset_mode_current	当前：%1$s
+wx_preset_mode_none	未选择预设，开启后聊天回复会报错
+wx_preset_mode_choose_entries	选择条目…
+wx_preset_mode_entries_count	已启用 %1$d/%2$d
+wx_preset_mode_picker_title	选择预设
+wx_preset_mode_picker_empty	主预设库里还没有 OpenAI 分类的预设，请先到主设置 → 预设导入或新建
+wx_preset_mode_picker_hint	需要新建、导入或编辑预设，请到主设置 → 预设
+wx_preset_mode_select_ok	已选择「%1$s」，聊天回复将走该预设
+wx_preset_mode_select_fail	预设读取失败，请重试
+wx_preset_mode_entries_title	选择条目
+wx_preset_mode_entries_note	这里是微信专用副本的条目开关，只影响微信破限请求，不会改动主设置里的预设和正文聊天；重新选择预设会以主库最新内容覆盖副本（同一预设保留已调好的开关）
+wx_preset_mode_entries_empty	这份预设里没有可选条目
 wx_prompt_tier_section	内容版本
-wx_prompt_tier_hint	一键把单聊、群聊、正文、朋友圈一起换成这一版（正在用的自定义提示词会被换下、不会被删除）；也可以在下面每格的选择框里单独选。
+wx_prompt_tier_hint	一键把单聊、群聊、正文、朋友圈、视频通话一起换成这一版（正在用的自定义提示词会被换下、不会被删除；视频通话只有文字版和生图版）；也可以在下面每格的选择框里单独选。
 wx_prompt_tier_text	文字版
-wx_prompt_tier_text_note	不配图不配视频
+wx_prompt_tier_text_note	不配图不配视频（可视频通话，无画面）
 wx_prompt_tier_image	生图版
 wx_prompt_tier_image_note	可以发图片
 wx_prompt_tier_video	视频版
@@ -152,7 +214,8 @@ wx_prompt_preset_readonly	内置文本，只读
 wx_prompt_preset_delete_title	删除「%1$s」？
 wx_prompt_preset_delete_text	这一版会被删除，这个提示词改回「默认」。删除立即生效
 wx_prompt_story_label	正文微信提示词（写在正文里的微信回复）
-wx_prompt_inject_max	注入正文的每个对话最大条数
+wx_prompt_inject_max	注入私聊条数
+wx_prompt_inject_max_group	注入群聊条数
 wx_prompt_inject_hint	正文每次请求都会带上「正文微信提示词」和微信里各对话的最近记录，让正文知道微信里聊到了哪里。条数越多越完整，也越占 token。
 wx_prompt_inject_size	正文微信注入约 %1$d tokens
 wx_prompt_inject_budget	正文微信注入约 %1$d tokens（世界书预算 %2$d）
@@ -163,20 +226,23 @@ wx_worlds_desc	仅注入手机聊天请求，不影响主线剧情
 wx_session_settings_note	世界书和剧情过滤对每个会话独立生效；同一角色卡的新会话默认沿用上一个会话的选择
 wx_worlds_empty	没有世界书
 wx_worlds_search_empty	没有匹配的世界书
+wx_worlds_inject_all	条目全部注入
+wx_worlds_inject_all_hint	开：勾选的条目不看关键词，每次请求全部带上。关：常驻条目必带，关键词条目要正文最近的消息命中关键词才带上；没有正文会话时只剩常驻条目。
 wx_worlds_linked_badge	角色卡关联
-wx_worlds_over_limit_title	常驻内容超出上限
-wx_worlds_over_limit_body	勾选条目的常驻内容合计 %1$d 字，超过上限 %2$d 字。生成时会从上限处截断，超出部分不会带上；可取消勾选部分条目，或调大下面的字数上限。
+wx_worlds_over_limit_title	勾选内容超出上限
+wx_worlds_over_limit_body	勾选条目合计 %1$d 字，超过上限 %2$d 字。生成时会从上限处截断，超出部分不会带上；可取消勾选部分条目，或调大下面的字数上限。
 wx_worlds_over_limit_ok	知道了
 wx_worlds_pick_entries	选择条目
-wx_worlds_entries_summary	微信里生效 %1$d / %2$d 条，其中常驻 %3$d 字
+wx_worlds_entries_summary	微信里生效 %1$d / %2$d 条，共 %3$d 字
 wx_world_entry_untitled	（无标题）
 wx_world_entry_constant	常驻
 wx_world_entry_keyed	关键词触发
 wx_world_entry_disabled	世界书里已停用
-wx_worlds_always_on	常驻 %1$d 字
-wx_worlds_always_on_total	已选世界书的常驻内容合计 %1$d 字
+wx_world_entry_view_cd	查看内容
+wx_worlds_picked_chars	已生效 %1$d 字
+wx_worlds_picked_total	已选世界书已生效内容合计 %1$d 字
 wx_worlds_budget_label	世界书字数上限
-wx_worlds_budget_hint	常驻条目每次请求都会带上；关键词条目只在聊天记录提到关键词时带上；超出上限时按条目优先级从高到低保留。填 0 表示不限制
+wx_worlds_budget_hint	「条目全部注入」开着时勾选的条目每次请求都带上，世界书里停用的条目也可勾选；关掉后常驻条目仍每次带上，关键词条目要正文命中才带上。超出上限时按条目优先级从高到低保留。填 0 表示不限制
 wx_story_include	携带剧情上下文
 wx_story_include_desc	手机聊天请求会附带最近楼层作为背景
 wx_story_floors	最近楼层数量
@@ -199,11 +265,11 @@ wx_error_generation_failed	生成失败，请检查 API 配置
 wx_error_empty_reply	模型没有返回正文（思考可能占满了 token 上限），请调高「回复 token 上限」后重试
 wx_error_contact_parse	联系人解析失败，请重试
 wx_error_parse_failed	回复无法解析为消息，请重试
+wx_error_preset_mode_unreadable	强力破限模式的预设读不出（未选择或副本损坏），请重新选择，或在微信「提示词」设置里关闭强力破限模式
 wx_error_data_unreadable	手机数据文件读取失败，本次操作已取消（没有写入任何内容），请先备份数据
 wx_error_time_not_synced	微信时间还未同步，先回正文聊一轮或手动设置时间
 wx_story_unrouted	正文里有 %1$d 段微信消息找不到对应的联系人或群聊，已跳过
 wx_contact_generate_user_turn	请按要求生成联系人。
-wx_send_message	发消息
 wx_avatar_change	更换头像
 wx_avatar_crop	裁剪头像
 wx_contact_delete_confirm	将删除联系人「%1$s」：聊天窗口和 TA 的朋友圈内容会一并删除。
@@ -227,10 +293,11 @@ wx_moments_unrouted_post	「%1$s」发的动态
 wx_moments_unrouted_like	「%1$s」给 %2$s 的点赞
 wx_moments_unrouted_comment	「%1$s」在 %2$s 下的评论
 wx_moments_no_interaction	这次没有产生新的互动，可以再试一次
-wx_prompt_inject_max_moments	朋友圈注入条数上限
+wx_prompt_inject_max_moments	注入朋友圈条数
 wx_prompt_inject_moments_hint	注入正文的朋友圈最多条数（1-200）；有待互动的动态不受限制
 wx_prompt_moments_vars	朋友圈提示词可用变量：{{user}}（你的昵称）、{{contacts}}（联系人）、{{moments}}（朋友圈现状）、{{now}}（当前时间）、{{lastRefresh}}（上次刷新朋友圈）
-wx_settings_appearance	外观
+wx_settings_appearance	外观设置
+wx_settings_nearby	附近的人
 wx_theme_follow	跟随 App 主题
 wx_theme_follow_desc	微信页使用 App 当前配色的品牌色，明暗随 App 模式自动切换
 wx_theme_classic	经典微信
@@ -254,7 +321,6 @@ wx_me_mismatch_keep_text	微信将继续使用当前的用户信息。与正文�
 wx_me_avatar_title	我的头像
 wx_me_avatar_upload	从相册选择
 wx_me_avatar_defaults	默认头像
-wx_me_avatar_default_cd	默认头像 %1$d
 wx_msg_multiselect	多选
 wx_multi_selected	已选 %1$d 项
 wx_multi_delete_confirm	删除选中的 %1$d 条消息？
@@ -267,12 +333,17 @@ wx_inner_collapse	收起内心
 wx_inner_edit_hint	内心描写（选填，没说出口的话）
 wx_prompt_timetag_label	时间标签提醒
 wx_prompt_timetag_note	每次正文请求的最后一行都会注入这段提醒，要求模型的回复带 <CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime> 时间标签。内置文案只读，点「复制」改成自己的预设后可修改；不选预设时用内置文案。
-wx_menu_ai_avatars	AI 生成头像
+wx_menu_ai_avatars	AI 生成联系人头像
 wx_me_ai_avatars_desc	根据人设和世界书写外貌提示词，逐个生成头像
 wx_avatar_need_contacts	请先 AI 生成联系人
 wx_avatar_generating_progress	正在生成头像 %1$d/%2$d
-wx_avatar_intro	根据联系人的人设、剧情与世界书写外貌提示词，再逐个生成头像。勾选的联系人会重写提示词并覆盖现有头像。
+wx_avatar_intro	根据联系人的人设、剧情与世界书重写外貌提示词，再逐个生成头像。进入弹窗时每位联系人随机分配一个镜头（下方小字）；取消勾选再勾选会换一个镜头。
 wx_avatar_tag_has_prompt	已有提示词
+wx_avatar_pose_this	本次镜头：%1$s
+wx_avatar_pose_closeup_front	正面近景特写
+wx_avatar_pose_closeup_side	侧面近景特写
+wx_avatar_pose_half_front	正面半身
+wx_avatar_pose_half_side	侧面半身
 wx_avatar_tag_has_avatar	已有头像
 wx_avatar_tag_no_image	未出图
 wx_avatar_batch_count	本次将生成 %1$d 个头像
@@ -280,6 +351,7 @@ wx_avatar_media_off	生图未启用或未选预设：先到设置页的「媒体
 wx_avatar_done_title	头像已生成
 wx_avatar_done	成功 %1$d 个，失败 %2$d 个
 wx_avatar_failed_title	头像生成失败
+wx_avatar_prompt_label	角色特征提示词
 wx_avatar_prompt_hint	AI 生成的头像提示词，可手动修改；「重新生成」按这里的内容出图
 wx_avatar_generate	AI 生成头像
 wx_avatar_regen	重新生成
@@ -293,3 +365,517 @@ wx_avatar_format_zh	中文描述
 wx_avatar_format_en	英文描述
 wx_avatar_format_tags	danbooru 标签
 wx_avatar_format_hint	切换写法只影响之后新写的提示词，已有的不变
+wx_rel_title	攻略进度
+wx_rel_overview_title	攻略总览
+wx_rel_overview_entry	攻略总览
+wx_rel_entry	攻略进度
+wx_rel_unanalyzed	未分析
+wx_rel_progress	攻略进度
+wx_rel_body	身
+wx_rel_heart	心
+wx_rel_complete_badge	已攻略
+wx_rel_dims	分项
+wx_rel_dim_trust	信任
+wx_rel_dim_affection	动情
+wx_rel_dim_intimacy	亲密
+wx_rel_dim_devotion	独占
+wx_rel_milestones	纪念日
+wx_rel_milestones_empty	还没有够格的纪念日：第一次见面、表白这类改变关系的事件才会记在这里
+wx_rel_empty_hint	AI 会读你和 TA 的聊天记录与正文剧情，生成攻略进度与纪念日。只给你看，不会进入对话上下文。
+wx_rel_start	开始分析
+wx_rel_reanalyze	重新分析
+wx_rel_analyzing	正在翻聊天记录…
+wx_rel_reanalyzing	正在重新分析…
+wx_rel_stale	有新进展，结果可能过时
+wx_rel_menu_clear	清除分析
+wx_rel_clear_confirm	清除「%1$s」的攻略分析？之后可以重新分析。
+wx_rel_basis	基于 %1$s 的 %2$d 条聊天 · 正文提到 %3$d 层
+wx_rel_basis_no_story	基于 %1$s 的 %2$d 条聊天
+wx_rel_overview_summary	已攻略 %1$d / %2$d 人 · %3$d 人未分析
+wx_rel_ms_meet	初遇
+wx_rel_ms_chat	第一次联系
+wx_rel_ms_date	约会
+wx_rel_ms_gift	送礼
+wx_rel_ms_kiss	亲吻
+wx_rel_ms_night	同房
+wx_rel_ms_confess	表白
+wx_rel_ms_fight	争执
+wx_rel_ms_promise	承诺
+wx_rel_ms_other	纪念
+wx_rel_ms_no_time	时间不详
+wx_rel_source_wechat	来自微信
+wx_rel_source_story	来自正文
+wx_rel_user_turn	请按规则输出分析结果。
+wx_rel_error_parse	分析结果解析失败，请重试
+wx_rel_error_no_chat	没有找到这个联系人的聊天
+wx_rel_settings_title	攻略分析设置
+wx_rel_auto_mode	自动分析
+wx_rel_auto_manual	手动
+wx_rel_auto_floors	每 N 层自动分析
+wx_rel_auto_floors_hint	正文每新增 N 层，自动重新分析已分析过的联系人
+wx_rel_auto_floors_value	每 %1$d 层
+wx_rel_chat_limit	单聊注入条数
+wx_rel_group_limit	群聊注入条数
+wx_rel_moments_limit	朋友圈足迹条数
+wx_rel_temperature	分析温度
+wx_rel_milestone_replace	纪念日全量替换
+wx_rel_milestone_replace_hint	关 = 注入已有纪念日，AI 只输出增量，不删除现有条目；开 = 不注入，AI 输出全部并替换
+wx_rel_follow_story_hint	正文范围跟随「我」页的剧情上下文设置（层数 / 标签过滤）
+wx_rel_preview	上下文预览
+wx_rel_preview_story	正文
+wx_rel_preview_world	世界书
+wx_rel_preview_wechat	微信内容
+wx_rel_preview_chars	%1$d 字
+wx_rel_logs	分析记录
+wx_rel_logs_empty	还没有分析记录
+wx_rel_log_manual	手动
+wx_rel_log_auto	自动
+wx_rel_log_ok	成功
+wx_rel_log_fail	失败
+wx_rel_select	选择
+wx_rel_batch_analyze	分析 %1$d 人
+wx_rel_batch_analyze_confirm	继续分析
+wx_rel_batch_max	一次最多分析 %1$d 人
+wx_rel_batch_running	正在批量分析…
+wx_rel_batch_partial	批量完成：成功 %1$d 人，失败 %2$d 人
+wx_rel_batch_male_confirm	勾选的联系人里有男性：%1$s。确定要一并分析吗？
+wx_rel_batch_missing	没有解析出 TA 的结果
+wx_rel_filter_male	过滤男性
+wx_rel_filter_male_hint	开 = 总览不展示男性联系人，顶部统计也不计入；关 = 全部展示
+wx_plus_redpacket	红包
+wx_plus_transfer	转账
+wx_plus_ai_compose	AI 代发
+wx_plus_regenerate	重新生成
+wx_redpacket_send_title	发红包
+wx_redpacket_amount_hint	输入金额
+wx_redpacket_count_hint	份数（最多 %1$s）
+wx_redpacket_note_default	恭喜发财，大吉大利
+wx_redpacket_send	塞钱进红包
+wx_transfer_send_title	转账
+wx_transfer_amount_hint	输入转账金额
+wx_transfer_note_hint	转账说明（选填）
+wx_transfer_pick_recipient	选择收款人
+wx_transfer_send	确认转账
+wx_compose_title	AI 代发
+wx_compose_hint	例：生成一张我的证明自拍照发给对方，顺便回复两句
+wx_compose_note	生成的消息会直接发出，发出后可长按编辑或删除；之后再点「生成回复」让对方回应。
+wx_compose_run	生成
+wx_compose_running	正在代写…
+wx_compose_none	没有生成可发送的消息
+wx_compose_dropped	%1$d 条没发出：%2$s
+wx_compose_drop_not_me	替对方写了消息
+wx_compose_drop_amount	金额无效
+wx_compose_drop_balance	零钱不足
+wx_compose_drop_no_wallet	钱包未初始化
+wx_prompt_proxy_send_label	AI 代发
+wx_error_amount_invalid	金额格式不对
+wx_error_insufficient	零钱不足（当前 %1$s）
+wx_error_wallet_not_initialized	钱包还没初始化，先到「我」页钱包里建账再发红包/转账
+wx_error_redpacket_split	金额太小，不够拆 %1$s 份（每份至少 0.01 元）
+wx_wallet_balance_short	零钱 %1$s
+wx_wallet_not_initialized	钱包未初始化，先到「我」页钱包建账再发
+wx_error_compose_empty	指令是空的
+wx_compose_user_turn	【代发指令】
+wx_wallet_entry	钱包
+wx_wallet_entry_uninit	资产未初始化
+wx_wallet_title	钱包
+wx_wallet_balance	零钱
+wx_wallet_total_assets	总资产
+wx_wallet_debt	负债
+wx_wallet_init	AI 初始化
+wx_wallet_reinit	重新初始化
+wx_wallet_reinit_confirm	重新初始化会替换零钱、总资产、负债和历史明细；之后的红包、转账记录保留。
+wx_wallet_init_running	正在初始化…
+wx_wallet_manual_note	零钱随红包、转账自动增减；手动修改只调整基数。
+wx_wallet_ledger	收支明细
+wx_wallet_empty	还没有资产信息，点上面的 AI 初始化。
+wx_wallet_edit_title	修改%1$s
+wx_wallet_user_turn	请按规则建立资产档案。
+wx_wallet_error_parse	资产信息解析失败
+wx_wallet_no_time	更早
+wx_wallet_in_redpacket	收到红包
+wx_wallet_out_redpacket	发出红包
+wx_wallet_pending_redpacket	待领取的红包
+wx_wallet_in_transfer	收到转账
+wx_wallet_returned_transfer	已退回的转账
+wx_wallet_pending_transfer	待收款的转账
+wx_wallet_out_transfer	转账
+wx_wallet_out_transfer_to	转账给 %1$s
+wx_settings_inject	微信上下文
+wx_inject_chat_limit	聊天窗口注入条数
+wx_inject_moments_section	朋友圈
+wx_inject_single_section	私聊
+wx_inject_single_window	私聊聊天窗口
+wx_inject_single_window_hint	私聊回复和 AI 代发共用的聊天记录条数，超出留最新的（1-2000）。
+wx_inject_group_section	群聊
+wx_inject_group_window	群聊聊天窗口
+wx_inject_group_window_hint	群聊回复和 AI 代发共用的聊天记录条数，超出留最新的（1-2000）。
+wx_inject_moments_window	朋友圈记录时间范围
+wx_inject_moments_window_hint	朋友圈刷新和互动会带上各窗口距微信当前时间这个范围内的聊天记录：先按时间过滤，再按每窗口条数截断。
+wx_inject_time_unlimited	不限
+wx_inject_time_days	%1$d 天
+wx_inject_time_hours	%1$d 小时
+wx_inject_time_days_hours	%1$d 天 %2$d 小时
+wx_inject_moments_limit	每个聊天窗口条数
+wx_inject_moments_limit_hint	每个窗口注入的最大记录条数（1-2000）。
+wx_inject_story_section	微信 → 正文
+wx_inject_story_window	注入记录时间范围
+wx_inject_story_window_hint	正文请求里注入的聊天记录和朋友圈只导入距微信当前时间这个范围内的内容，范围外的不带（私聊、群聊、朋友圈共用）；先按时间过滤，再按上面条数截断。选「不限」则不过滤时间。默认最近 3 天。
+wx_inject_done	完成
+wx_api_profile_label	配置
+wx_api_profile_add	新建配置
+wx_api_profile_name	配置名称
+wx_api_profile_default	配置 %1$d
+wx_api_profile_delete	删除此配置
+wx_api_profile_none	未创建配置
+wx_api_profile_deleted	已删除配置
+wx_inject_peer_section	TA 所在的群聊（群聊 → 私聊）
+wx_inject_peer_window	时间范围
+wx_inject_peer_window_hint	私聊请求里「TA 参加的群聊记录」只导入距微信当前时间这个范围内的消息，范围外的不带；选「不限」则不过滤时间。默认最近 2 天（48 小时）
+wx_inject_peer_limit	每个群注入条数
+wx_inject_peer_limit_hint	每个群最多带最近的这么多条消息；0 = 私聊不带群聊记录
+wx_inject_peer_chats	最多注入群数
+wx_inject_peer_chats_hint	按最近一条消息时间取最近的这么多群
+wx_inject_peer_budget	群聊总字符预算
+wx_inject_peer_budget_hint	整块群聊记录的字符上限，超出先丢最久没动静的整群；0 = 不限
+wx_inject_member_section	群内成员的私聊（私聊 → 群聊）
+wx_inject_member_window	时间范围
+wx_inject_member_window_hint	群聊请求里「群成员与用户的私聊记录」只导入距微信当前时间这个范围内的消息，范围外的不带；选「不限」则不过滤时间。默认最近 2 天（48 小时）
+wx_inject_member_limit	每个私聊注入条数
+wx_inject_member_limit_hint	群里每位成员与用户的私聊各带最近的这么多条消息；0 = 群聊不带这块。私聊内容只有当事双方知道，块头已写明不要在群里复述
+wx_inject_media_section	图片 / 视频提示词
+wx_inject_media_switch	只保留最近几条的完整提示词
+wx_inject_media_switch_hint	打开后，聊天记录和朋友圈里的图片 / 视频只保留最近几条的完整提示词，更早的只留开头一小段，节省 token；关闭则全部保留完整提示词。
+wx_inject_media_count	完整提示词条数
+wx_inject_media_count_hint	每个聊天窗口（本窗口、注入的群聊 / 私聊、朋友圈动态）各自保留最近这么多条完整提示词，图片和视频一起算（1-50）。默认 3。
+wx_call_missed	未接来电
+wx_call_duration	通话时长 %1$s
+wx_plus_video_call	视频通话
+wx_call_dialing	等待对方接听…
+wx_call_incoming	邀请你视频通话
+wx_call_accept	接听
+wx_call_decline	拒绝
+wx_call_hangup	挂断
+wx_call_ended	通话已结束
+wx_call_input_hint	说点什么…
+wx_call_close	关闭
+wx_call_minimize	最小化
+wx_call_mini_hint	点按恢复
+wx_call_chat_locked	视频通话进行中，请先挂断后再发送消息
+wx_call_view	查看通话
+wx_media_library_title	媒体库
+wx_media_library_entry_desc	%1$d 张图片 · %2$d 个视频
+wx_media_library_stats	%1$d 张图片 · %2$d 个视频 · %3$d 张头像
+wx_media_library_tab_all	全部
+wx_media_library_tab_story	正文
+wx_media_library_tab_avatars	头像
+wx_media_library_tab_private	私聊
+wx_media_library_tab_groups	群聊
+wx_media_library_tab_moments	朋友圈
+wx_media_library_select	选择
+wx_media_library_selected	已选 %1$d 项
+wx_media_library_select_all	全选
+wx_media_library_deselect_all	取消全选
+wx_media_library_delete_count	删除 %1$d 项
+wx_media_library_delete_confirm	选中的文件会被永久删除，聊天或朋友圈里原来的位置显示「已删除」。此操作不可恢复。
+wx_media_library_delete_avatar_confirm	选中的头像文件会被永久删除。正在使用的头像被删后，会回退到角色卡或首字头像。此操作不可恢复。
+wx_media_library_empty	这里还没有图片或视频
+wx_media_library_current_session	当前会话
+wx_media_library_other_session	其他会话 · %1$s
+wx_media_library_scanning	正在汇总其他会话的头像…
+wx_media_library_avatar_original	原图
+wx_media_library_me	我
+wx_media_library_in_use	在用
+wx_media_library_set_contact_avatar	设为联系人头像
+wx_media_library_set_me_avatar	设为我的头像
+wx_media_library_pick_contact	设为谁的头像
+wx_media_library_pick_contact_empty	通讯录里还没有联系人
+wx_media_library_avatar_saved	头像已更新
+wx_media_library_view	查看
+wx_media_library_count_summary	%1$d 张图片 · %2$d 个视频
+wx_media_library_chat_media	聊天图片
+wx_media_library_call_group	视频通话 · %1$s
+wx_media_library_today	今天
+wx_media_library_yesterday	昨天
+wx_media_deleted_image	该图片已删除
+wx_media_deleted_video	该视频已删除
+wx_voice_compose_title	发送语音
+wx_voice_compose_hint	输入这段语音要说的话：发送后显示为语音条，点开可以看文字（「我」没有音色，不朗读）。
+wx_voice_compose_placeholder	想说的话…
+wx_voice_compose_duration	显示为 %1$d 秒的语音条
+wx_call_open_title	发起视频通话
+wx_call_open_hint	可以先说第一句话：接通后由你开口，对方接着回应。留空则接通后对方先开口。
+wx_call_open_placeholder	第一句话（可留空）
+wx_call_open_direct	直接拨打
+wx_call_open_with_text	带话发起
+wx_call_speaking	对方正在说话…
+wx_call_frame_pending	等待画面…
+wx_call_menu_daynight	画面时段
+wx_call_menu_daynight_auto	跟随微信时间
+wx_call_menu_daynight_day	固定白天
+wx_call_menu_daynight_night	固定夜晚
+wx_call_menu_topic_cards	话题卡
+wx_call_menu_actions	通话动作…
+wx_call_act_poke_label	戳一戳
+wx_call_act_poke_text	（戳了戳你）
+wx_call_act_poke_multi	（连戳了你 %1$d 下）
+wx_call_act_closeup_label	凑近
+wx_call_act_closeup_text	（把脸凑近镜头）
+wx_call_act_silent_label	沉默
+wx_call_act_silent_text	（没说话，安静地看着你）
+wx_call_act_heart_text	（给你发了个爱心）
+wx_call_act_heart_multi	（连发了 %1$d 个爱心）
+wx_call_fx_poked	戳了戳
+wx_call_act_chip_count	%1$s ×%2$d
+wx_call_act_editor_title	通话动作
+wx_call_act_editor_hint	动作会把句子作为你的消息发进通话，下一轮 AI 会看到；句子不用输入括号，保存时自动补上。可增删改、排序，恢复默认回内置动作。
+wx_call_act_add	添加动作
+wx_call_act_restore	恢复默认
+wx_call_act_field_label	名称
+wx_call_act_field_text	句子
+wx_call_act_field_emoji	表情
+wx_call_act_move_up	上移
+wx_call_act_move_down	下移
+wx_call_act_delete	删除动作
+wx_contact_set_profile	设置朋友资料
+wx_contact_delete_menu	删除联系人
+wx_profile_section_basic	基本信息
+wx_profile_section_avatar_prompt	AI 头像提示词
+wx_field_nickname_required	必填
+wx_field_remark_hint	只在自己这边显示
+wx_field_relation_hint	如：同事、大学室友
+wx_field_persona_hint	性格、说话风格、与 TA 的来历等，AI 会按它来扮演
+wx_tts_voice_label	音色
+wx_profile_discard_title	放弃修改？
+wx_profile_discard_text	有还没保存的修改，离开后会丢失。
+wx_discard	放弃
+wx_profile_keep_editing	继续编辑
+wx_call_summary_lines	%1$d 句对话
+wx_menu_tts_voice_params	语音参数
+wx_call_act_mic_off	（%1$s关掉了麦克风——你听不见%1$s说话了，只能看到画面和动作）
+wx_call_act_mic_on	（%1$s重新打开了麦克风，现在能听见%1$s说话了）
+wx_call_act_cam_rear	（%1$s切换到了后置摄像头，然后镜头对准：%2$s）
+wx_call_act_cam_rear_default	周围的环境
+wx_call_act_cam_front	（%1$s把摄像头转了回来，重新对着自己）
+wx_call_act_screenshot	（%1$s截屏了你当前的画面）
+wx_call_act_cover_on	（%1$s用手挡住了摄像头——你看到的画面黑了，只能听见声音）
+wx_call_act_cover_off	（%1$s把手移开，摄像头重新亮了起来）
+wx_call_muted_hint	已闭麦，发不了文字
+wx_call_tool_mute	闭麦
+wx_call_tool_rear	切后置镜头
+wx_call_tool_shot	截屏
+wx_call_tool_cover	遮挡镜头
+wx_call_tool_lens	透视放大镜
+wx_call_tools_collapse	收起工具栏
+wx_call_tools_expand	展开工具栏
+wx_call_hold_xray	按住查看整屏透视
+wx_call_rear_title	切换后置摄像头对准什么？
+wx_call_rear_hint	留空按「周围的环境」处理
+wx_call_rear_confirm	切到后置
+wx_call_rear_back	切回前置
+wx_call_lens_exit	退出透视
+wx_call_lens_empty	这一帧没有透视画面
+wx_call_menu_xray	透视画面
+wx_call_xray_once_desc	透视开关
+wx_call_prop_title	道具
+wx_call_prop_hammer	大锤
+wx_call_prop_splash	水枪
+wx_call_prop_lips	口红印
+wx_call_menu_eye	透视按钮
+wx_call_menu_dark_ui	深色界面
+wx_call_xray_on_hint	透视已开启——之后每轮 AI 都会出一张透视画面，再点一下关闭
+wx_call_xray_off_hint	透视已关
+wx_call_act_heart_label	爱心
+wx_tts_auto_generate	回复后自动生成语音
+wx_tts_auto_generate_hint	每次回复后自动逐条合成新语音消息（含视频通话台词），点开即可播放；手动点的语音排到正在生成的那条之后优先合成。
+wx_tts_auto_play	生成完自动播放
+wx_tts_auto_play_hint	配合「回复后自动生成语音」：自动合成的语音完成后自动播放一次，默认关闭。
+wx_call_menu_background_pick	更换通话背景图
+wx_call_menu_background_reset	恢复默认背景
+wx_call_tier_text_note	无画面（语音通话）
+wx_call_tier_image_note	画面由生图生成
+wx_call_lens_circle	显示或隐藏圆透镜
+wx_call_snapshot_readonly	只读快照，无法发送消息
+wx_map_title	地图
+wx_map_regen	重新生成地图
+wx_map_need_story_time	请先绑定正文会话并同步微信时间，再初始化地图
+wx_map_init_failed	地图初始化失败：%1$s，已使用保底地图
+wx_map_init_invalid	AI 返回的地图无法解析
+wx_map_regen_failed	地图重新生成失败：%1$s
+wx_map_feedback_invalid	AI 返回的地图无法解析，请重试
+wx_map_validation_failed	地图校验发现 %1$d 处问题，可再次重新生成
+wx_map_issue_missing_coord	缺少坐标
+wx_map_issue_out_of_bounds	坐标越出画布
+wx_map_issue_overlap	与其他地点距离过近
+wx_map_issue_too_many	本地地点超过 16 个上限
+wx_nearby_title	附近的人
+wx_nearby_refresh_batch	换一批
+wx_discover_map_entry	地图
+wx_discover_nearby_entry	附近的人
+wx_hi_title	打招呼
+wx_nearby_location_time	当前位置：%1$s · %2$s
+wx_nearby_tab_people	附近的人
+wx_nearby_tab_feed	附近动态
+wx_nearby_greet	打招呼
+wx_nearby_reply	回复
+wx_nearby_greeted_me_header	%1$d 人给你打过招呼
+wx_nearby_tag_chatted	聊过
+wx_nearby_tag_friend	好友
+wx_nearby_tag_worldbook	世界书
+wx_nearby_unknown_place	未知地点
+wx_nearby_empty	附近暂时没有人，试试「换一批」
+wx_nearby_create_entry	想让附近有谁？
+wx_nearby_create_hint	描述你想要的人：身份、性格、和你的关系……
+wx_nearby_create_count	人数
+wx_nearby_create_confirm	创建
+wx_nearby_rescan	重新扫描世界书
+wx_nearby_menu_rename	改名
+wx_nearby_menu_delete	删除
+wx_nearby_rename_title	改名
+wx_nearby_rename_hint	新名字
+wx_nearby_delete_title	删除附近的人
+wx_nearby_delete_text	确认删除 %1$s？打招呼记录与印象会一起清掉，他发过的动态显示为「已注销」。
+wx_nearby_delete_confirm	删除
+wx_nearby_cancel	取消
+wx_nearby_confirm	确认
+wx_nearby_part_dawn	凌晨
+wx_nearby_part_morning	上午
+wx_nearby_part_afternoon	下午
+wx_nearby_part_evening	晚上
+wx_nearby_mood_joy	愉悦
+wx_nearby_mood_calm	平静
+wx_nearby_mood_low	低落
+wx_nearby_mood_annoy	烦躁
+wx_nearby_mood_guard	戒备
+wx_nearby_error_time	时间未同步：先在正文或聊天里推进时间，才能刷新附近的人
+wx_nearby_error_no_session	还没有绑定正文会话
+wx_nearby_error_no_map	地图还没初始化：先去「地图」页生成一次
+wx_nearby_error_parse	这一批没有生成出来，再试一次
+wx_nearby_knock_setting	每段主动敲门人数
+wx_nearby_knock_setting_hint	每个刷新段最多有几个人主动来打招呼；0 = 关闭（不会有人主动敲门，已经敲过的不受影响）。
+wx_nearby_knock_option	%1$d 人
+wx_hi_subtitle	陌生人 · 临时会话
+wx_hi_add_friend	加好友
+wx_hi_add_friend_text	由对方根据人设、心情和刚才聊天的表现决定是否同意；可以在下面写一句验证语
+wx_hi_add_friend_confirm	发送申请
+wx_hi_verify_hint	验证语（可空）
+wx_hi_openers_button	AI 想开场白
+wx_hi_openers_loading	开场白想好后会出现在这里…
+wx_hi_input_hint	说点什么…
+wx_hi_input_disabled	这里暂时不能发消息
+wx_hi_voice	语音
+wx_hi_image	[图片]
+wx_hi_ended_note	对方结束了这次聊天，只能回看记录
+wx_hi_rejected_note	对方拒绝了你，暂时不能继续申请
+wx_hi_reject_cool_note	刚被拒绝过，等下一个时段再申请
+wx_hi_reject_max_note	已被拒 3 次，对方不会再接受申请
+wx_hi_promoted_title	已加为好友
+wx_hi_promoted_text	对方同意了：%1$s\n聊天记录已迁入正式私聊
+wx_hi_promoted_text_no_reason	对方同意了你的好友申请，聊天记录已迁入正式私聊
+wx_hi_promoted_note	已是好友，会话已迁入正式私聊
+wx_hi_empty_hint	这里还没有消息，打个招呼吧
+wx_map_empty_hint	还没有地图。进来会根据世界观画出你所在世界的地图，地点和人物都会落在上面。
+wx_map_draw	开始绘制地图
+wx_map_drawing	正在绘制地图…
+wx_map_menu_feedback	告诉 AI 哪里有问题
+wx_map_rename_map	改地图名
+wx_map_errors_title	地图校验未通过
+wx_map_errors_hint	可以重新生成，或把问题告诉 AI。
+wx_map_feedback_hint	描述你看到的问题，例如「公园越界」「地点太挤」…
+wx_map_feedback_submit	提交
+wx_map_recenter	回到我的位置
+wx_map_fallback_whole	坐标已整图兜底
+wx_map_fallback_fixed	部分坐标已修正
+wx_map_more_people	+%1$d
+wx_map_who_here	谁在这里
+wx_map_no_one	这里现在没有人
+wx_map_view_profile	看档案
+wx_map_send_message	发消息
+wx_map_call	打电话
+wx_map_encounter	去这里·偶遇
+wx_map_rename	改名
+wx_map_rename_hint	输入新的名字
+wx_map_far_tag	远方
+wx_map_status_none	还没有近况
+wx_map_greet	打招呼
+wx_map_enc_title	偶遇
+wx_map_enc_pick	先选一位偶遇对象
+wx_map_enc_local	本地模板
+wx_map_enc_local_desc	不调用 AI，按地点直接出一句开场
+wx_map_enc_ai	AI 设计
+wx_map_enc_ai_desc	结合世界观与对方档案写一句你的动作
+wx_map_enc_hint	我来点题
+wx_map_enc_hint_desc	用一句话说明你想怎么遇见
+wx_map_enc_hint_ph	例如「假装巧合地撞见 TA」…
+wx_map_enc_generate	生成开场
+wx_map_enc_generating	正在构思偶遇开场…
+wx_map_enc_regen	重新生成
+wx_map_enc_use	写进正文
+wx_map_type_home	家
+wx_map_type_work	公司
+wx_map_type_school	学校
+wx_map_type_cafe	咖啡店
+wx_map_type_park	公园
+wx_map_type_hospital	医院
+wx_map_type_shop	商店
+wx_map_type_road	路口
+wx_map_type_other	其他
+wx_feed_compose_hint	说点什么…
+wx_feed_publish	发布
+wx_feed_refresh	刷新
+wx_feed_section_title	附近动态
+wx_feed_empty	还没有动态，点「刷新」让附近的人发几条
+wx_feed_image_placeholder	配图待生成
+wx_feed_like	赞
+wx_feed_comment	评论
+wx_feed_no_comments	还没有评论
+wx_feed_comment_hint	写评论…
+wx_feed_send	发送
+wx_feed_message	发消息
+wx_feed_friend_notice	对方已经是好友了，去聊天列表找 TA 聊吧
+wx_feed_muted_note	已注销
+wx_activity_title	活动
+wx_activity_publish	发布活动
+wx_activity_empty	还没有活动，发一个把附近的人聚起来
+wx_activity_open_tag	报名中
+wx_activity_live_tag	进行中
+wx_activity_ended_tag	已结束
+wx_activity_group_tag	已建群
+wx_activity_people_count	人数 %1$d/%2$d
+wx_activity_organizer	%1$s 发起
+wx_activity_name_hint	活动主题
+wx_activity_desc_hint	活动说明（做什么、要带什么）
+wx_activity_place_label	地点
+wx_activity_place_none	不限地点
+wx_activity_time_label	时间
+wx_activity_time_soon	1 小时后
+wx_activity_time_tonight	今晚
+wx_activity_time_tomorrow	明天
+wx_activity_people_label	人数上限
+wx_activity_confirm	发布
+wx_activity_recruit	召集伙伴
+wx_activity_pick_manual	手动选人
+wx_activity_build_group	建活动群
+wx_activity_onsite	去现场
+wx_activity_end	结束
+wx_activity_group_done	活动群建好了，去聊天列表看看
+wx_activity_no_candidates	附近还没有可以召集的人
+wx_activity_need_title	先写一个活动主题
+wx_person_profile_title	个人档案
+wx_person_field_identity	身份
+wx_person_field_appearance	外貌
+wx_person_field_figure	身材
+wx_person_field_personality	性格
+wx_person_field_speech	说话方式
+wx_person_field_relations	关系
+wx_person_field_bio	背景
+wx_person_field_status	近况
+wx_person_field_notes	最近动态
+wx_person_unknown	资料待补充
+wx_nearby_stats	附近 %1$d 人 · 女 %2$d · 男 %3$d
+wx_nearby_view_profile	看档案
+wx_nearby_profile_hint	点卡片查看完整档案
+wx_nearby_menu_view	看档案
+wx_nearby_stats_plain	附近 %1$d 人
+wx_person_worldbook_profile	世界书档案
+wx_coming_soon	该功能暂未开放

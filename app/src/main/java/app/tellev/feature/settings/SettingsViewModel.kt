@@ -113,7 +113,7 @@ class SettingsViewModel(
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     // Media-backed ComfyUI preset store (shared storage layout with the chat coordinators).
-    private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions), secretStore)
+    private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions))
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -168,6 +168,19 @@ class SettingsViewModel(
     init {
         observePresetChanges()
         loadInitialData()
+        observeChatImmersive()
+    }
+
+    /**
+     * 沉浸模式开关也会被聊天页双击改（写穿到 appPreferences + chatImmersiveFlow，见
+     * ChatScreen）：uiState 只在启动时播种一次，不补收 flow 的话设置页开关会停在旧值。
+     */
+    private fun observeChatImmersive() {
+        viewModelScope.launch {
+            chatImmersiveFlow.collect { enabled ->
+                _uiState.update { it.copy(chatImmersive = enabled) }
+            }
+        }
     }
 
     private fun observePresetChanges() {

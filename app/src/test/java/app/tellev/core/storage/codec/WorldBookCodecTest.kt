@@ -55,11 +55,4 @@ class WorldBookCodecTest {
         val serialized = WorldBookCodec.serializeWorldBook(WorldBook("book", "Book", entries, raw))
         assertEquals(expected, WorldBookCodec.parseWorldBookEntries(serialized).map { it.probability })
     }
-
-    @Test fun standaloneProbabilityUsesTopLevelAndRoundsTiesToEven() {
-        val raw = Json.parseToJsonElement(
-            """{"entries":{"0":{"probability":50.5},"1":{"extensions":{"probability":"51.5"},"probability":20}}}"""
-        ).jsonObject
-        assertEquals(listOf(50, 20), WorldBookCodec.parseWorldBookEntries(raw).map { it.probability })
-    }
 }

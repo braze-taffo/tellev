@@ -7,7 +7,6 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -63,6 +62,8 @@ internal data class TavernMessageRuntime(
     val sizes: ChatPanelSizes? = null,
     val onScrollEnd: () -> Unit = {},
     val contextFieldsJson: ((Set<String>) -> String)? = null,
+    /** 轻量 Markdown 文档里双击非交互文本：宿主用来切换沉浸三栏。 */
+    val onDoubleTap: () -> Unit = {},
 )
 
 /** How long the message WebView's JS thread waits for a main-thread draft read. */
@@ -116,6 +117,18 @@ internal class TavernMessageBridge(
         mainHandler.post { if (!closed) onDocumentReady() }
     }
 
+    /**
+     * Markdown 文档里的双击转发：WebView 会消费落在其上的触摸，宿主列表的
+     * 双击判定（Final pass isConsumed 检查）永远不通过，沉浸三栏因此无法在
+     * 长文气泡上双击唤出。文档侧把非交互双击转到这里，交互元素（链接/按钮）
+     * 的点击不上报。
+     */
+    @JavascriptInterface
+    fun onMarkdownDoubleTap() {
+        if (closed) return
+        mainHandler.post { if (!closed) runtime.onDoubleTap() }
+    }
+
     private var lastVariablesJson: String? = null
     fun updateRuntime(value: TavernMessageRuntime) {
         if (closed) return
@@ -131,6 +144,11 @@ internal class TavernMessageBridge(
     }
 
     fun shouldLoad(html: String): Boolean = loadTracker.shouldLoad(html, runtime.allowContentUpdates)
+
+    /** 新 HTML 即将加载时调用：旧高度门限不能带到新页面。 */
+    fun resetDeliveredHeight() {
+        lastDeliveredHeight = 0
+    }
 
     fun beginNativeTouchGesture() {
         if (closed) return
@@ -371,7 +389,7 @@ internal class TavernPanelController(private val view: WebView) {
 
     private fun installLayout() {
         val page = bridge ?: return
-        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript()
+        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript() + ";" + tavernTapScript()
         // loadDataWithBaseURL callbacks need not preserve the base URL. The document
         // itself supplies the identity; late blank/old callbacks cannot reset it.
         view.evaluateJavascript(tavernPanelInstallScript(page.documentId, viewportHeight, script), null)
@@ -474,13 +492,6 @@ internal fun TavernHtmlPanel(
                 .height(panelHeight),
             factory = { context ->
                 WebView(context).apply {
-                    // WebView treats WRAP_CONTENT as a zero-height CSS viewport even
-                    // under exact Compose constraints. Use the panel's measured size
-                    // from the first layout, before the page reports its own height.
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
                     if (TavernPanelStats.enabled) TavernPanelStats.creates.incrementAndGet()
                     val controller = TavernPanelController(this)
                     tag = controller
@@ -617,6 +628,13 @@ internal fun tavernPanelInstallScript(documentId: String, viewportHeight: Int, s
     """.trimIndent()
 }
 
+internal fun Dp.coercePanelHeight(min: Dp, max: Dp): Dp =
+    when {
+        this < min -> min
+        this > max -> max
+        else -> this
+    }
+
 private val viewportUnitRegex = Regex("""\d(?:[\d.]*\s*)(?:vmin|vmax|dvh|svh|lvh|dvw|svw|lvw|vh|vw)\b""")
 private val fixedPositionRegex = Regex("""position\s*:\s*fixed""", RegexOption.IGNORE_CASE)
 
@@ -628,6 +646,13 @@ private val fixedPositionRegex = Regex("""position\s*:\s*fixed""", RegexOption.I
  */
 internal fun isViewportDependentHtml(html: String): Boolean =
     fixedPositionRegex.containsMatchIn(html) || viewportUnitRegex.containsMatchIn(html)
+
+internal fun String.isLargeTavernFrontend(): Boolean =
+    length > 1600 ||
+        contains("Tavern", ignoreCase = true) ||
+        contains("酒馆", ignoreCase = true) ||
+        contains("swiper", ignoreCase = true) ||
+        contains("carousel", ignoreCase = true)
 
 internal fun androidx.compose.ui.graphics.Color.toCssHex(): String =
     "#%06X".format(0xFFFFFF and toArgb())
@@ -682,7 +707,6 @@ internal fun wrapTavernHtml(
     val fontSizeCss = baseFontSizePx?.let { "body { font-size: ${it.coerceIn(14, 20)}px; }" }.orEmpty()
     val hostHead = """
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-        <link rel="stylesheet" href="https://extensions.tellev.local/fontawesome/icons.css">
         <script src="https://extensions.tellev.local/compat/globals.js"></script>
         <script src="https://extensions.tellev.local/compat/message-host.js"></script>
         <script src="https://extensions.tellev.local/compat/chat.js"></script>
@@ -704,12 +728,6 @@ internal fun wrapTavernHtml(
                 box-sizing: border-box;
             }
             img, video, canvas, iframe, table { max-width: 100%; }
-            /* Android WebView can paint stale or missing tiles behind filtered
-               controls when the document scrolls. Keep ordinary filters intact. */
-            html[data-tellev-scrollable] body * {
-                -webkit-backdrop-filter: none !important;
-                backdrop-filter: none !important;
-            }
             body {
                 overflow-y: auto !important;
                 overflow-x: hidden !important;
@@ -790,18 +808,9 @@ internal fun tavernResizeScript(): String = """
             });
             return Math.max(1, Math.ceil(height));
         }
-        function updateScrollEffects() {
-            // Update before paint, independently of the debounced native resize.
-            var root = document.scrollingElement;
-            if (!markdownRoot && root) {
-                document.documentElement.toggleAttribute('data-tellev-scrollable',
-                    root.scrollHeight > window.innerHeight + 1);
-            }
-        }
         function postHeightNow() {
             scheduled = false;
             var h = pageHeight();
-            updateScrollEffects();
             if (lastPostedHeight !== 0 && Math.abs(h - lastPostedHeight) * (window.devicePixelRatio || 1) < 2) return;
             lastPostedHeight = h;
             if (window.TellevBridge && window.TellevBridge.resize) {
@@ -825,19 +834,13 @@ internal fun tavernResizeScript(): String = """
         if (!window.__tellevResizeInstalled) {
             window.__tellevResizeInstalled = true;
             window.addEventListener('load', postHeight);
-            window.addEventListener('resize', function() {
-                updateScrollEffects();
-                postHeight();
-            });
+            window.addEventListener('resize', postHeight);
             document.addEventListener('toggle', function() {
                 requestAnimationFrame(postHeight);
                 setTimeout(postHeight, 80);
             }, true);
             if (window.ResizeObserver) {
-                var observer = new ResizeObserver(function() {
-                    updateScrollEffects();
-                    postHeight();
-                });
+                var observer = new ResizeObserver(postHeight);
                 observer.observe(document.documentElement);
                 if (document.body) observer.observe(document.body);
                 if (markdownRoot) observer.observe(markdownRoot);
@@ -847,6 +850,37 @@ internal fun tavernResizeScript(): String = """
             setTimeout(postHeight, 1000);
         }
         postHeightNow();
+    })();
+""".trimIndent()
+
+/**
+ * 只在轻量 Markdown 文档（window.__tellevMarkdown）安装：捕获阶段的 click
+ * 监听把非交互区域的双击经桥回传宿主。双击判定在文档侧做——桥回传的每一次
+ * 调用宿主都会当双击处理，单击转发会把沉浸切换退化成单击切换。交互元素
+ * （链接、按钮、表单控件）的点击不参与计时，不劫持文档自身的交互。
+ */
+internal fun tavernTapScript(): String = """
+    (function() {
+        if (!window.__tellevMarkdown || window.__tellevTapInstalled) return;
+        window.__tellevTapInstalled = true;
+        var lastTapTime = 0;
+        document.addEventListener('click', function(event) {
+            var target = event.target;
+            if (target && target.closest && target.closest(
+                'a,button,input,textarea,select,option,label,summary,[role="button"],[onclick]')) {
+                lastTapTime = 0;
+                return;
+            }
+            var now = Date.now();
+            if (now - lastTapTime <= 300) {
+                lastTapTime = 0;
+                if (window.TellevBridge && window.TellevBridge.onMarkdownDoubleTap) {
+                    window.TellevBridge.onMarkdownDoubleTap();
+                }
+            } else {
+                lastTapTime = now;
+            }
+        }, true);
     })();
 """.trimIndent()
 

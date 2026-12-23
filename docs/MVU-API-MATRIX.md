@@ -495,7 +495,7 @@ Families on `TavernHelper`/`window` as consumed by card scripts. Real = persists
 | `getCharLorebooks / getCharWorldbookNames / getGlobalWorldbookNames / getLorebookSettings` | real | from the live context snapshot |
 | `presets (get/load/set/create/replace/update/rename/deletePreset, getLoadedPresetName)` | real | /api/presets routes |
 | `triggerSlash / triggerSlashWithResult / addSlashCommand` | real | native slash engine; triggerSlash rejects on isError and returns the pipe |
-| `regex (getTavernRegexes/replaceTavernRegexes/updateTavernRegexesWith)` | partial | Character scope only; updater-first order, public/stored field conversion and native extension patch; global/preset scopes fail explicitly, synchronous reads and asynchronous writes |
+| `regex (getTavernRegexes/replaceTavernRegexes/updateTavernRegexesWith)` | partial | Character scope only; updater-first order, public/stored field conversion and native extension patch; global/preset scopes reject explicitly; reads remain async |
 | `formatAsDisplayedMessage` | real | macro substitution; card regex applied upstream |
 | `formatAsTavernRegexedString` | stub | ScopedScript reshaping not implemented |
 | `injectPrompts / uninjectPrompts` | real | position/depth/role/shouldScan via stInjectPromptWithOptions; once via GENERATION_ENDED |
@@ -504,6 +504,6 @@ Families on `TavernHelper`/`window` as consumed by card scripts. Real = persists
 | `audio family (play/pause/lists/settings/audioEnable/...)` | stub | no audio pipeline in the extension WebView |
 | `initializeGlobal / waitGlobalInitialized` | real | waiter registry with polling backstop |
 | `substitudeMacros / getLastMessageId / getMessageId / errorCatched` | real | — |
-| `registerVariableSchema` | partial | two-argument entry point only, warns once per host, no schema retention or write validation |
+| `registerVariableSchema` | partial | schema stored but not validated on write |
 
-Coverage 2026-09-26: function presence is not full behavioral compatibility. Template activation remains a local registry without a world re-scan; character roster is limited to the active card; character regex reads are synchronous and writes remain asynchronous. See tools/mvu/test/upstream-writes.test.mjs for executable write-contract regressions. Android UI, full event ordering and real-model acceptance remain separate.
+Coverage 2026-09-26: function presence is not full behavioral compatibility. Template activation remains a local registry without a world re-scan; character roster is limited to the active card; regex operations cover character scope and remain asynchronous. See tools/mvu/test/upstream-writes.test.mjs for executable write-contract regressions. Android UI, full event ordering and real-model acceptance remain separate.

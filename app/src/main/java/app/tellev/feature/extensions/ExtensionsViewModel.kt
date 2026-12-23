@@ -14,6 +14,7 @@ import app.tellev.core.extension.withCompatDefaultPermissions
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.PresetCategory
+import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.provider.resolveActivePreset
 import app.tellev.core.regex.RegexImport
 import app.tellev.core.security.SecretStore
@@ -97,6 +98,7 @@ class ExtensionsViewModel(
     private val permissionManager: ExtensionPermissionManager,
     private val settingsStore: ExtensionSettingsStore,
     private val secretStore: SecretStore,
+    private val promptEngine: app.tellev.core.prompt.PromptEngine? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExtensionsUiState())
@@ -132,24 +134,9 @@ class ExtensionsViewModel(
 
     private fun loadCompatModuleSettings() {
         viewModelScope.launch {
-            settingsStore.compat.state.collect { settings ->
-                if (settings != null) _uiState.update {
-                    it.copy(ejsTemplateSettings = settings.ejs, tavernHelperSettings = settings.helper)
-                }
-            }
-        }
-        launchSettingsChange { settingsStore.compat.snapshot() }
-    }
-
-    private fun launchSettingsChange(action: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                action()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update { it.copy(error = UiStrings.get(S.chatgenco_error_generic, e.message.orEmpty())) }
-            }
+            val ejs = settingsStore.readEjsTemplateSettings()
+            val th = settingsStore.readTavernHelperSettings()
+            _uiState.update { it.copy(ejsTemplateSettings = ejs, tavernHelperSettings = th) }
         }
     }
 
@@ -483,11 +470,26 @@ class ExtensionsViewModel(
     }
 
     fun updateEjsTemplateSettings(settings: EjsTemplateSettings) {
-        launchSettingsChange { settingsStore.compat.save(ejs = settings) }
+        _uiState.update { it.copy(ejsTemplateSettings = settings) }
+        viewModelScope.launch {
+            settingsStore.saveEjsTemplateSettings(settings)
+            (promptEngine as? DefaultPromptEngine)?.updateEjsSettings(settings)
+            extensionHost.updateCompatModuleSettings(
+                ejsSettings = settings,
+                tavernHelperSettings = _uiState.value.tavernHelperSettings,
+            )
+        }
     }
 
     fun updateTavernHelperSettings(settings: TavernHelperSettings) {
-        launchSettingsChange { settingsStore.compat.save(helper = settings) }
+        _uiState.update { it.copy(tavernHelperSettings = settings) }
+        viewModelScope.launch {
+            settingsStore.saveTavernHelperSettings(settings)
+            extensionHost.updateCompatModuleSettings(
+                ejsSettings = _uiState.value.ejsTemplateSettings,
+                tavernHelperSettings = settings,
+            )
+        }
     }
 
     fun resetEjsTemplateSettings() {
@@ -725,11 +727,12 @@ class ExtensionsViewModelFactory(
     private val permissionManager: ExtensionPermissionManager,
     private val settingsStore: ExtensionSettingsStore,
     private val secretStore: SecretStore,
+    private val promptEngine: app.tellev.core.prompt.PromptEngine? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ExtensionsViewModel::class.java)) {
-            return ExtensionsViewModel(dataStore, extensionHost, permissionManager, settingsStore, secretStore) as T
+            return ExtensionsViewModel(dataStore, extensionHost, permissionManager, settingsStore, secretStore, promptEngine) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")
     }

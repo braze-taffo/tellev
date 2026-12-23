@@ -97,7 +97,6 @@ class ComfyUiAdapterTest {
         var historyCalls = 0
         val interceptor = Interceptor { chain ->
             val path = chain.request().url.encodedPath
-            assertEquals(path, "Bearer test-only", chain.request().header("Authorization"))
             when {
                 path.endsWith("/prompt") -> {
                     val buffer = Buffer()
@@ -133,8 +132,7 @@ class ComfyUiAdapterTest {
         }
         val adapter = ComfyUiAdapter(client = client(interceptor))
         val settings = ComfyUiSettings(workflowJson = workflow, steps = 28)
-        val authenticated = config().copy(headers = mapOf("Authorization" to "Bearer test-only"))
-        val chunks = adapter.streamGenerate(authenticated, request(settings, negative = "lowres")).toList()
+        val chunks = adapter.streamGenerate(config(), request(settings, negative = "lowres")).toList()
 
         assertEquals(1, chunks.size)
         val completed = chunks.single() as GenerateChunk.Completed

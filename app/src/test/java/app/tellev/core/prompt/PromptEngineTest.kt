@@ -319,6 +319,70 @@ class PromptEngineTest {
     }
 
     @Test
+    fun `continuous history keeps chat floors adjacent and moves depth injections above them`() {
+        // 微信预设模式的「历史保持连续」（docs/WECHAT_PRESET_MODE_DESIGN.md §11）：metadata
+        // 打开后，世界书 @深度 条目与 IN_CHAT 扩展注入不再插进历史中间，按原顺序（depth 深
+        // 的在上）整体落在历史之前，聊天楼层连续相邻；关着时保持 ST 同款散插。
+        val request = baseRequest(buildJsonObject {
+            put("maxContextTokens", 8192)
+            put(
+                "injectedPrompts",
+                buildJsonObject {
+                    put(
+                        "ext/mid",
+                        buildJsonObject {
+                            put("value", "MID_HISTORY_INJECTION")
+                            put("position", 1)
+                            put("depth", 1)
+                            put("role", "system")
+                        },
+                    )
+                },
+            )
+        }).copy(
+            worldBooks = listOf(
+                worldBook().copy(
+                    entries = listOf(
+                        WorldBookEntry(
+                            id = "wi_deep",
+                            keys = listOf("forest"),
+                            content = "DEPTH_STYLE_ENTRY",
+                            position = 4,
+                            depth = 3,
+                            insertionOrder = 100,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val off = engine.build(request)
+        fun chatIndices(result: app.tellev.core.prompt.PromptBuildResult) =
+            result.messages.withIndex().filter { it.value.channel == CHANNEL_CHAT }.map { it.index }
+        // 关（现状）：两条注入都落在 chat span 内部，历史被切开。
+        val offChat = chatIndices(off)
+        val offDeep = off.messages.indexOfFirst { it.content.contains("DEPTH_STYLE_ENTRY") }
+        val offMid = off.messages.indexOfFirst { it.content.contains("MID_HISTORY_INJECTION") }
+        assertTrue(offDeep > offChat.first() && offDeep < offChat.last())
+        assertTrue(offMid > offChat.first() && offMid < offChat.last())
+        assertTrue(offChat.zipWithNext().any { it.second - it.first > 1 })
+
+        // 开：注入都在第一条 chat 楼层之前，chat 楼层下标连续；depth 深的条目在上（原顺序）。
+        val on = engine.build(
+            request.copy(metadata = JsonObject(request.metadata.toMutableMap().apply {
+                put("continuousChatHistory", kotlinx.serialization.json.JsonPrimitive(true))
+            })),
+        )
+        val onChat = chatIndices(on)
+        val onDeep = on.messages.indexOfFirst { it.content.contains("DEPTH_STYLE_ENTRY") }
+        val onMid = on.messages.indexOfFirst { it.content.contains("MID_HISTORY_INJECTION") }
+        assertTrue(onDeep in 0 until onChat.first())
+        assertTrue(onMid in 0 until onChat.first())
+        assertTrue(onDeep < onMid)
+        assertEquals(onChat, (onChat.first()..onChat.last()).toList())
+    }
+
+    @Test
     fun `depth_prompt is injected into chat at specified depth and role`() {
         val cardWithDepthPrompt = character().copy(
             raw = buildJsonObject {

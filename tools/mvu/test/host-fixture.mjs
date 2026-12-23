@@ -51,13 +51,6 @@ export async function createHost({ chat, card = {}, failWrite = () => null, fail
     stPresetCall:(method,path,body)=>JSON.stringify(presetApi(method,path,JSON.parse(body))),
     stCompatStorage:(operation,body)=> {
       const payload=JSON.parse(body);
-      if (operation === 'getCharacterRegexScripts') {
-        if (!['current', 'fixture', card.name || 'Fixture'].includes(payload.name)) {
-          throw new Error('Character not found: ' + payload.name);
-        }
-        const scripts = savedCharacter?.raw?.data?.extensions?.regex_scripts ?? card.regexScripts ?? [];
-        return JSON.stringify({ regex_scripts: scripts });
-      }
       if(operation==='getVariables')return JSON.stringify({variables:payload.type==='preset'
         ? presetsStore.get('in_use').extensions?.tavern_helper?.variables || {} : canonicalVariables[payload.type] || {}});
       if(operation==='replaceVariables') {
@@ -191,7 +184,6 @@ export async function createHost({ chat, card = {}, failWrite = () => null, fail
       .replaceAll('__TOKEN__', 'token').replaceAll('__EJS_SETTINGS_JSON__', '{}').replaceAll('__TAVERN_HELPER_SETTINGS_JSON__', '{}');
     w.eval(legacy);
     w.eval(await readAsset('chat.js'));
-    w.eval(await readAsset('slash.js'));
     w.eval(await readAsset('host.js'));
     w.fetch = async () => ({ ok: true, json: async () => ({ pkgVersion: '1.18.0' }), text: async () => '' });
     return { w, chat, errors, worldsStore, disabledWorlds, native, presetsStore, canonicalVariables, get savedCharacter() { return savedCharacter; }, close: () => w.close() };

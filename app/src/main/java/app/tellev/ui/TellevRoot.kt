@@ -12,7 +12,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -84,6 +87,8 @@ import app.tellev.core.prompt.worldInfoBudgetFor
 import app.tellev.core.guide.StartupGuide
 import app.tellev.core.guide.decideStartupGuide
 import app.tellev.core.guide.hasAnyUserData
+import app.tellev.core.wechat.WechatStoryBridge
+import app.tellev.feature.about.AboutScreen
 import app.tellev.feature.characters.CharacterDetailScreen
 import app.tellev.feature.characters.CharactersListScreen
 import app.tellev.feature.characters.CharactersViewModel
@@ -92,6 +97,7 @@ import app.tellev.feature.creation.CreationEditorScreen
 import app.tellev.feature.creation.CreationHomeScreen
 import app.tellev.feature.creation.CreationViewModel
 import app.tellev.feature.creation.CreationViewModelFactory
+import app.tellev.feature.chat.ChatPickerLayoutSheet
 import app.tellev.feature.chat.ChatScreen
 import app.tellev.feature.chat.ChatViewModel
 import app.tellev.feature.chat.ChatViewModelFactory
@@ -99,6 +105,7 @@ import app.tellev.feature.extensions.ExtensionsScreen
 import app.tellev.feature.extensions.ExtensionsViewModel
 import app.tellev.feature.extensions.ExtensionsViewModelFactory
 import app.tellev.feature.wechat.WxGlobalBannerHost
+import app.tellev.feature.wechat.WechatIncomingCallHost
 import app.tellev.feature.wechat.WechatScreen
 import app.tellev.feature.wechat.WechatViewModel
 import app.tellev.feature.wechat.WechatViewModelFactory
@@ -136,6 +143,7 @@ private enum class TellevTab(
     Settings("settings", "设置", Icons.Default.Settings),
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TellevRoot() {
     val graph = LocalTellevGraph.current
@@ -151,8 +159,13 @@ fun TellevRoot() {
             extensionHost = graph.extensionHost,
             permissionManager = graph.permissionManager,
             externalChatWritePort = graph.apiRouter.externalChatWrites,
-            // The WeChat phone's rules and state go into every story request as a world book.
-            extraActiveWorldBooks = { id -> listOfNotNull(graph.wechatStoryBridge.storyWorldBook(id)) },
+            // The WeChat phone's rules and state go into every story request as a world book;
+            // a picture's wording follows the story's own books when they have image rules.
+            extraActiveWorldBooks = { enabledBooks ->
+                listOfNotNull(
+                    graph.wechatStoryBridge.storyWorldBook(WechatStoryBridge.booksHaveImageRules(enabledBooks)),
+                )
+            },
             // 设置页媒体设置保存 → 聊天侧补扫最新楼层（错误模式自愈）。
             mediaSettingsChanges = graph.mediaSettingsChanges,
         ),
@@ -202,6 +215,7 @@ fun TellevRoot() {
             permissionManager = graph.permissionManager,
             settingsStore = graph.extensionSettingsStore,
             secretStore = graph.secretStore,
+            promptEngine = graph.promptEngine,
         ),
     )
 
@@ -216,6 +230,8 @@ fun TellevRoot() {
             // The phone's injection is counted in the story's world-book budget.
             storyWorldInfoBudget = { worldInfoBudgetFor(chatViewModel.uiState.value.selectedPreset?.maxContextTokens) },
             enabled = graph.wechatEnabledFlow,
+            ttsRuntime = graph.ttsRuntime,
+            ttsPlayer = graph.ttsPlayer,
         ),
     )
 
@@ -327,8 +343,16 @@ fun TellevRoot() {
     }
     LaunchedEffect(Unit) {
         chatViewModel.onSessionDeleted = { wechatViewModel.deletePhone(it) }
+        // 手动设置 / AI 生成的时间要写回正文楼层（横幅的判定读楼层）：通道在这接线。
+        wechatViewModel.storyFloorRewriter = { sessionId, messageId, content ->
+            chatViewModel.rewriteFloorText(sessionId, messageId, content)
+        }
+        // 微信相册里删正文媒体：让正文聊天页的内存媒体列表同步移除，不留旧图。
+        wechatViewModel.storyMediaDeleter = { records -> chatViewModel.deleteMediaRecords(records) }
     }
     var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
+    // 长按底栏「聊天」弹出的选角网格布局设置层。
+    var showChatPickerLayoutSheet by rememberSaveable { mutableStateOf(false) }
     val pageBackEnabled = !currentDestination?.route.isNullOrBlank() &&
         startupGuide == null && manualGuide == null &&
         !showPresetLimitUpgradeNotice && !showQqGroupNotice
@@ -394,33 +418,53 @@ fun TellevRoot() {
                             TellevTab.Extensions -> R.string.nav_tab_extensions
                             TellevTab.Settings -> R.string.nav_tab_settings
                         }
-                        NavigationBarItem(
-                            // 微信 tab：覆盖层打开时点亮（底栏此时隐藏，回来时保持选中一致）。
-                            selected = (tab == TellevTab.Wechat && wechatOpen) || currentTab == tab,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                            onClick = {
-                                if (tab == TellevTab.Wechat) wechatOpen = true else navigateToTab(tab.route)
-                            },
-                            icon = {
-                                Icon(
-                                    tab.icon,
-                                    contentDescription = stringResource(tabLabelRes),
-                                    modifier = Modifier.size(if (chatImmersive) 22.dp else 24.dp),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(tabLabelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.sp,
-                                )
-                            },
-                        )
+                        // 点击/长按走透明覆盖层：NavigationBarItem 内部的 clickable
+                        // 会吃掉手势，长按必须由外层接管。「聊天」的长按弹出选角
+                        // 网格布局设置（参考手机桌面长按出菜单的交互）。
+                        val rowScope = this
+                        Box(Modifier.weight(1f)) {
+                            with(rowScope) {
+                            NavigationBarItem(
+                                // 微信 tab：覆盖层打开时点亮（底栏此时隐藏，回来时保持选中一致）。
+                                selected = (tab == TellevTab.Wechat && wechatOpen) || currentTab == tab,
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                ),
+                                onClick = {},
+                                icon = {
+                                    Icon(
+                                        tab.icon,
+                                        contentDescription = stringResource(tabLabelRes),
+                                        modifier = Modifier.size(if (chatImmersive) 22.dp else 24.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(tabLabelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontSize = 11.sp,
+                                    )
+                                },
+                            )
+                            }
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            if (tab == TellevTab.Wechat) wechatOpen = true else navigateToTab(tab.route)
+                                        },
+                                        onLongClick = if (tab == TellevTab.Chat) {
+                                            { showChatPickerLayoutSheet = true }
+                                        } else null,
+                                    ),
+                            )
+                        }
                     }
                 }
                 }
@@ -469,6 +513,7 @@ fun TellevRoot() {
                     onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
                     onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
                     onOpenProviderSettings = { navController.navigate("settings/providers") },
+                    pendingInput = graph.wechatEncounterOpening,
                 )
             }
 
@@ -678,6 +723,18 @@ fun TellevRoot() {
                     onOpenImageGenSettings = {
                         navController.navigate("settings/imagegen")
                     },
+                    onOpenTtsSettings = {
+                        navController.navigate("settings/tts")
+                    },
+                )
+            }
+            appPage("settings/tts") {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    updateViewModel = updateViewModel,
+                    onOpenProviderSettings = {},
+                    ttsDetailsOnly = true,
+                    onBack = { navController.popBackStack() },
                 )
             }
             appPage("settings/imagegen") {
@@ -704,6 +761,9 @@ fun TellevRoot() {
     // 微信覆盖层：盖在 app 内容（含底栏位置）之上。back 先被子页（聊天窗口/朋友圈）
     // 的 BackHandler 吃掉，这里兜底关层。无会话时微信页的遮罩是半透明的，
     // 底下这个真实 app 页面就是透出来的内容。
+    if (showChatPickerLayoutSheet) {
+        ChatPickerLayoutSheet(onDismiss = { showChatPickerLayoutSheet = false })
+    }
     if (wechatOpen) {
         BackHandler { wechatOpen = false }
     }
@@ -725,6 +785,12 @@ fun TellevRoot() {
             onOpenAppSettings = {
                 wechatOpen = false
                 navigateToTab(TellevTab.Settings.route)
+            },
+            // 偶遇 / 去现场的开场：关微信层、切到聊天 tab、预填正文输入框（ChatScreen 收流消费）。
+            onStoryInput = { text ->
+                wechatOpen = false
+                graph.wechatEncounterOpening.value = text
+                navigateToTab(TellevTab.Chat.route)
             },
         )
     }
@@ -762,6 +828,12 @@ fun TellevRoot() {
         viewModel = wechatViewModel,
         data = wechatData,
         onNavigateToWechat = { wechatOpen = true },
+    )
+    // 微信视频来电（正文 `[视频来电]` 产生的待处理来电）：app 级全屏覆盖层，挂在根导航层
+    // 才能盖住正文页等任何界面；接听后打开微信并进入该私聊的通话页（§1.4/§3.4）。
+    WechatIncomingCallHost(
+        viewModel = wechatViewModel,
+        onOpenWechat = { wechatOpen = true },
     )
     }
 

@@ -47,11 +47,11 @@
 
 独立上游变量基础对照 `replay-baseline.mjs` 重复三次稳定，但当前仍以失败退出：`invalid`、`replaceLatest`、`messages`、`swipes`、`hidden` 五组观察存在差异。根因包括越界读取错误行为、replaceVariables 对 options 的修改以及赋值对象引用语义；后面三组继承同一引用差异。没有通过归一化隐藏这些差异。
 
-## 历史自动化与设备记录
+## 当前自动化与设备记录
 
 - JVM：579 项、0 失败；Node：3 项通过；Android：6 项通过、2 个显式参数辅助测试跳过。lintDebug 通过。详细以 `app/build/test-results/testDebugUnitTest` 和 `app/build/reports/lint-results-debug.html` 的本次结果为准，汇总见 `build/mvu-oracle/results/verification.json`。
 - Node：实际 MVU/Zod 集成、真实 EJS、回放服务测试通过。这些 MVU 测试运行在 tellev 适配环境内，不能冒充完整独立酒馆对照。
-- Android 16：Lenovo TB375FC。独立 `app.tellev.mvuvalidation` 覆盖安装成功。文件系统恢复、真实 MVU/Zod、EJS、大 HTML 正则和原卡开场回归通过；输入辅助测试未传入参数时跳过，不计为真实模型对话。
+- Android 16：Lenovo TB375FC，设备 HA25GHH4。独立 `app.tellev.mvuvalidation` 覆盖安装成功。文件系统恢复、真实 MVU/Zod、EJS、大 HTML 正则和原卡开场回归通过；输入辅助测试未传入参数时跳过，不计为真实模型对话。
 - 真实杀进程：PAYLOAD_SYNCED、PREPARED、REPLACED、COMMITTED 四处终止验证进程，另起进程恢复；全部通过，未重复提交。完整记录为 `build/mvu-oracle/results/android-storage-process-death.json`。这不是突然断电或物理磁盘满验收。
 - 实际消息前端：TavernFrontendLifecycleTest 通过，验证按钮写入、旧会话请求拒绝、WebView 替换与变量恢复。
 - 正式 `app.tellev` 未覆盖安装本次修改，现有用户会话与最新模型配置保留。阶段性发行版已构建并验证签名，尚未安装；三轮真实模型验收未完成。

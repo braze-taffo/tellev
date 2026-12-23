@@ -27,4 +27,33 @@ object ProviderCatalog {
     const val OPENAI_SPEECH = "openai-speech"
 
     const val GOOGLE_TRANSLATE = "google-translate"
+    const val DEEPL = "deepl"
+    const val LIBRE_TRANSLATE = "libre-translate"
+
+    val plannedProviderIds: List<String> = listOf(
+        OPENAI_COMPATIBLE,
+        ANTHROPIC,
+        GEMINI,
+        OPENROUTER,
+        DEEPSEEK,
+        TELLEVCLICK,
+        VOLCENGINE_CODING_PLAN,
+        NOVELAI,
+        KOBOLD,
+        KOBOLDCPP,
+        TEXTGEN_WEBUI,
+        OLLAMA,
+        LLAMA_CPP,
+        HORDE,
+        AZURE_OPENAI,
+        STABLE_DIFFUSION,
+        COMFYUI,
+        OPENAI_IMAGE,
+        GOOGLE_TTS,
+        ELEVENLABS,
+        OPENAI_SPEECH,
+        GOOGLE_TRANSLATE,
+        DEEPL,
+        LIBRE_TRANSLATE,
+    )
 }

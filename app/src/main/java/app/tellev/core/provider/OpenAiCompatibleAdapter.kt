@@ -123,7 +123,7 @@ class OpenAiCompatibleAdapter(
         val request = Request.Builder()
             .url(config.endpoint(effectiveChatCompletionsPath(config)))
             .applyHeaders(config)
-            .post(buildStatusPayload(model).toString().toRequestBody(JSON))
+            .post(buildStatusPayload(config, model).toString().toRequestBody(JSON))
             .build()
 
         return runCatching {
@@ -613,7 +613,11 @@ class OpenAiCompatibleAdapter(
     private fun ProviderConfig.optionBoolean(key: String): Boolean? =
         (options[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
 
-    private fun buildStatusPayload(model: String): JsonObject =
+    /**
+     * ping 探测也并入 extraBody（保留 model/stream/max_tokens/messages 四个探测必需字段）：
+     * 让「测试连接」真实校验这段 JSON 的合法性与服务端接受度，与正式请求同路径。
+     */
+    private fun buildStatusPayload(config: ProviderConfig, model: String): JsonObject =
         buildJsonObject {
             put("model", JsonPrimitive(model))
             put("stream", JsonPrimitive(false))
@@ -626,6 +630,9 @@ class OpenAiCompatibleAdapter(
                     },
                 )
             })
+            (config.options["extraBody"] as? JsonObject)?.forEach { (key, value) ->
+                if (key !in setOf("model", "stream", "max_tokens", "messages")) put(key, value)
+            }
         }
 
     private fun fallbackModels(config: ProviderConfig): List<ProviderModel> {

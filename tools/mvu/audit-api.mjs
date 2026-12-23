@@ -19,7 +19,7 @@ try {
   w.eval(html.slice(html.indexOf('__SHOWDOWN_SOURCE__'),html.indexOf('</script><script>__HOST_ADAPTER__'))
     .replace('__SHOWDOWN_SOURCE__','').replaceAll('__EXTENSION_ID__','audit').replaceAll('__TOKEN__','audit')
     .replaceAll('__EJS_SETTINGS_JSON__','{}').replaceAll('__TAVERN_HELPER_SETTINGS_JSON__','{}'));
-  w.eval(await asset('chat.js')); w.eval(await asset('slash.js')); w.eval(await asset('host.js'));
+  w.eval(await asset('chat.js')); w.eval(await asset('host.js'));
   const entries=[];
   function collect(object,prefix,depth=0) {
     for(const [name,d] of Object.entries(Object.getOwnPropertyDescriptors(object))) {

@@ -3,6 +3,7 @@ package app.tellev.feature.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.LocalTellevGraph
 import app.tellev.core.guide.GuideKind
+import app.tellev.core.i18n.S
+import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.Persona
@@ -68,6 +72,8 @@ internal fun SettingsScreen(
     providerDetailsOnly: Boolean = false,
     onOpenImageGenSettings: () -> Unit = {},
     imageGenDetailsOnly: Boolean = false,
+    onOpenTtsSettings: () -> Unit = {},
+    ttsDetailsOnly: Boolean = false,
     presetFocusRequest: Int = 0,
     onOpenGuide: (GuideKind) -> Unit = {},
     onBack: () -> Unit = {},
@@ -105,7 +111,7 @@ internal fun SettingsScreen(
     // tab switcher and auto-save 600 ms after the last change (debounced).
     val graph = LocalTellevGraph.current
     val mediaGen = remember {
-        MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore, graph.secretStore)) {
+        MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore)) {
             // 设置页保存即广播：聊天侧收集后补扫最新楼层，错误模式下 finalized 的楼层自愈。
             graph.mediaSettingsChanges.emit(it)
         }
@@ -116,25 +122,16 @@ internal fun SettingsScreen(
     }
     var comfyTab by rememberSaveable { mutableIntStateOf(0) }
     if (imageGenDetailsOnly) {
-        LaunchedEffect(Unit) {
-            try {
-                mediaGen.load()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                snackbarHostState.showSnackbar(context.getString(R.string.provctl_load_failed, "ComfyUI"))
-            }
-        }
+        LaunchedEffect(Unit) { mediaGen.load() }
         LaunchedEffect(mediaGen.settings) {
             if (mediaGen.settings != null) {
                 kotlinx.coroutines.delay(600)
-                try {
-                    mediaGen.save()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    snackbarHostState.showSnackbar(context.getString(R.string.provctl_save_failed, "ComfyUI"))
-                }
+                mediaGen.save()
+                // 所有改动即时落库生效；snackbar 给出可见反馈（防抖结束时弹一次）。
+                snackbarHostState.showSnackbar(
+                    UiStrings.get(S.setimg_media_saved),
+                    duration = SnackbarDuration.Short,
+                )
             }
         }
     }
@@ -193,16 +190,18 @@ internal fun SettingsScreen(
     }
 
     LaunchedEffect(presetFocusRequest, state.isLoading, providerDetailsOnly) {
-        if (presetFocusRequest > 0 && !state.isLoading && !providerDetailsOnly && !imageGenDetailsOnly) {
+        if (presetFocusRequest > 0 && !state.isLoading && !providerDetailsOnly &&
+            !imageGenDetailsOnly && !ttsDetailsOnly
+        ) {
             settingsSection = 0
-            // Provider card/divider, image card/divider, preset divider.
-            listState.animateScrollToItem(5)
+            // Provider card/divider, image card/divider, TTS card/divider, wechat card/divider.
+            listState.animateScrollToItem(7)
         }
     }
 
     // Entry-card summary reflects the media preset store; re-read when returning from
     // the image-gen details page after edits.
-    if (!providerDetailsOnly && !imageGenDetailsOnly) {
+    if (!providerDetailsOnly && !imageGenDetailsOnly && !ttsDetailsOnly) {
         LaunchedEffect(Unit) { viewModel.refreshMediaConfigured() }
     }
 
@@ -215,12 +214,13 @@ internal fun SettingsScreen(
                         when {
                             providerDetailsOnly -> stringResource(R.string.setscreen_title_provider)
                             imageGenDetailsOnly -> stringResource(R.string.setscreen_title_imagegen)
+                            ttsDetailsOnly -> stringResource(R.string.setscreen_title_tts)
                             else -> stringResource(R.string.setscreen_title_settings)
                         },
                     )
                 },
                 navigationIcon = {
-                    if (providerDetailsOnly || imageGenDetailsOnly) {
+                    if (providerDetailsOnly || imageGenDetailsOnly || ttsDetailsOnly) {
                         IconButton(onClick = onBack) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -247,7 +247,7 @@ internal fun SettingsScreen(
             }
         } else {
             Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!providerDetailsOnly && !imageGenDetailsOnly) {
+            if (!providerDetailsOnly && !imageGenDetailsOnly && !ttsDetailsOnly) {
                 val categories = listOf(R.string.ui_settings_models, R.string.ui_settings_identity,
                     R.string.ui_settings_appearance, R.string.ui_settings_data)
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
@@ -268,7 +268,13 @@ internal fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(16.dp),
             ) {
-                if (imageGenDetailsOnly) {
+                if (ttsDetailsOnly) {
+                    ttsDetailsItems(
+                        runtime = graph.ttsRuntime,
+                        player = graph.ttsPlayer,
+                        onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
+                    )
+                } else if (imageGenDetailsOnly) {
                     imageGenDetailsItems(
                         state = state,
                         viewModel = viewModel,
@@ -313,6 +319,15 @@ internal fun SettingsScreen(
                     }
 
                     item(key = "imagegen_entry_divider") {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    }
+
+                    item(key = "tts_entry") {
+                        val ttsSettings by graph.ttsRuntime.settings.collectAsState()
+                        TtsEntryCard(settings = ttsSettings, onClick = onOpenTtsSettings)
+                    }
+
+                    item(key = "tts_entry_divider") {
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 

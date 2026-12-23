@@ -28,21 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DefaultPromptEngineTest {
-    @Test fun `message EJS reads persisted globals and keeps unrelated keys`() {
-        val store = VariableStoreTest.storeWith(mutableMapOf())
-        store.setGlobal("keep", "original")
-        val engine = DefaultPromptEngine(DefaultMacroEngine().also { it.variableStore = store })
-        val character = CharacterCard("a", "Alice")
-        val session = ChatSession("s1", "test", character.id, null, emptyList())
-        val result = engine.processChatText(
-            "<% setglobalvar('chapter','two') %><%= getglobalvar('keep') %>", MessageRole.Character,
-            character, null, ChatTextProcessing.context(character, session, "User"), expandMacros = false,
-        )
-        assertEquals("original", result.text)
-        assertEquals("two", store.getGlobal("chapter"))
-        assertEquals("original", store.getGlobal("keep"))
-    }
-
     @Test
     fun `history excludes legacy and provider reasoning but retains user tags`() {
         val stored = ChatMessage("api", MessageRole.Character, "Alice", "api body", 2L)

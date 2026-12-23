@@ -106,6 +106,12 @@ data class CharacterSummary(
     val name: String,
     val avatarRelativePath: String?,
     val tags: List<String> = emptyList(),
+    /**
+     * 卡片文件最后修改时间（毫秒）。导入后从未编辑过的卡这个值就是导入时刻；
+     * 编辑保存过则更新为最后修改时刻。仅列表展示/排序用，不参与序列化往返
+     * 之外的语义。
+     */
+    val lastModifiedMillis: Long = 0,
 )
 
 @Serializable
@@ -131,6 +137,12 @@ enum class PresetCategory {
     @SerialName("kobold") Kobold,
     @SerialName("novelai") NovelAi,
 }
+
+@Serializable
+data class PresetKey(
+    val category: PresetCategory,
+    val fileStem: String,
+)
 
 @Serializable
 data class PresetPrompt(

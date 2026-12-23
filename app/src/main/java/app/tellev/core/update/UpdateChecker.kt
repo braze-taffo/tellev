@@ -127,7 +127,7 @@ class UpdateChecker(
      * a release's GitHub pre-release flag happens to be set.
      */
     suspend fun fetchLatest(mirrors: List<UpdateMirror>): UpdateInfo? = withContext(Dispatchers.IO) {
-        val apiUrl = "https://api.github.com/repos/braze-taffo/tellev/releases?per_page=100"
+        val apiUrl = "https://api.github.com/repos/$RELEASE_REPO/releases?per_page=100"
         var lastError: Throwable? = null
         for (mirror in mirrors) {
             try {
@@ -210,7 +210,7 @@ class UpdateChecker(
             title = root["name"]?.jsonPrimitive?.contentOrNull ?: tag,
             releaseNotes = root["body"]?.jsonPrimitive?.contentOrNull ?: "",
             htmlUrl = root["html_url"]?.jsonPrimitive?.contentOrNull
-                ?: "https://github.com/braze-taffo/tellev/releases",
+                ?: "https://github.com/$RELEASE_REPO/releases",
             apkUrl = apkObj["browser_download_url"]?.jsonPrimitive?.contentOrNull
                 ?: error("缺少 APK 下载地址"),
             apkSize = apkObj["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
@@ -313,6 +313,12 @@ class UpdateChecker(
     }
 
     companion object {
+        /**
+         * 更新检查与下载的 GitHub 仓库：用户自己的 fork（发行也发在这里），
+         * 不是上游 braze-taffo/tellev——上游没有这些 release，指过去永远查不到新版。
+         */
+        const val RELEASE_REPO = "4312311/tellev"
+
         /**
          * This build's release channel — the one line that differs between the
          * official (`master`) and MNN (`mnn-image-gen`) worktrees.

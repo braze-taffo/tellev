@@ -13,13 +13,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
-import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
 import app.tellev.core.prompt.*
 import app.tellev.core.provider.*
 import app.tellev.core.storage.PngCardParser
-import app.tellev.feature.settings.MediaGenEditState
 import app.tellev.feature.settings.SettingsViewModel
 import app.tellev.feature.settings.imageGenDetailsItems
 import app.tellev.ui.theme.TellevTheme
@@ -91,22 +89,15 @@ class NovelAiRelayTabletAndroidTest {
         try {
             graph.secretStore.putSecret("provider-novelai-image-apikey", "tablet-official-fixture")
             ProviderConfigPersistence.saveNovelAiImageSettings(graph.secretStore, NovelAiImageSettings(seed = 4321, upscaleRatio = 2.0))
-            val mediaGen = MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore, graph.secretStore))
-            val comfy = graph.providerRegistry.find(ProviderCatalog.COMFYUI) as ComfyUiAdapter
             val vm = withContext(Dispatchers.Main) {
                 SettingsViewModel(graph.dataStore, graph.providerRegistry, graph.secretStore, graph.appPreferences,
-                    graph.themeModeFlow, graph.themeAccentFlow, graph.chatBubbleAlphaFlow, graph.chatFontSizeSpFlow,
-                    graph.chatImmersiveFlow).also { vm ->
+                    graph.themeModeFlow, graph.themeAccentFlow, graph.chatBubbleAlphaFlow, graph.chatFontSizeSpFlow).also { vm ->
                     models.put("relay-settings", vm)
                     activity.setContent {
                         val state = vm.uiState.collectAsState().value
                         TellevTheme {
                             LazyColumn(state = list, contentPadding = PaddingValues(16.dp)) {
-                                imageGenDetailsItems(
-                                    state, vm, mediaGen, comfy, comfyTab = 0, onComfyTabChange = {},
-                                    onOpenNovelAiParamsDialog = {}, novelAiTokenVisible = false,
-                                    onToggleNovelAiTokenVisible = {},
-                                )
+                                imageGenDetailsItems(state, vm, {}, {}, {}, false, {})
                             }
                         }
                     }
