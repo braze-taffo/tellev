@@ -1,0 +1,154 @@
+name: Tellev Release Draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Request production approval, sign and prepare a private draft
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: tellev-release-draft-${{ github.ref }}-${{ inputs.create_draft }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'braze-taffo/tellev' && github.ref == 'refs/heads/master' &&
+      github.event_name == 'workflow_dispatch' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require successful upstream push CI at the current master tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -I tools/release_control.py ci
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble without credentials
+        id: build
+        run: |
+          test ! -e local.properties
+          ./gradlew --no-daemon --no-build-cache :app:verifyUpdateGuides :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 tools/release_apk.py "$apk" local
+          echo "built=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ github.run_id }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  inspect:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      inspected: ${{ steps.check.outputs.inspected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/input
+          digest-mismatch: error
+      - name: Check manifest, packaged files, guides and previous official APK
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_TIME: ${{ needs.build.outputs.built }}
+          STRICT: ${{ inputs.create_draft }}
+        run: python3 tools/release_apk.py "$RUNNER_TEMP/input/app-release-unsigned.apk" "$STRICT"
+
+  sign:
+    needs: inspect
+    if: >-
+      inputs.create_draft && github.repository == 'braze-taffo/tellev' &&
+      github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch' &&
+      github.run_attempt == '1'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ github.run_id }}
+          path: input
+          digest-mismatch: error
+      # No checkout. Only execute the reviewed, independently hash-pinned control
+      # program outside the secret step. Never load code from the artifact.
+      - name: Recheck owner, master, CI, APK, drafts and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
+          INSPECTED: ${{ needs.inspect.outputs.inspected }}
+          CONTROL_SHA256: 487634ae767373e42e70784c594384aa0d52ca5352e3d3cf0fe11e9869f5f4d2
+        run: |
+          gh api "repos/braze-taffo/tellev/contents/tools/release_control.py?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/control.py"
+          echo "$CONTROL_SHA256  $RUNNER_TEMP/control.py" | sha256sum --check --status
+          python3 -I "$RUNNER_TEMP/control.py" preflight
+      - name: Sign with Android SDK only
+        env:
+          TELLEV_KEYSTORE_BASE64: ${{ secrets.TELLEV_KEYSTORE_BASE64 }}
+          TELLEV_STORE_PASSWORD: ${{ secrets.TELLEV_STORE_PASSWORD }}
+          TELLEV_KEY_ALIAS: ${{ secrets.TELLEV_KEY_ALIAS }}
+          TELLEV_KEY_PASSWORD: ${{ secrets.TELLEV_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${TELLEV_KEYSTORE_BASE64:?missing keystore}" "${TELLEV_STORE_PASSWORD:?missing store password}"
+          : "${TELLEV_KEY_ALIAS:?missing alias}" "${TELLEV_KEY_PASSWORD:?missing key password}"
+          private=$(mktemp -d "$RUNNER_TEMP/tellev.XXXXXXXX")
+          trap 'rm -f -- "$private/key.jks"; rmdir -- "$private"' EXIT
+          trap 'exit 1' INT TERM HUP
+          printf '%s' "$TELLEV_KEYSTORE_BASE64" | base64 --decode > "$private/key.jks"
+          unset TELLEV_KEYSTORE_BASE64
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$private/key.jks" --ks-key-alias "$TELLEV_KEY_ALIAS" \
+            --ks-pass env:TELLEV_STORE_PASSWORD --key-pass env:TELLEV_KEY_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true --v4-signing-enabled false \
+            --out signed.apk input/app-release-unsigned.apk >/dev/null 2>&1 || {
+              echo "::error::Signing failed. Check the production environment."
+              exit 1
+            }
+      - name: Verify signer and upload only to a new draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
+          INSPECTED: ${{ needs.inspect.outputs.inspected }}
+        run: python3 -I "$RUNNER_TEMP/control.py" draft
+      - name: Remove signed output
+        if: always()
+        run: rm -f -- signed.apk signed.apk.idsig
