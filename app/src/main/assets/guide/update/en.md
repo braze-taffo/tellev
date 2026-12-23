@@ -1,34 +1,61 @@
-<!-- release-version: 1.7.2.4 -->
+<!-- release-version: 1.7.3 -->
 
-## 1.7.2.4 · Restored controls in greetings
+## 1.7.3 · Call a character
 
-Some character cards showed only a background. Their forms and buttons now appear when you reopen the session.
-
-<!-- where -->
-- Chat → Choose a character → Sessions
-
-<!-- steps -->
-1. Open your existing session after updating. You don’t need to import the card again.
-2. If the card has several greetings, use the arrows beside the page number to find the one with the form or buttons.
-
-## Loading large character cards
-
-Large cards now take fewer steps to load, making it less likely that a timeout will leave a placeholder on screen.
+Start a simulated video call in a one-on-one WeChat conversation. The Text only option shows dialogue. Pictures can also generate scenes.
 
 <!-- where -->
-- Chat → Sessions → Character greeting
+- WeChat → Private chat → + → Video call
 
 <!-- steps -->
-1. Open the session and wait for the card to load.
-2. When the opening menu appears, choose an option or fill in the form.
+1. Type an opening line or leave it blank to let the character speak first. Minimize the call and tap the floating window to return.
+2. After hanging up, tap the call record in the chat to review it.
+3. To have AI speak for you, choose AI compose under +. Tapping Generate sends the messages directly to this chat.
 
-## Keep filling out a form after closing the keyboard
+## Give each character a voice
 
-Some cards stayed small after you closed the keyboard. They now expand to fit the chat area and keep what you typed.
+Connect IndexTTS or VoxCPM2 to play WeChat voice messages and spoken lines during calls.
 
 <!-- where -->
-- Chat → Sessions → Input field on the card
+- Settings → Models and presets → TTS Voice
 
 <!-- steps -->
-1. Tap a field on the card, enter some text and close the keyboard.
-2. Swipe up inside the form to see the remaining options and buttons.
+1. Enable TTS, choose a provider, enter the server address and tap Connect. If you need to set up a server, copy the installation prompt at the bottom.
+2. Preview a voice, then assign it under Voice settings in a WeChat contact’s profile.
+3. Tap a voice message or a line in a call to hear it.
+
+## Track spending and relationships
+
+The wallet tracks fictional red packets and transfers in each session. No real money changes hands. Relationship progress shows how a relationship has evolved.
+
+<!-- where -->
+- WeChat → Me → Wallet
+- WeChat → Contact profile → Relationship progress
+
+<!-- steps -->
+1. Tap Set up with AI and check the starting balance. Review red packets and transfers under Transactions.
+2. Under Relationship progress, tap Analyze to find milestones in your chats and story.
+
+## Find characters and pictures faster
+
+Pin favorite characters and browse story illustrations, WeChat media and previous avatars from the current session together.
+
+<!-- where -->
+- Chat → Character list
+- WeChat → Discover → Media Library
+
+<!-- steps -->
+1. Press and hold a card and choose Pin to top. Set column count and sort order in Chat page layout.
+2. Browse the library by category and tap a thumbnail to preview it. When WeChat is off, open the library from the story chat.
+
+## Manage separate model and image settings
+
+Save multiple WeChat API configurations and choose individual prompt entries. Image settings follow the active preset.
+
+<!-- where -->
+- WeChat → Me → API settings or Prompt settings
+- Settings → Models and presets → Image generation → ComfyUI
+
+<!-- steps -->
+1. Choose Separate API, add a configuration and test the connection. To reuse a preset, enable Unlocked preset mode under Prompt settings and choose a preset and entries.
+2. Switch presets in the ComfyUI basics tab to set up workflows, automatic images and styles independently.

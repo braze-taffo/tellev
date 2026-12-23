@@ -1765,7 +1765,7 @@ wx_stop	Stop	停止	중지
 wx_api_custom_extra_body	Extra request body (JSON)	追加リクエストボディ（JSON）	추가 요청 본문(JSON)
 wx_api_custom_extra_body_hint	Appended verbatim to the end of the request body and can override same-named parameters like temperature; blank or invalid JSON is not sent. Example: {"reasoning_effort":"low"}	リクエストbodyの末尾にそのまま追加され、temperatureなど同名パラメータを上書きできます。空欄または不正なJSONの場合は送信されません。例: {"reasoning_effort":"low"}	요청 body 끝에 그대로 병합되며 temperature 등 같은 이름의 파라미터를 덮어씁니다. 비워 두거나 JSON이 잘못되면 보내지 않습니다. 예: {"reasoning_effort":"low"}
 wx_gen_top_p	Top P	Top P	Top P
-wx_gen_top_p_hint	Nucleus sampling range (0–1). Leave empty to omit top_p and let the server use its default	核采样范围（0–1）。留空不发送 top_p，由服务端按默认值处理	핵 샘플링 범위(0–1). 비워 두면 top_p를 보내지 않고 서버 기본값을 따릅니다
+wx_gen_top_p_hint	Nucleus sampling range (0–1). Leave empty to omit top_p and let the server use its default	トップPの範囲は0～1です。空欄にすると top_p は送信されず、サーバーの既定値が使われます。	핵 샘플링 범위(0–1). 비워 두면 top_p를 보내지 않고 서버 기본값을 따릅니다
 wx_prompt_call_label	Video call prompt	ビデオ通話プロンプト	영상통화 프롬프트
 wx_preset_mode_switch	Unlocked preset mode	強力プリセットモード	강력 프리셋 모드
 wx_preset_mode_switch_hint	Stacks a jailbreak preset on strongly guarded models (e.g. Gemini): when on, WeChat chat replies (private, group, video calls) and AI compose-for-me use the preset picked below; off restores the original request. Pick an existing preset below, then choose which entries to enable. WeChat keeps an independent copy: switches here never touch the presets in the main settings.	ガードの固いモデル（Gemini など）に破限プリセットを重ねます：オンにすると、WeChat のチャット返信（個人・グループ・ビデオ通話）と AI 代筆が下で選んだプリセットで動き、オフで元のリクエストに戻ります。下から既存のプリセットを選び、有効にする項目を選んでください。WeChat 側には独立したコピーが保存され、ここでの項目スイッチはメイン設定のプリセットに影響しません。	가드가 강한 모델(Gemini 등)에 해제 프리셋을 겹쳐 줍니다: 켜면 WeChat 채팅 답장(개인/그룹/영상 통화)과 AI 대필이 아래에서 고른 프리셋으로 동작하고, 끄면 원래 요청으로 돌아갑니다. 아래에서 기존 프리셋을 고른 뒤 사용할 항목을 선택하세요. WeChat에는 별도 복사본이 저장되며, 여기서 항목 스위치를 바꿔도 메인 설정의 프리셋에는 영향이 없습니다.
@@ -1803,83 +1803,83 @@ wx_avatar_pose_closeup_front	Close-up, front	正面アップ	정면 클로즈업
 wx_avatar_pose_closeup_side	Close-up, side profile	側面アップ	측면 클로즈업
 wx_avatar_pose_half_front	Upper body, front	正面上半身	정면 상반신
 wx_avatar_pose_half_side	Upper body, side	側面上半身	측면 상반신
-wx_rel_title	Capture progress	攻略進度	공략 진행도
-wx_rel_overview_title	Capture overview	攻略概覧	공략 개요
-wx_rel_overview_entry	Capture overview	攻略概覧	공략 개요
-wx_rel_entry	Capture progress	攻略進度	공략 진행도
+wx_rel_title	Relationship progress	攻略の進み具合	공략 진행도
+wx_rel_overview_title	Relationships	攻略一覧	공략 개요
+wx_rel_overview_entry	Relationships	攻略一覧	공략 개요
+wx_rel_entry	Relationship progress	攻略の進み具合	공략 진행도
 wx_rel_unanalyzed	Not analyzed	未分析	미분석
-wx_rel_progress	Capture progress	攻略進度	공략 진행도
-wx_rel_body	Body	身	몸
+wx_rel_progress	Relationship progress	攻略の進み具合	공략 진행도
+wx_rel_body	Body	体	몸
 wx_rel_heart	Heart	心	마음
 wx_rel_complete_badge	Captured	攻略完了	공략 완료
-wx_rel_dims	Dimensions	分项	세부 항목
-wx_rel_dim_trust	Trust	信任	신뢰
-wx_rel_dim_affection	Affection	动情	호감
-wx_rel_dim_intimacy	Intimacy	亲密	친밀
-wx_rel_dim_devotion	Devotion	独占	독점
-wx_rel_milestones	Milestones	纪念日	기념일
-wx_rel_milestones_empty	No qualifying milestones yet — only relationship-changing moments (first meeting, confession, …) are kept	まだ資格のある記念日がありません。初対面や告白など関係が変わった出来事だけがここに記録されます	아직 자격 있는 기념일이 없습니다. 첫 만남, 고백 등 관계가 변한 순간만 여기에 기록됩니다
-wx_rel_empty_hint	AI reads your chats with this contact and the story to build capture progress and milestones. For your eyes only — never enters the conversation context.	AI があなたと TA のチャット記録と本文ストーリーを読み、攻略進度と記念日を作成します。あなただけに見え、会話のコンテキストには入りません。	AI가 상대와의 채팅 기록과 본문 스토리를 읽어 공략 진행도와 기념일을 만듭니다. 사용자에게만 보이며 대화 맥락에 들어가지 않습니다.
-wx_rel_start	Analyze	开始分析	分析開始
-wx_rel_reanalyze	Re-analyze	重新分析	再分析
-wx_rel_analyzing	Reading the chat history…	正在翻聊天记录…	チャット記録を読んでいます…
-wx_rel_reanalyzing	Re-analyzing…	正在重新分析…	再分析中…
-wx_rel_stale	New progress — the result may be outdated	有新进展，结果可能过时	新しい進展があり、結果が古くなっている可能性があります
-wx_rel_menu_clear	Clear analysis	清除分析	分析を消去
-wx_rel_clear_confirm	Clear the capture analysis for "%1$s"? You can analyze again afterwards.	清除「%1$s」的攻略分析？之后可以重新分析。	「%1$s」の攻略分析を消去しますか？その後で再分析できます。
-wx_rel_basis	As of %1$s · Chat messages · %2$d · Story mentions · %3$d	基于 %1$s 的 %2$d 条聊天 · 正文提到 %3$d 层	%1$s 時点の %2$d 件のチャットに基づく · 本文で %3$d 回登場
-wx_rel_basis_no_story	As of %1$s · Chat messages · %2$d	基于 %1$s 的 %2$d 条聊天	%1$s 時点の %2$d 件のチャットに基づく
-wx_rel_overview_summary	Won over · %1$d/%2$d · Awaiting analysis · %3$d	%2$d / %1$d 人を攻略 · %3$d 人は未分析	%1$d / %2$d명 공략 · %3$d명은 미분석
-wx_rel_ms_meet	First meeting	初遇	初対面
-wx_rel_ms_chat	First contact	第一次联系	初めての連絡
-wx_rel_ms_date	Date	约会	デート
-wx_rel_ms_gift	Gift	送礼	贈り物
-wx_rel_ms_kiss	First kiss	亲吻	キス
-wx_rel_ms_night	First night	同房	初夜
-wx_rel_ms_confess	Confession	表白	告白
-wx_rel_ms_fight	Falling out	争执	仲違い
-wx_rel_ms_promise	Promise	承诺	約束
-wx_rel_ms_other	Memory	纪念	思い出
-wx_rel_ms_no_time	Time unknown	时间不详	時刻不明
-wx_rel_source_wechat	From chats	来自微信	チャットから
-wx_rel_source_story	From the story	来自正文	本文から
-wx_rel_user_turn	Produce the analysis as instructed.	请按规则输出分析结果。	ルールに従って分析結果を出力してください。
-wx_rel_error_parse	Failed to parse the analysis. Try again.	分析结果解析失败，请重试	分析結果の解析に失敗しました。再試行してください。
-wx_rel_error_no_chat	No chat found for this contact	没有找到这个联系人的聊天	この連絡先のチャットが見つかりません
-wx_rel_settings_title	Crush Analysis Settings	攻略分析設定	攻略分析設定
-wx_rel_auto_mode	Auto analysis	自動分析	自動分析
-wx_rel_auto_manual	Manual	手動	手動
-wx_rel_auto_floors	Every N floors	N層ごとに自動分析	N階ごとに自動分析
-wx_rel_auto_floors_hint	Re-analyze analyzed contacts automatically for every N new story floors	正文每新增 N 层，自动重新分析已分析过的联系人	本文が N 層増えるごとに、分析済みの連絡先を自動で再分析します
-wx_rel_auto_floors_value	Story turns between analyses · %1$d	每 %1$d 层	%1$d階ごと
-wx_rel_chat_limit	Single chat window size	单聊注入条数	1対1チャットの注入件数
-wx_rel_group_limit	Group chat window size	群聊注入条数	グループチャットの注入件数
-wx_rel_moments_limit	Moments footprint count	朋友圈足迹条数	モーメントの足跡件数
-wx_rel_temperature	Analysis temperature	分析温度	分析温度
-wx_rel_milestone_replace	Full milestone replace	纪念日全量替换	記念日の全件置き換え
-wx_rel_milestone_replace_hint	Off = existing milestones are injected, the AI only adds new ones; On = nothing injected, the AI outputs all and replaces	关 = 注入已有纪念日，AI 只输出增量，不删除现有条目；开 = 不注入，AI 输出全部并替换	オフ = 既存の記念日を注入し、AIは新規分のみ出力。オン = 注入せず、AIが全件を出力して置き換えます
-wx_rel_follow_story_hint	Story range follows the story-context settings on the 「Me」 page	正文范围跟随「我」页的剧情上下文设置（层数 / 标签过滤）	本文の範囲は「自分」ページのストーリーコンテキスト設定に従います
-wx_rel_preview	Context preview	上下文预览	コンテキストプレビュー
-wx_rel_preview_story	Story	正文	本文
-wx_rel_preview_world	World books	世界书	世界書
-wx_rel_preview_wechat	WeChat content	微信内容	WeChat内容
-wx_rel_preview_chars	Characters · %1$d	%1$d 字	%1$d字
-wx_rel_logs	Analysis log	分析记录	分析履歴
-wx_rel_logs_empty	No analysis yet	还没有分析记录	まだ分析履歴がありません
-wx_rel_log_manual	Manual	手动	手動
-wx_rel_log_auto	Auto	自动	自動
-wx_rel_log_ok	OK	成功	成功
-wx_rel_log_fail	Failed	失败	失敗
-wx_rel_select	Select	选择	選択
-wx_rel_batch_analyze	Analyze %1$d	分析 %1$d 人	%1$d명 분석
-wx_rel_batch_analyze_confirm	Continue	继续分析	続行
-wx_rel_batch_max	Contacts per batch · Up to %1$d	一次最多分析 %1$d 人	一度に最大 %1$d 人まで分析できます
-wx_rel_batch_running	Batch analysis in progress…	正在批量分析…	一括分析中…
-wx_rel_batch_partial	Batch complete. Succeeded · %1$d · Failed · %2$d	批量完成：成功 %1$d 人，失败 %2$d 人	一括完了：成功 %1$d 人、失敗 %2$d 人
-wx_rel_batch_male_confirm	Some selected contacts are male: %1$s. Analyze them too?	勾选的联系人里有男性：%1$s。确定要一并分析吗？	選択した連絡先に男性が含まれています：%1$s。一緒に分析しますか？
-wx_rel_batch_missing	No result parsed for this contact	没有解析出 TA 的结果	この連絡先の結果を解析できませんでした
-wx_rel_filter_male	Filter out male contacts	过滤男性	男性を除外
-wx_rel_filter_male_hint	On = male contacts are hidden from the overview and its counts; off = show all	开 = 总览不展示男性联系人，顶部统计也不计入；关 = 全部展示	オン = 一覧に男性の連絡先を表示せず、集計にも含めない。オフ = すべて表示
+wx_rel_dims	Dimensions	項目別	세부 항목
+wx_rel_dim_trust	Trust	信頼	신뢰
+wx_rel_dim_affection	Affection	好意	호감
+wx_rel_dim_intimacy	Intimacy	親密さ	친밀
+wx_rel_dim_devotion	Devotion	独占欲	독점
+wx_rel_milestones	Milestones	記念日	기념일
+wx_rel_milestones_empty	No milestones yet. Only events that change the relationship, such as a first meeting or a confession, are recorded here.	記念日はまだありません。初対面や告白など、関係が変わった出来事だけがここに記録されます。	아직 기념일이 없습니다. 첫 만남이나 고백처럼 관계가 달라진 순간만 기록됩니다.
+wx_rel_empty_hint	AI uses your chats with this contact and the story to track your relationship and milestones. Only you can see the analysis. It stays out of the conversation context.	AI がこの相手とのチャットと本文を読み、関係の変化や記念日をまとめます。結果は自分だけが閲覧でき、会話には使われません。	AI가 상대와의 채팅 기록과 본문 스토리를 읽어 공략 진행도와 기념일을 만듭니다. 사용자에게만 보이며 대화 맥락에 들어가지 않습니다.
+wx_rel_start	Analyze	分析を開始	분석 시작
+wx_rel_reanalyze	Re-analyze	再分析	다시 분석
+wx_rel_analyzing	Reading the chat history…	チャット履歴を確認中…	대화 기록을 확인하는 중…
+wx_rel_reanalyzing	Re-analyzing…	再分析中…	다시 분석하는 중…
+wx_rel_stale	New progress — the result may be outdated	新しいやり取りがあります。再分析すると最新の結果を確認できます。	새로운 대화가 있습니다. 다시 분석하면 최신 결과를 볼 수 있습니다.
+wx_rel_menu_clear	Clear analysis	分析結果を削除	분석 결과 삭제
+wx_rel_clear_confirm	Clear the capture analysis for "%1$s"? You can analyze again afterwards.	「%1$s」の分析結果を削除しますか？後で再分析できます。	‘%1$s’의 분석 결과를 삭제할까요? 나중에 다시 분석할 수 있습니다.
+wx_rel_basis	As of %1$s · Chat messages · %2$d · Story mentions · %3$d	%1$s 時点のチャット %2$d 件・本文での言及 %3$d 件	%1$s 기준 대화 %2$d건 · 본문에서 언급된 메시지 %3$d건
+wx_rel_basis_no_story	As of %1$s · Chat messages · %2$d	%1$s 時点のチャット %2$d 件	%1$s 기준 대화 %2$d건
+wx_rel_overview_summary	Won over · %1$d/%2$d · Awaiting analysis · %3$d	攻略済み %1$d / %2$d 人・未分析 %3$d 人	%1$d / %2$d명 공략 · %3$d명은 미분석
+wx_rel_ms_meet	First meeting	初対面	첫 만남
+wx_rel_ms_chat	First contact	初めての連絡	첫 연락
+wx_rel_ms_date	Date	デート	데이트
+wx_rel_ms_gift	Gift	贈り物	선물
+wx_rel_ms_kiss	First kiss	キス	입맞춤
+wx_rel_ms_night	First night	一緒に過ごした夜	함께 보낸 밤
+wx_rel_ms_confess	Confession	告白	고백
+wx_rel_ms_fight	Falling out	けんか	다툼
+wx_rel_ms_promise	Promise	約束	약속
+wx_rel_ms_other	Memory	思い出	기념일
+wx_rel_ms_no_time	Time unknown	時刻不明	시간 미상
+wx_rel_source_wechat	From chats	WeChat より	위챗에서
+wx_rel_source_story	From the story	本文より	본문에서
+wx_rel_user_turn	Produce the analysis as instructed.	指示に従って分析結果を出力してください。	지침에 따라 분석 결과를 출력해 주세요.
+wx_rel_error_parse	Failed to parse the analysis. Try again.	分析結果を読み取れませんでした。もう一度お試しください。	분석 결과를 읽지 못했습니다. 다시 시도해 주세요.
+wx_rel_error_no_chat	No chat found for this contact	この相手とのチャットが見つかりません	이 연락처와 나눈 대화가 없습니다.
+wx_rel_settings_title	Relationship analysis settings	攻略分析設定	공략 분석 설정
+wx_rel_auto_mode	Auto analysis	自動分析	자동 분석
+wx_rel_auto_manual	Manual	手動	수동
+wx_rel_auto_floors	Every N floors	本文が N 件増えるごとに分析	본문 메시지 N개마다 분석
+wx_rel_auto_floors_hint	Re-analyze analyzed contacts automatically for every N new story floors	本文が N 件増えるたびに、分析済みの相手を自動で再分析します。	본문에 메시지가 N개 추가될 때마다 이전에 분석한 연락처를 자동으로 다시 분석합니다.
+wx_rel_auto_floors_value	Story turns between analyses · %1$d	%1$d 件ごと	%1$d개마다
+wx_rel_chat_limit	Single chat window size	分析に含める個別メッセージ数	분석에 포함할 개인 메시지 수
+wx_rel_group_limit	Group chat window size	分析に含めるグループメッセージ数	분석에 포함할 그룹 메시지 수
+wx_rel_moments_limit	Moments footprint count	分析に含めるモーメンツの履歴件数	분석에 포함할 모멘트 활동 수
+wx_rel_temperature	Analysis temperature	分析時の温度	분석 온도
+wx_rel_milestone_replace	Full milestone replace	記念日をすべて置き換える	기념일 전체 교체
+wx_rel_milestone_replace_hint	Off = existing milestones are injected, the AI only adds new ones; On = nothing injected, the AI outputs all and replaces	オフの場合、AI は既存の記念日を参照し、新しいものだけを追加します。オンの場合、既存の記念日を参照せずに一覧を作り直します。	끄면 AI가 기존 기념일을 참고해 새 항목만 추가합니다. 켜면 기존 기념일을 참고하지 않고 전체 목록을 새로 작성합니다.
+wx_rel_follow_story_hint	Story range follows the story-context settings on the 「Me」 page	本文の範囲は「マイ」で設定したストーリーの参照件数とタグの絞り込みに従います。	본문 범위는 ‘나’에서 설정한 스토리 문맥의 메시지 수와 태그 필터를 따릅니다.
+wx_rel_preview	Context preview	コンテキストのプレビュー	문맥 미리보기
+wx_rel_preview_story	Story	正文	본문
+wx_rel_preview_world	World books	世界書	세계관 설정집
+wx_rel_preview_wechat	WeChat content	WeChat の内容	위챗 내용
+wx_rel_preview_chars	Characters · %1$d	%1$d 文字	%1$d자
+wx_rel_logs	Analysis log	分析履歴	분석 기록
+wx_rel_logs_empty	No analysis yet	分析履歴はまだありません	아직 분석 기록이 없습니다
+wx_rel_log_manual	Manual	手動	수동
+wx_rel_log_auto	Auto	自動	자동
+wx_rel_log_ok	OK	成功	성공
+wx_rel_log_fail	Failed	失敗	실패
+wx_rel_select	Select	選択	선택
+wx_rel_batch_analyze	Analyze %1$d	%1$d 人を分析	%1$d명 분석
+wx_rel_batch_analyze_confirm	Continue	分析を続ける	분석 계속
+wx_rel_batch_max	Contacts per batch · Up to %1$d	一度に分析できるのは %1$d 人までです	한 번에 최대 %1$d명까지 분석할 수 있습니다
+wx_rel_batch_running	Batch analysis in progress…	一括分析中…	일괄 분석 중…
+wx_rel_batch_partial	Batch complete. Succeeded · %1$d · Failed · %2$d	分析完了。成功 %1$d 人、失敗 %2$d 人	분석 완료. 성공 %1$d명, 실패 %2$d명
+wx_rel_batch_male_confirm	Some selected contacts are male: %1$s. Analyze them too?	選択した相手に男性（%1$s）が含まれています。一緒に分析しますか？	선택한 연락처에 남성(%1$s)이 포함되어 있습니다. 함께 분석할까요?
+wx_rel_batch_missing	No result parsed for this contact	この相手の結果を読み取れませんでした	이 연락처의 분석 결과를 읽지 못했습니다
+wx_rel_filter_male	Filter out male contacts	男性を除外	남성 제외
+wx_rel_filter_male_hint	On = male contacts are hidden from the overview and its counts; off = show all	オンにすると男性の連絡先は一覧と集計から除外されます。オフにすると全員が表示されます。	켜면 목록과 집계에서 남성 연락처를 제외합니다. 끄면 모든 연락처를 표시합니다.
 wx_plus_redpacket	Red packet	紅包	홍바오
 wx_plus_transfer	Transfer	送金	송금
 wx_plus_ai_compose	AI compose	AI代筆	AI 대리 작성
@@ -1914,31 +1914,31 @@ wx_wallet_balance_short	Balance %1$s	残高 %1$s	잔액 %1$s
 wx_wallet_not_initialized	Wallet not set up yet — initialize it on the Me page before sending	ウォレットが未初期化です。先に「マイ」ページのウォレットで初期化してから送ってください	지갑이 아직 초기화되지 않았습니다. 먼저「나」페이지의 지갑에서 초기화한 뒤 보내세요
 wx_error_compose_empty	The instruction is empty	指示が空です	지시가 비어 있습니다
 wx_compose_user_turn	[Instruction]	【代筆の指示】	【대리 지시】
-wx_wallet_entry	Wallet	钱包	지갑
-wx_wallet_entry_uninit	Assets not initialized	资产未初始化	자산 미초기화
-wx_wallet_title	Wallet	钱包	지갑
-wx_wallet_balance	Change	零钱	잔액
-wx_wallet_total_assets	Total assets	总资产	총 자산
-wx_wallet_debt	Debt	负债	부채
-wx_wallet_init	AI initialize	AI 初始化	AI 초기화
-wx_wallet_reinit	Re-initialize	重新初始化	다시 초기화
-wx_wallet_reinit_confirm	Re-initializing replaces balance, total assets, debt and the history entries; red packets and transfers after initialization are kept.	重新初始化会替换零钱、总资产、负债和历史明细；之后的红包、转账记录保留。	다시 초기화하면 잔액·총 자산·부채와 내역이 대체됩니다. 초기화 이후의 홍바오·송금 기록은 유지됩니다.
-wx_wallet_init_running	Initializing…	正在初始化…	초기화 중…
-wx_wallet_manual_note	Balance follows red packets and transfers automatically; manual edits only rebase it.	零钱随红包、转账自动增减；手动修改只调整基数。	잔액은 홍바오·송금에 따라 자동으로 변합니다. 수동 수정은 기준값만 조정합니다.
-wx_wallet_ledger	Transactions	收支明细	거래 내역
-wx_wallet_empty	No assets yet. Tap AI initialize above.	还没有资产信息，点上面的 AI 初始化。	아직 자산 정보가 없습니다. 위의 AI 초기화를 눌러 주세요.
-wx_wallet_edit_title	Edit %1$s	修改%1$s	%1$s 수정
-wx_wallet_user_turn	Build the asset profile as instructed.	请按规则建立资产档案。	규칙에 따라 자산 정보를 만들어 주세요.
-wx_wallet_error_parse	Couldn't parse the wallet result	资产信息解析失败	자산 정보를 해석하지 못했습니다
-wx_wallet_no_time	Earlier	更早	이전
-wx_wallet_in_redpacket	Red packet received	收到红包	받은 홍바오
-wx_wallet_out_redpacket	Red packet sent	发出红包	보낸 홍바오
-wx_wallet_pending_redpacket	Unclaimed red packet	待领取的红包	미수령 홍바오
-wx_wallet_in_transfer	Transfer received	收到转账	받은 송금
-wx_wallet_returned_transfer	Transfer returned	已退回的转账	반환된 송금
-wx_wallet_pending_transfer	Transfer awaiting acceptance	待收款的转账	수령 대기 송금
-wx_wallet_out_transfer	Transfer	转账	송금
-wx_wallet_out_transfer_to	Transfer to %1$s	转账给 %1$s	%1$s에게 송금
+wx_wallet_entry	Wallet	ウォレット	지갑
+wx_wallet_entry_uninit	Assets not initialized	資産は未設定です	자산 미초기화
+wx_wallet_title	Wallet	ウォレット	지갑
+wx_wallet_balance	Balance	残高	잔액
+wx_wallet_total_assets	Total assets	総資産	총 자산
+wx_wallet_debt	Debt	負債	부채
+wx_wallet_init	Set up with AI	AI で初期設定	AI 초기화
+wx_wallet_reinit	Re-initialize	再設定	다시 초기화
+wx_wallet_reinit_confirm	Re-initializing replaces balance, total assets, debt and the history entries; red packets and transfers after initialization are kept.	残高、総資産、負債、過去の明細を置き換えます。初期設定後の紅包と送金の記録は残ります。	다시 초기화하면 잔액·총 자산·부채와 내역이 대체됩니다. 초기화 이후의 홍바오·송금 기록은 유지됩니다.
+wx_wallet_init_running	Initializing…	初期設定中…	초기화 중…
+wx_wallet_manual_note	Balance follows red packets and transfers automatically; manual edits only rebase it.	紅包のやり取りや送金で残高が変わります。手動で変更できるのは基準額だけです。	잔액은 홍바오·송금에 따라 자동으로 변합니다. 수동 수정은 기준값만 조정합니다.
+wx_wallet_ledger	Transactions	入出金明細	거래 내역
+wx_wallet_empty	No assets yet. Tap Set up with AI above.	資産が未設定です。上の「AI で初期設定」をタップしてください。	아직 자산 정보가 없습니다. 위의 AI 초기화를 눌러 주세요.
+wx_wallet_edit_title	Edit %1$s	%1$s を編集	%1$s 수정
+wx_wallet_user_turn	Build the asset profile as instructed.	指示に従って資産情報を作成してください。	규칙에 따라 자산 정보를 만들어 주세요.
+wx_wallet_error_parse	Couldn't parse the wallet result	資産情報を読み取れませんでした	자산 정보를 해석하지 못했습니다
+wx_wallet_no_time	Earlier	それ以前	이전
+wx_wallet_in_redpacket	Red packet received	紅包を受け取りました	받은 홍바오
+wx_wallet_out_redpacket	Red packet sent	紅包を送りました	보낸 홍바오
+wx_wallet_pending_redpacket	Unclaimed red packet	受け取り待ちの紅包	미수령 홍바오
+wx_wallet_in_transfer	Transfer received	受け取った送金	받은 송금
+wx_wallet_returned_transfer	Transfer returned	返金済みの送金	반환된 송금
+wx_wallet_pending_transfer	Transfer awaiting acceptance	受け取り待ちの送金	수령 대기 송금
+wx_wallet_out_transfer	Transfer	送金	송금
+wx_wallet_out_transfer_to	Transfer to %1$s	%1$s に送金	%1$s에게 송금
 wx_settings_inject	WeChat context	WeChatコンテキスト	WeChat 컨텍스트
 wx_inject_moments_section	Moments	モーメンツ	모먼츠
 wx_inject_moments_window	Chat record time range	チャット記録の期間	채팅 기록 시간 범위
