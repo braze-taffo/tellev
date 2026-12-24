@@ -62,6 +62,11 @@ import androidx.compose.ui.window.DialogProperties
 import app.tellev.R
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.ChatMessage
+import app.tellev.feature.plugins.Chips
+import app.tellev.feature.plugins.Menu
+import app.tellev.feature.plugins.PluginSlots
+import app.tellev.core.plugin.PluginPlatformConstants.Slots
+import androidx.compose.foundation.gestures.detectTapGestures
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.MessageRole
@@ -81,6 +86,8 @@ import kotlinx.serialization.json.jsonPrimitive
 @Composable
 internal fun ChatBubble(
     message: ChatMessage,
+    slots: PluginSlots,
+    pluginDisplay: ChatPluginDisplay?,
     character: CharacterCard?,
     characterAvatar: java.io.File?,
     dataRoot: java.io.File,
@@ -135,8 +142,12 @@ internal fun ChatBubble(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
+        slots.Chips(Slots.CHAT_MESSAGE_BEFORE, message)
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            modifier = if (slots.items(Slots.CHAT_MESSAGE_MENU).isEmpty()) Modifier else Modifier.pointerInput(message.id) {
+                detectTapGestures(onLongPress = { showActions = true })
+            },
         ) {
             if (!isUser) {
                 CharacterAvatar(
@@ -205,6 +216,7 @@ internal fun ChatBubble(
                             showActions = false
                         },
                     )
+                    slots.Menu(Slots.CHAT_MESSAGE_MENU, message) { showActions = false }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.chat_bubble_delete)) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
@@ -287,6 +299,8 @@ internal fun ChatBubble(
             }
             TavernMessageContent(
                 segments = renderSegments,
+                displayMessage = message,
+                pluginDisplay = pluginDisplay,
                 availableMaxHeight = htmlPanelMaxHeight,
                 isUser = isUser,
                 highlightDialogue = message.role != MessageRole.System,
@@ -304,6 +318,8 @@ internal fun ChatBubble(
         } else if (imageFiles.isEmpty()) {
             TavernMessageContent(
                 segments = renderSegments,
+                displayMessage = message,
+                pluginDisplay = pluginDisplay,
                 availableMaxHeight = htmlPanelMaxHeight,
                 isUser = isUser,
                 highlightDialogue = message.role != MessageRole.System,
@@ -346,6 +362,8 @@ internal fun ChatBubble(
                 if (parts.body.isNotBlank()) {
                     TavernMessageContent(
                         segments = renderSegments,
+                        displayMessage = message,
+                        pluginDisplay = pluginDisplay,
                         availableMaxHeight = htmlPanelMaxHeight,
                         isUser = isUser,
                         highlightDialogue = message.role != MessageRole.System,
@@ -372,6 +390,7 @@ internal fun ChatBubble(
                 onNext = onSwipeLeft,
             )
         }
+        slots.Chips(Slots.CHAT_MESSAGE_AFTER, message)
     }
 }
 
@@ -393,6 +412,8 @@ internal fun TavernMessageContent(
     videoDefaultSound: Boolean = false,
     declareTagNames: List<String> = emptyList(),
     regeneratingMediaIds: Set<String> = emptySet(),
+    displayMessage: ChatMessage? = null,
+    pluginDisplay: ChatPluginDisplay? = null,
 ) {
     val dialogueColor = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
@@ -442,12 +463,14 @@ internal fun TavernMessageContent(
                     }
                 }
                 is ChatDisplayEntry.TextEntry -> {
-                val segment = entry.segment
-                val text = segment.text
+                    val source = entry.segment.text
+                    val text = if (displayMessage == null || pluginDisplay == null) source
+                        else pluginDisplay.text(displayMessage, source)
+                    // Plugin display text must never become executable card markup.
                     // AI messages with Markdown syntax render via the WebView (commonmark -> HTML),
                     // reusing TavernHtmlPanel. Plain text (user messages, short replies) stays on
                     // the cheap native Text() to avoid spinning up a WebView per bubble.
-                    if (!isUser && MarkdownRenderer.looksLikeMarkdown(text)) {
+                    if (text == source && !isUser && MarkdownRenderer.looksLikeMarkdown(text)) {
                         TavernHtmlPanel(
                             html = remember(text, highlightDialogue) {
                                 MarkdownRenderer.render(text, highlightDialogue = highlightDialogue)

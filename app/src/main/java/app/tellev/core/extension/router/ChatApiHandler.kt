@@ -24,7 +24,13 @@ internal class ChatApiHandler(
     private val dataStore: StDataStore,
     private val json: Json,
     private val externalChatWrites: ExternalChatWritePort = object : ExternalChatWritePort {},
+    private val onMessagesCommitted: ((String, List<ChatMessage>, List<ChatMessage>) -> Unit)? = null,
 ) {
+    private suspend fun saveMessages(before: ChatSession, after: ChatSession) {
+        dataStore.saveChatSession(after)
+        onMessagesCommitted?.invoke(after.id, before.messages, after.messages)
+    }
+
     private suspend fun readExistingSession(id: String): ChatSession? = try {
         dataStore.readChatSession(id)
     } catch (_: NoSuchFileException) {
@@ -63,6 +69,7 @@ internal class ChatApiHandler(
         // coordinator's in-flight tail and notifyWritten re-adopts the bumped revision.
         externalChatWrites.quiesce(sessionId)
         dataStore.appendMessage(sessionId, message)
+        onMessagesCommitted?.invoke(sessionId, emptyList(), listOf(message))
         externalChatWrites.notifyWritten(sessionId)
         return jsonResponse(200, buildJsonObject { put("ok", true) }, json)
     }
@@ -86,7 +93,7 @@ internal class ChatApiHandler(
             val session = readExistingSession(sessionId)
                 ?: return errorResponse(404, "Chat not found: $sessionId", json)
             val kept = session.messages.filterNot { it.id in ids }
-            dataStore.saveChatSession(session.copy(messages = kept))
+            saveMessages(session, session.copy(messages = kept))
             return jsonResponse(200, buildJsonObject { put("ok", true); put("deleted", session.messages.size - kept.size) }, json)
         } finally {
             externalChatWrites.notifyWritten(sessionId)
@@ -121,7 +128,7 @@ internal class ChatApiHandler(
                 return errorResponse(409, "Message id already exists", json)
             }
             val at = before.coerceIn(0, session.messages.size)
-            dataStore.saveChatSession(session.copy(messages = session.messages.toMutableList().apply { addAll(at, messages) }))
+            saveMessages(session, session.copy(messages = session.messages.toMutableList().apply { addAll(at, messages) }))
             return jsonResponse(200, buildJsonObject { put("ok", true) }, json)
         } finally {
             externalChatWrites.notifyWritten(sessionId)
@@ -164,10 +171,11 @@ internal class ChatApiHandler(
         val session = runCatching { dataStore.readChatSession(chatId) }.getOrNull()
             ?: return errorResponse(404, "Chat not found: $chatId", json)
 
-        val messages = stChatArrayToMessages(chatArray, chatId)
+        val messages = stChatArrayToMessages(chatArray, session)
         val header = chatArray.firstOrNull() as? JsonObject
         val metadata = (header?.get("chat_metadata") as? JsonObject) ?: session.metadata
-        dataStore.saveChatSession(
+        saveMessages(
+            session,
             session.copy(
                 messages = messages,
                 metadata = metadata,
@@ -202,6 +210,7 @@ internal class ChatApiHandler(
             add(
                 buildJsonObject {
                     for ((key, value) in msg.raw) put(key, value)
+                    put("_tellev_message_id", msg.id)
                     put("name", msg.name)
                     put("mes", msg.swipes.getOrNull(msg.swipeIndex) ?: msg.content)
                     put("is_user", msg.role == MessageRole.User)
@@ -217,8 +226,12 @@ internal class ChatApiHandler(
         }
     }
 
-    private fun stChatArrayToMessages(chatArray: JsonArray, chatId: String): List<ChatMessage> =
-        chatArray.drop(1).mapIndexedNotNull { index, element ->
+    private fun stChatArrayToMessages(chatArray: JsonArray, session: ChatSession): List<ChatMessage> {
+        // Keep IDs returned by GET even if a Tavern client reorders rows. New or
+        // duplicated rows must never borrow the identity of another saved message.
+        val existing = session.messages.mapTo(mutableSetOf()) { it.id }
+        val assigned = mutableSetOf<String>()
+        return chatArray.drop(1).mapIndexedNotNull { index, element ->
             val obj = element as? JsonObject ?: return@mapIndexedNotNull null
             val isUser = obj["is_user"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
             val isSystem = obj["is_system"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
@@ -230,8 +243,13 @@ internal class ChatApiHandler(
             val content = obj["mes"]?.jsonPrimitive?.content
                 ?: swipes.getOrNull(swipeId)
                 ?: ""
+            val stableId = (obj["_tellev_message_id"] as? JsonPrimitive)?.content
+                ?.takeIf { it in existing && assigned.add(it) }
+            val fallback = "${session.id}-$index"
+            val id = stableId ?: if (fallback !in existing && assigned.add(fallback)) fallback
+                else java.util.UUID.randomUUID().toString()
             ChatMessage(
-                id = "$chatId-$index",
+                id = id,
                 role = when {
                     isUser -> MessageRole.User
                     isSystem && !isHidden -> MessageRole.System
@@ -250,4 +268,5 @@ internal class ChatApiHandler(
                 isHidden = isHidden,
             )
         }
+    }
 }

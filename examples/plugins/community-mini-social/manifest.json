@@ -1,0 +1,48 @@
+{
+  "id": "community.mini-social",
+  "name": "轻聊社交（第三方微信类验证插件）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第三方复杂应用验证插件（不替代官方微信模块）：演示第三方开发者仅凭公开 SDK 实现独立多 Tab 界面、内部导航、独立数据、读角色/会话、调模型、监听正文、贡献提示词与页面关闭后后台通知。",
+  "category": "social",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "provides": ["minisocial.state", "minisocial.reply"],
+  "requires": ["llm.generate"],
+  "optional": ["chat.session.current", "character.current"],
+  "listens": ["chat.message.saved"],
+  "uiContributions": [
+    {
+      "id": "mini-social.open",
+      "slot": "app.navigation",
+      "type": "page_entry",
+      "label": "轻聊社交",
+      "icon": "forum",
+      "order": 60,
+      "action": "open_ui",
+      "target": "ui/index.html",
+      "description": "打开第三方社交应用独立页面"
+    }
+  ],
+  "contentRegions": [
+    {
+      "id": "minisocial.block",
+      "tag": "minisocial",
+      "exclusive": true,
+      "priority": 180,
+      "description": "轻聊社交独占内容块"
+    }
+  ],
+  "permissions": [
+    "character.read",
+    "chat.read",
+    "prompt.modify",
+    "llm.invoke",
+    "storage",
+    "events",
+    "ui.register",
+    "service.call"
+  ],
+  "lifecycle": "background_events"
+}

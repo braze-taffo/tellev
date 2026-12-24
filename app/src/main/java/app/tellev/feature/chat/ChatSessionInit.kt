@@ -7,7 +7,14 @@ import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.model.WorldBook
 import app.tellev.core.prompt.TavernInitVariables
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.postMessageChanges
+import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.builtin.processForChat
+import app.tellev.core.plugin.builtin.TemplateCompatPlugins
 import app.tellev.core.prompt.ChatTextProcessing
+import app.tellev.core.prompt.MacroContext
+import app.tellev.core.prompt.ProcessedChatText
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.model.GenerationPreset
@@ -76,28 +83,34 @@ internal object ChatSessionInit {
         )
 
         val regexScripts = globalScripts ?: dataStore.readGlobalRegexScripts()
+        val hub = (promptEngine as? PluginAwarePromptEngine)?.compatibilityHub()
         val initialized = withContext(Dispatchers.Default) { session.withTavernInitVariables(
             character = character,
             worldBooks = listOfNotNull(character.characterBook),
-        ).withProcessedGreeting(character, personaName, promptEngine, preset, regexScripts) }
+            hub = hub,
+        ).withRoutedGreeting(character, personaName, promptEngine, preset, regexScripts) }
         dataStore.saveChatSession(initialized)
+        hub?.postMessageChanges(initialized.id, emptyList(), initialized.messages)
         return dataStore.readChatSession(initialized.id)
     }
 
-    fun ChatSession.withTavernInitVariables(
+    suspend fun ChatSession.withTavernInitVariables(
         character: CharacterCard,
         worldBooks: List<WorldBook>,
+        hub: PluginHub? = null,
     ): ChatSession {
-        if (CharacterTavernHelperScripts.extract(character).any { it.content.contains("MagVarUpdate/") }) return this
+        if (hub != null && !TemplateCompatPlugins.mvuEnabled(hub)) return this
+        if ((hub == null || TemplateCompatPlugins.shouldUseNativeMvu(hub)) &&
+            CharacterTavernHelperScripts.extract(character).any { it.content.contains("MagVarUpdate/") }
+        ) return this
         if (messages.any { message ->
                 (message.variables.getOrNull(message.swipeIndex) as? JsonObject)?.containsKey("stat_data") == true
             }
         ) {
             return this
         }
-        val initial = TavernInitVariables.extractMessageVariables(
-            if (worldBooks.isNotEmpty()) worldBooks else listOfNotNull(character.characterBook),
-        ) ?: return this
+        val source = TavernInitVariables.source(worldBooks.ifEmpty { listOfNotNull(character.characterBook) }) ?: return this
+        val initial = TemplateCompatPlugins.initializeVariables(hub, id, source) ?: return this
         if (messages.isEmpty()) return this
 
         val targetIndex = messages.indexOfFirst {
@@ -159,6 +172,21 @@ internal object ChatSessionInit {
         preset: GenerationPreset? = null,
         globalScripts: JsonArray = JsonArray(emptyList()),
         worldBooks: List<WorldBook> = listOfNotNull(character.characterBook),
+    ): ChatSession = processGreeting(character, userName, globalScripts, worldBooks) { first, context, normal ->
+        promptEngine.processChatText(first.content, first.role, character, preset, context, includeNormal = normal)
+    }
+
+    internal suspend fun ChatSession.withRoutedGreeting(
+        character: CharacterCard, userName: String, promptEngine: PromptEngine,
+        preset: GenerationPreset? = null, globalScripts: JsonArray = JsonArray(emptyList()),
+        worldBooks: List<WorldBook> = listOfNotNull(character.characterBook),
+    ): ChatSession = processGreeting(character, userName, globalScripts, worldBooks) { first, context, normal ->
+        promptEngine.processForChat("greeting", id, first.content, first.role, character, preset, context, includeNormal = normal)
+    }
+
+    private inline fun ChatSession.processGreeting(
+        character: CharacterCard, userName: String, globalScripts: JsonArray, worldBooks: List<WorldBook>,
+        process: (ChatMessage, MacroContext, Boolean) -> ProcessedChatText,
     ): ChatSession {
         val first = messages.firstOrNull() ?: return this
         if (first.role != MessageRole.Character && first.role != MessageRole.Assistant) return this
@@ -176,8 +204,7 @@ internal object ChatSessionInit {
             preserveExistingLocalVariables = versions.isEmpty() &&
                 (messages.size > 1 || (metadata["variables"] as? JsonObject)?.isNotEmpty() == true),
         )
-        val processed = promptEngine.processChatText(rawText, first.role, character, preset, context,
-            includeNormal = originalGreeting && !CharacterRegexApplier.isNormalProcessed(first))
+        val processed = process(first, context, originalGreeting && !CharacterRegexApplier.isNormalProcessed(first))
         val swipes = first.swipes.toMutableList().apply { if (isNotEmpty()) this[first.swipeIndex] = processed.text }
         while (versions.size <= first.swipeIndex) versions.add(JsonNull)
         versions[first.swipeIndex] = JsonPrimitive(1)
@@ -207,12 +234,18 @@ internal object ChatSessionInit {
         character: CharacterCard, userName: String, promptEngine: PromptEngine,
         preset: GenerationPreset? = null,
         globalScripts: JsonArray = JsonArray(emptyList()),
-    ): ChatSession {
-        val previous = before.messages.firstOrNull() ?: return this
-        val current = messages.firstOrNull() ?: return this
-        if (current == previous) return this
-        val carried = copy(messages = listOf(current.withGreetingBookkeepingFrom(previous)) + messages.drop(1))
-        return carried.withProcessedGreeting(character, userName, promptEngine, preset, globalScripts)
+    ): ChatSession = rebuiltGreeting(before)?.withProcessedGreeting(character, userName, promptEngine, preset, globalScripts) ?: this
+
+    internal suspend fun ChatSession.withRoutedRebuiltGreeting(
+        before: ChatSession, character: CharacterCard, userName: String, promptEngine: PromptEngine,
+        preset: GenerationPreset?, globalScripts: JsonArray,
+    ): ChatSession = rebuiltGreeting(before)?.withRoutedGreeting(character, userName, promptEngine, preset, globalScripts) ?: this
+
+    private fun ChatSession.rebuiltGreeting(before: ChatSession): ChatSession? {
+        val previous = before.messages.firstOrNull() ?: return null
+        val current = messages.firstOrNull() ?: return null
+        if (current == previous) return null
+        return copy(messages = listOf(current.withGreetingBookkeepingFrom(previous)) + messages.drop(1))
     }
 
     /**

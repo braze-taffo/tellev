@@ -2,7 +2,11 @@ package app.tellev.core.extension.router
 
 import app.tellev.core.extension.VirtualApiRequest
 import app.tellev.core.extension.VirtualApiResponse
-import app.tellev.core.provider.ProviderAdapter
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPermissionStore
+import app.tellev.core.plugin.builtin.ModelDirectory
+import app.tellev.core.provider.supportsChatGeneration
+import kotlinx.coroutines.CancellationException
 import app.tellev.core.provider.ProviderConfig
 import app.tellev.core.provider.ProviderConfigPersistence
 import app.tellev.core.provider.ProviderModel
@@ -22,7 +26,15 @@ internal class ProviderApiHandler(
     private val providerRegistry: ProviderRegistry,
     private val secretStore: SecretStore,
     private val json: Json,
+    private val hubProvider: () -> PluginHub? = { null },
 ) {
+    // The legacy web API has already passed the extension permission gate. Its chat lookups
+    // use the global directory. Non-chat adapters have no llm.models service.
+    private fun directory(id: String): ModelDirectory {
+        val hub = if (providerRegistry.require(id).supportsChatGeneration) hubProvider() else null
+        return ModelDirectory(hub, PluginPermissionStore.HOST_SYSTEM_CALLER)
+    }
+
     suspend fun handleListProviders(): VirtualApiResponse {
         val adapters = providerRegistry.all()
         val body = buildJsonObject {
@@ -47,9 +59,8 @@ internal class ProviderApiHandler(
         providerId: String,
         request: VirtualApiRequest,
     ): VirtualApiResponse {
-        val adapter: ProviderAdapter = providerRegistry.require(providerId)
         val config = resolveProviderConfig(providerId, request)
-        val status = adapter.checkStatus(config)
+        val status = directory(providerId).status(providerRegistry, config.copy(providerType = providerId))
         val body = json.encodeToJsonElement(ProviderStatus.serializer(), status)
         return jsonResponse(200, body as? JsonObject ?: buildJsonObject { put("data", body) }, json)
     }
@@ -58,9 +69,8 @@ internal class ProviderApiHandler(
         providerId: String,
         request: VirtualApiRequest,
     ): VirtualApiResponse {
-        val adapter: ProviderAdapter = providerRegistry.require(providerId)
         val config = resolveProviderConfig(providerId, request)
-        val models = adapter.listModels(config)
+        val models = directory(providerId).models(providerRegistry, config.copy(providerType = providerId))
         val body = buildJsonObject {
             putJsonArray("models") {
                 for (m in models) {
@@ -90,7 +100,7 @@ internal class ProviderApiHandler(
             apiKey = apiKey,
         )
         return runCatching {
-            val models = adapter.listModels(config)
+            val models = directory(adapter.id).models(providerRegistry, config)
             jsonResponse(200, buildJsonObject {
                 putJsonArray("data") {
                     for (m in models) add(buildJsonObject {
@@ -100,6 +110,7 @@ internal class ProviderApiHandler(
                 }
             }, json)
         }.getOrElse {
+            if (it is CancellationException) throw it
             errorResponse(502, "Provider status check failed: ${it.message}", json)
         }
     }

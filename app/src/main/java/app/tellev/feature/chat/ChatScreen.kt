@@ -1,5 +1,7 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,6 +78,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,17 +104,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tellev.LocalTellevGraph
+import androidx.compose.ui.text.input.TextFieldValue
+import app.tellev.feature.plugins.rememberPluginSlots
+import app.tellev.feature.plugins.Chips
+import app.tellev.feature.plugins.Menu
+import app.tellev.feature.plugins.Background
+import app.tellev.core.plugin.PluginPlatformConstants.Slots
 import app.tellev.R
 import app.tellev.ui.CharacterAvatar
-import app.tellev.core.extension.WebViewJsExtensionHost
+import app.tellev.core.extension.webViewRuntime
 import app.tellev.core.model.Attachment
 import app.tellev.core.memory.MemoryMode
 import app.tellev.core.quickreply.QuickReplyConfig
 import app.tellev.core.quickreply.QuickReplyInsert
 import app.tellev.core.quickreply.QuickReplyNode
-import app.tellev.core.quickreply.QuickReplyStore
+import app.tellev.core.plugin.builtin.QuickReplyPluginClient
 import app.tellev.core.storage.GeneratedImage
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,7 +145,13 @@ fun ChatScreen(
     onOpenPlugins: () -> Unit = {},
     onOpenProviderSettings: () -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val savedState by viewModel.uiState.collectAsState()
+    val previews by viewModel.enginePreviews.collectAsState()
+    val preview = savedState.currentSession?.id?.let(previews::get)
+        ?.takeIf { !savedState.isGenerating && it.generation == savedState.runtimeGeneration }
+    val state = if (preview == null) savedState else savedState.copy(
+        isGenerating = true, streamingText = preview.text, streamingReasoning = preview.reasoning,
+    )
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.error) {
@@ -164,26 +180,31 @@ fun ChatScreen(
         modifier = modifier,
     ) { padding ->
         if (state.selectedCharacter == null) {
-            // 选角网格的列数/排序/置顶是全局快捷偏好（长按底栏「聊天」弹层里改），
-            // 从依赖图镜像流读取，改动即时生效。
-            val graph = LocalTellevGraph.current
-            val pickerColumns by graph.chatPickerColumnsFlow.collectAsState()
-            val pickerSort by graph.chatPickerSortFlow.collectAsState()
-            val pickerPinned by graph.chatPickerPinnedFlow.collectAsState()
-            CharacterPickerScreen(
-                characters = state.characters,
-                avatarFiles = state.characterAvatarFiles,
-                isLoading = state.isLoading,
-                onCharacterSelected = { viewModel.selectCharacter(it) },
-                columns = pickerColumns,
-                sort = pickerSort,
-                pinnedIds = pickerPinned,
-                onTogglePinned = { id ->
-                    val current = graph.chatPickerPinnedFlow.value
-                    graph.setChatPickerPinned(if (id in current) current - id else current + id)
-                },
-                modifier = Modifier.padding(padding),
-            )
+            app.tellev.feature.plugins.EmbeddedModule(
+                app.tellev.core.plugin.PluginPlatformConstants.Services.CHAT_PICKER_UI, "chat/picker", onOpenPlugins,
+            ) { picker ->
+                // 选角网格的列数/排序/置顶是全局快捷偏好（长按底栏「聊天」弹层里改），
+                // 从依赖图镜像流读取，改动即时生效。
+                val graph = LocalTellevGraph.current
+                val pickerColumns by graph.chatPickerColumnsFlow.collectAsState()
+                val pickerSort by graph.chatPickerSortFlow.collectAsState()
+                val pickerPinned by graph.chatPickerPinnedFlow.collectAsState()
+                val updatePicker = app.tellev.feature.settings.rememberPickerUpdate(picker)
+                CharacterPickerScreen(
+                    actor = picker,
+                    characters = state.characters,
+                    avatarFiles = state.characterAvatarFiles,
+                    isLoading = state.isLoading,
+                    onCharacterSelected = { viewModel.selectCharacter(it) },
+                    columns = pickerColumns,
+                    sort = pickerSort,
+                    pinnedIds = pickerPinned,
+                    onTogglePinned = { id ->
+                        updatePicker("toggle", kotlinx.serialization.json.JsonPrimitive(id))
+                    },
+                    modifier = Modifier.padding(padding),
+                )
+            }
         } else {
             ChatContentScreen(
                 state = state,
@@ -245,7 +266,9 @@ private fun ChatContentScreen(
     val flingBehavior = ScrollableDefaults.flingBehavior()
     var followLatest by remember(state.currentSession?.id) { mutableStateOf(true) }
     val keyboardController = LocalSoftwareKeyboardController.current
-    var inputText by rememberSaveable { mutableStateOf("") }
+    val pendingEngineSessions by viewModel.pendingEngineSessions.collectAsState()
+    val awaitingEngine = state.currentSession?.id?.let { it in pendingEngineSessions } == true
+    var draftValue by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var showSessionPanel by rememberSaveable { mutableStateOf(false) }
     var sessionsPendingDelete by remember { mutableStateOf<List<ChatSessionSummary>>(emptyList()) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -292,7 +315,9 @@ private fun ChatContentScreen(
     var showQuickReplyEdit by remember { mutableStateOf(false) }
     var quickReplyPromptNode by remember { mutableStateOf<QuickReplyNode?>(null) }
     // 长按发送键：先确认再重新生成最近一次回复。
-    var showRegenerateConfirm by remember { mutableStateOf(false) }
+    var showRegenerateConfirm by remember(state.currentSession?.id, state.messages.lastOrNull()?.id) {
+        mutableStateOf(false)
+    }
     var showImageDialog by remember { mutableStateOf(false) }
     var showImageGallery by remember(state.currentSession?.id) { mutableStateOf(false) }
     // 画廊删空后必须复位标志：否则下次生成新图时对话框会凭空自动弹出。
@@ -367,13 +392,68 @@ private fun ChatContentScreen(
         }
     }
     val graph = LocalTellevGraph.current
+    val slots = rememberPluginSlots(state.currentSession?.id, state.selectedCharacter?.id) { text ->
+        if (viewModel.uiState.value.currentSession?.id == state.currentSession?.id) {
+            draftValue = draftValue.insertPluginText(text)
+        }
+    }
+    val pluginDisplay = rememberChatPluginDisplay(graph.pluginHub, state.currentSession?.id)
     // st-data 根：用于把消息里的图片附件相对路径解析成本地文件。
     val dataRoot = graph.dataStore.layout.root.toFile()
 
-    // 快速回复：全局配置，启动时载入，编辑 sheet 内每次变更即存。
-    val quickReplyStore = remember { QuickReplyStore(graph.extensionSettingsStore) }
-    var quickReplyConfig by remember { mutableStateOf(QuickReplyConfig()) }
-    LaunchedEffect(Unit) { quickReplyConfig = quickReplyStore.load() }
+    // 快捷回复完全经由 PluginHub（quickreply.list / save / execute）获取与执行，不再绕过中枢直接读写 QuickReplyStore。
+    val pluginServices by graph.pluginHub.servicesSnapshot.collectAsState()
+    val pluginProfileState by graph.pluginHub.profileStore.state.collectAsState()
+    val pluginPermissions by graph.pluginHub.permissionStore.state.collectAsState()
+    val messageCompat = remember(pluginServices, pluginProfileState, pluginPermissions) {
+        MessageCompatPolicy(
+            st = app.tellev.core.plugin.builtin.StCompatPlugins.shouldUseNativeSt(graph.pluginHub),
+            helper = app.tellev.core.plugin.builtin.StCompatPlugins.shouldUseNativeHelper(graph.pluginHub),
+            nativeMvu = app.tellev.core.plugin.builtin.TemplateCompatPlugins.shouldUseNativeMvu(graph.pluginHub),
+            mvuEnabled = app.tellev.core.plugin.builtin.TemplateCompatPlugins.mvuEnabled(graph.pluginHub),
+        )
+    }
+    var quickReplyRefreshTick by remember { mutableIntStateOf(0) }
+    var quickReplyAvailable by remember { mutableStateOf(false) }
+    var quickReplyEditable by remember { mutableStateOf(false) }
+    var quickReplyConfig by remember { mutableStateOf(QuickReplyConfig(enabled = false)) }
+
+    LaunchedEffect(Unit) {
+        graph.pluginHub.events.collect { ev ->
+            if (ev.name == app.tellev.core.plugin.PluginPlatformConstants.Events.CONFIG_CHANGED) {
+                val domain = ev.payload["domain"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                if (domain == null || domain == "quickreply") {
+                    quickReplyRefreshTick += 1
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pluginServices, pluginProfileState, state.currentSession?.id, quickReplyRefreshTick) {
+        val loaded = QuickReplyPluginClient.load(graph.pluginHub, state.currentSession?.id)
+        quickReplyAvailable = loaded.available
+        quickReplyEditable = loaded.editable
+        quickReplyConfig = loaded.config
+    }
+
+    DisposableEffect(Unit) {
+        graph.liveChatState.update { prev ->
+            prev.copy(
+                openQuickReplyHandler = {
+                    if (quickReplyAvailable) showQuickReplyMenu = true
+                },
+                insertDraftHandler = { text -> draftValue = QuickReplyInsert.insertToInput(draftValue.text, text).asChatDraft() },
+            )
+        }
+        onDispose {
+            graph.liveChatState.update { prev ->
+                prev.copy(
+                    openQuickReplyHandler = null,
+                    insertDraftHandler = null,
+                )
+            }
+        }
+    }
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -472,7 +552,7 @@ private fun ChatContentScreen(
     // 脚本「选项」/ 快捷回复等把内容写进输入框时，三栏若收起则恢复显示——
     // 写入要让用户看得见、可编辑；键盘弹出的强制显示覆盖不到这条路径。
     LaunchedEffect(barsVisibility) {
-        snapshotFlow { inputText }
+        snapshotFlow { draftValue.text }
             .drop(1)
             .collect { text ->
                 if (text.isNotEmpty() && !barsVisibility.visible) barsVisibility.reset(true)
@@ -620,6 +700,7 @@ private fun ChatContentScreen(
                                 showMoreMenu = false
                             },
                         )
+                        slots.Menu(Slots.CHAT_BACKGROUND) { showMoreMenu = false }
                         if (state.chatBackgroundFile != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.chat_clear_background)) },
@@ -636,8 +717,9 @@ private fun ChatContentScreen(
                                 showMoreMenu = false
                             },
                         )
-                        if (state.presets.isNotEmpty()) {
-                            state.presets.forEach { preset ->
+                        val choices = LibraryChoices.presets.visibleTo("tellev.chat-ui", state.presets)
+                        if (choices.isNotEmpty()) {
+                            choices.forEach { preset ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -685,6 +767,8 @@ private fun ChatContentScreen(
                 containerColor = MaterialTheme.colorScheme.background,
             ),
         )
+
+        slots.Chips(Slots.CHAT_HEADER)
 
         // A failure can be much taller than the fixed toolbar title area.
         // Keep its summary in a separate row; the manager displays the full diagnostic.
@@ -751,6 +835,8 @@ private fun ChatContentScreen(
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f)),
                 )
             }
+
+            slots.Background()
 
             // 沉浸模式「到底」判定阈值：惯性减速常停在真正的底端之前几十像素，
             // 严格判底会漏触发；停点距底端该距离内即视为到达底部。
@@ -870,6 +956,8 @@ private fun ChatContentScreen(
                         )
                     } else {
                         ChatBubble(
+                            slots = slots,
+                            pluginDisplay = pluginDisplay,
                             macroContext = renderMacroContext,
                             message = message,
                             mediaRecords = mediaRecords.filter { it.messageId == message.id },
@@ -889,6 +977,7 @@ private fun ChatContentScreen(
                             useDsh = useDsh,
                             chatFontSizeSp = chatFontSizeSp,
                             tavernRuntime = TavernMessageRuntime(
+                                compat = messageCompat,
                                 onScrollStart = onHtmlScrollStart,
                                 onScrollEnd = onHtmlScrollEnd,
                                 onBoundaryFling = onHtmlBoundaryFling,
@@ -900,12 +989,12 @@ private fun ChatContentScreen(
                                 variablesJson = { viewModel.tavernMessageVariablesJson(runtimeToken) },
                                 contextJson = { viewModel.tavernMessageContextJson(runtimeToken) },
                                 contextFieldsJson = { viewModel.tavernMessageContextJson(runtimeToken, it) },
-                                currentInput = { inputText },
+                                currentInput = { draftValue.text },
                                 request = { operation, payload, callback ->
                                     viewModel.handleTavernMessageRequest(
                                         operation = operation,
                                         payloadJson = payload,
-                                        onSetInput = { inputText = it },
+                                        onSetInput = { draftValue = it.asChatDraft() },
                                         callback = callback,
                                         token = runtimeToken,
                                     )
@@ -917,8 +1006,8 @@ private fun ChatContentScreen(
                             onHtmlBoundaryDrag = onHtmlBoundaryDrag,
                             onSwipeLeft = { viewModel.swipeMessage(index, 1) },
                             onSwipeRight = { viewModel.swipeMessage(index, -1) },
-                            canRegenerate = !state.isGenerating && canRegenerateResponse(state.messages, index),
-                            onRegenerate = { viewModel.regenerateResponse(message.id) },
+                            canRegenerate = !state.isGenerating && !awaitingEngine && canRegenerateResponse(state.messages, index),
+                            onRegenerate = { scope.launch(start = CoroutineStart.UNDISPATCHED) { viewModel.regenerateResponse(message.id) } },
                             onEdit = {
                                 editingMessageIndex = index
                                 editTextField = message.content
@@ -948,6 +1037,7 @@ private fun ChatContentScreen(
                             userName = state.selectedPersona?.name ?: "User",
                             availableMaxHeight = htmlPanelMaxHeight,
                             tavernRuntime = TavernMessageRuntime(
+                                compat = messageCompat,
                                 allowContentUpdates = followLatest,
                                 onScrollStart = onHtmlScrollStart,
                                 onScrollEnd = onHtmlScrollEnd,
@@ -960,9 +1050,9 @@ private fun ChatContentScreen(
                                 variablesJson = { viewModel.tavernMessageVariablesJson(runtimeToken) },
                                 contextJson = { viewModel.tavernMessageContextJson(runtimeToken) },
                                 contextFieldsJson = { viewModel.tavernMessageContextJson(runtimeToken, it) },
-                                currentInput = { inputText },
+                                currentInput = { draftValue.text },
                                 request = { operation, payload, callback ->
-                                    viewModel.handleTavernMessageRequest(operation, payload, { inputText = it }, callback, runtimeToken)
+                                    viewModel.handleTavernMessageRequest(operation, payload, { draftValue = it.asChatDraft() }, callback, runtimeToken)
                                 },
                                 onDoubleTap = { if (!imeOpen.value) toggleChatBars() },
                             ),
@@ -1111,11 +1201,14 @@ private fun ChatContentScreen(
             enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(200)),
             exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(200)) + fadeOut(tween(200)),
         ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            slots.Chips(Slots.CHAT_INPUT_TOP, trailingSlot = Slots.CHAT_INPUT_TOOLS,
+                excludePluginIds = setOf("tellev.quick-reply"))
         ChatInputBar(
             compact = immersive,
-            text = inputText,
-            onTextChange = { inputText = it },
-            isGenerating = state.isGenerating,
+            text = draftValue,
+            onTextChange = { draftValue = it },
+            isGenerating = state.isGenerating || awaitingEngine,
             attachments = pendingAttachments,
             bubbleAlpha = bubbleAlpha,
             dataRoot = dataRoot,
@@ -1129,7 +1222,8 @@ private fun ChatContentScreen(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
             },
-            onRemoveAttachment = { id ->
+            onRemoveAttachment = remove@{ id ->
+                if (awaitingEngine) return@remove
                 val removed = pendingAttachments.firstOrNull { it.id == id }
                 pendingAttachments = pendingAttachments.filterNot { it.id == id }
                 // 未发送的附件文件此刻已无任何引用，随移除一起清理，避免孤儿文件累积。
@@ -1146,21 +1240,40 @@ private fun ChatContentScreen(
                 }
             },
             onSend = {
-                val text = inputText.trim()
-                if (text.isNotEmpty() || pendingAttachments.isNotEmpty()) {
-                    if (viewModel.sendMessage(text, pendingAttachments)) {
-                        inputText = ""
-                        pendingAttachments = emptyList()
-                        keyboardController?.hide()
+                val draft = draftValue.text
+                val attachments = pendingAttachments
+                if (!awaitingEngine && (draft.isNotBlank() || attachments.isNotEmpty())) {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (viewModel.sendMessage(draft.trim(), attachments)) {
+                            if (draftValue.text == draft) {
+                                draftValue = TextFieldValue()
+                                keyboardController?.hide()
+                            }
+                            pendingAttachments = pendingAttachments - attachments.toSet()
+                        }
                     }
                 }
             },
             onStop = { viewModel.stopGeneration() },
-            onRegenerateLast = { showRegenerateConfirm = true },
+            onRegenerateLast = {
+                val session = state.currentSession?.id
+                val message = state.messages.lastOrNull()?.id
+                val actor = graph.pluginHub.resolveProviderId(app.tellev.core.plugin.PluginPlatformConstants.Services.CHAT_UI)
+                if (actor != null && session != null && message != null) scope.launch {
+                    try {
+                        if (graph.pluginHub.confirmLongPress(actor, session, message) &&
+                            viewModel.uiState.value.currentSession?.id == session &&
+                            viewModel.uiState.value.messages.lastOrNull()?.id == message
+                        ) showRegenerateConfirm = true
+                    } catch (failure: app.tellev.core.plugin.PluginException) {
+                        pageSnackbarHostState.showSnackbar(ctx.getString(R.string.plugins_recovery_action_failed, failure.code))
+                    }
+                }
+            },
             onStopImage = { viewModel.stopImageGeneration() },
             useDsh = useDsh,
             onOpenModelSettings = onOpenProviderSettings,
-            quickReplies = if (quickReplyConfig.enabled) quickReplyConfig.root else emptyList(),
+            quickReplies = if (quickReplyAvailable && quickReplyConfig.enabled) quickReplyConfig.root else emptyList(),
             onQuickReplyTap = { node ->
                 when {
                     node.isFolder -> {
@@ -1168,10 +1281,22 @@ private fun ChatContentScreen(
                         showQuickReplyMenu = true
                     }
                     node.promptInput -> quickReplyPromptNode = node
-                    else -> inputText = QuickReplyInsert.insertToInput(inputText, node.fixedContent)
+                    else -> scope.launch {
+                        val outcome = QuickReplyPluginClient.execute(
+                            hub = graph.pluginHub,
+                            node = node,
+                            sessionId = state.currentSession?.id,
+                        )
+                        outcome.insertText?.let { draftValue = QuickReplyInsert.insertToInput(draftValue.text, it).asChatDraft() }
+                        outcome.sendText?.let { viewModel.sendMessage(it, emptyList()) }
+                        outcome.toast?.let {
+                            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             },
         )
+        }
         }
 
         if (showQuickReplyMenu) {
@@ -1183,25 +1308,38 @@ private fun ChatContentScreen(
                     showQuickReplyMenu = false
                     quickReplyMenuFolder = null
                 },
-                onInsert = { text -> inputText = QuickReplyInsert.insertToInput(inputText, text) },
+                onInsert = { text -> draftValue = QuickReplyInsert.insertToInput(draftValue.text, text).asChatDraft() },
             )
         }
-        if (showQuickReplyEdit) {
+        if (showQuickReplyEdit && quickReplyEditable) {
             QuickReplyEditSheet(
                 config = quickReplyConfig,
                 onDismiss = { showQuickReplyEdit = false },
                 onChange = { newConfig ->
                     quickReplyConfig = newConfig
-                    scope.launch { quickReplyStore.save(newConfig) }
+                    scope.launch { QuickReplyPluginClient.save(graph.pluginHub, newConfig) }
                 },
             )
         }
         quickReplyPromptNode?.let { node ->
             QuickReplyPromptDialog(
                 node = node,
-                onConfirm = { text ->
-                    inputText = QuickReplyInsert.insertToInput(inputText, text)
+                onConfirm = { entered ->
+                    val targetNode = node
                     quickReplyPromptNode = null
+                    scope.launch {
+                        val outcome = QuickReplyPluginClient.execute(
+                            hub = graph.pluginHub,
+                            node = targetNode,
+                            userInput = entered,
+                            sessionId = state.currentSession?.id,
+                        )
+                        outcome.insertText?.let { draftValue = QuickReplyInsert.insertToInput(draftValue.text, it).asChatDraft() }
+                        outcome.sendText?.let { viewModel.sendMessage(it, emptyList()) }
+                        outcome.toast?.let {
+                            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
                 onDismiss = { quickReplyPromptNode = null },
             )
@@ -1209,7 +1347,7 @@ private fun ChatContentScreen(
 
         if (showImageDialog) {
             ImageGenerationDialog(
-                initialPrompt = inputText,
+                initialPrompt = draftValue.text,
                 initialEngine = state.imageEngine,
                 configuredEngines = state.configuredImageEngines,
                 onShowDiagnostic = state.imageGenDiagnostic?.let { { showImageDiagnostic = true } },
@@ -1222,13 +1360,12 @@ private fun ChatContentScreen(
             )
         }
         if (showMediaPreview) {
-            val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
             MediaPreviewScreen(
                 model = mediaPreviewModel,
-                tab = if (wechatEnabled) 0 else mediaPreviewTab,
+                tab = mediaPreviewTab,
                 onTabChange = { mediaPreviewTab = it },
-                sessionMedia = if (wechatEnabled) null else mediaRecords.filter { it.sessionId == state.currentSession?.id },
-                onDeleteMedia = { viewModel.deleteMediaRecords(it, graph.wechatStore::pruneMedia) },
+                sessionId = state.currentSession?.id,
+                sessionMedia = mediaRecords.filter { it.sessionId == state.currentSession?.id },
                 pendingOnly = mediaPreviewPendingOnly,
                 onPendingOnlyChange = { mediaPreviewPendingOnly = it },
                 dataRoot = dataRoot,
@@ -1291,7 +1428,7 @@ private fun ChatContentScreen(
         }
         if (showCharacterInterface) {
             val runtimeView = state.characterUiExtensionId?.let { id ->
-                (graph.extensionHost as? WebViewJsExtensionHost)?.webViewForUi(id)
+                graph.extensionHost.webViewRuntime()?.webViewForUi(id)
             }
             if (runtimeView != null) {
                 CharacterCardInterfaceDialog(runtimeView) { showCharacterInterface = false }

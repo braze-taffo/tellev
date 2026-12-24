@@ -20,6 +20,7 @@ See [Font Awesome Free licenses](app/src/main/assets/fontawesome/LICENSE.txt).
 - com.airbnb.android:lottie-compose:6.6.0 (includes com.airbnb.android:lottie:6.6.0)
 - com.squareup.okhttp3:okhttp:4.12.0
 - io.coil-kt:coil-compose:2.7.0
+- wang.harlon.quickjs:wrapper-android:3.2.3 (MIT; QuickJS MIT — 16KB 页对齐独立轻量 QuickJS 逻辑运行环境，避免无界面插件占用 WebView)
 - junit:junit:4.13.2
 - org.commonmark:commonmark-ext-gfm-tables:0.23.0
 - org.commonmark:commonmark:0.23.0

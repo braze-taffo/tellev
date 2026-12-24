@@ -1,5 +1,9 @@
 package app.tellev.feature.world
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import app.tellev.core.plugin.moduleId
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,6 +89,7 @@ fun WorldBooksListScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val visibleBooks = LibraryChoices.books.visibleTo(moduleId(Services.WORLDBOOK_UI), state.worldBookSummaries)
     val snackbarHostState = remember { SnackbarHostState() }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -168,7 +173,7 @@ fun WorldBooksListScreen(
         modifier = modifier,
     ) { padding ->
         Crossfade(
-            targetState = state.isLoading && state.worldBookSummaries.isEmpty(),
+            targetState = state.isLoading && visibleBooks.isEmpty(),
             label = "world_loading",
         ) { isLoading ->
             if (isLoading) {
@@ -180,7 +185,7 @@ fun WorldBooksListScreen(
                 ) {
                     CircularProgressIndicator()
                 }
-            } else if (state.worldBookSummaries.isEmpty()) {
+            } else if (visibleBooks.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -218,7 +223,7 @@ fun WorldBooksListScreen(
                         start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp,
                     ),
                 ) {
-                    items(state.worldBookSummaries, key = { it.id }) { book ->
+                    items(visibleBooks, key = { it.id }) { book ->
                         WorldBookListItem(
                             book = book,
                             activated = book.id !in state.disabledWorldIds,

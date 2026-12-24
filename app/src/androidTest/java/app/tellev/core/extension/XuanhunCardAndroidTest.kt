@@ -39,7 +39,8 @@ class XuanhunCardAndroidTest {
         val card = CharacterImporter().importFromJson(requireNotNull(raw))
         assertEquals(7, CharacterTavernHelperScripts.extract(card).size)
         val graph = TellevGraph.create(instrumentation.targetContext)
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val id = "character-device-replay"
         host.setContextProvider(object : ExtensionContextProvider {
             override fun snapshot() = buildJsonObject {
@@ -57,14 +58,14 @@ class XuanhunCardAndroidTest {
         try {
             host.load(ExtensionManifest(id = id, version = "character-card", permissions = permissions),
                 CharacterTavernHelperScripts.buildIsolatedScriptSource(card))
-            assertEquals("true", host.evaluateRuntime(id, "typeof Mvu !== 'undefined'"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id, "typeof Mvu !== 'undefined'"))
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "document.querySelectorAll('iframe[id^=\"TH-script--\"]').length === 7"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "!!document.getElementById('jy-hud-frame')"))
-            assertEquals("true", host.evaluateRuntime(id,
+            assertEquals("true", runtime.evaluateRuntime(id,
                 "localStorage.getItem('玄浑纪战斗.音效') !== undefined"))
-            assertTrue(host.webViewForUi(id) != null)
+            assertTrue(runtime.webViewForUi(id) != null)
         } finally {
             host.unload(id)
             host.setContextProvider(null)

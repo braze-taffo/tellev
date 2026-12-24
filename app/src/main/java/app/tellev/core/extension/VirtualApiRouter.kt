@@ -10,6 +10,7 @@ import app.tellev.core.extension.router.WorldBookApiHandler
 import app.tellev.core.extension.router.errorResponse
 import app.tellev.core.extension.router.jsonResponse
 import app.tellev.core.extension.router.normalizePath
+import app.tellev.core.model.ChatMessage
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.StDataStore
@@ -39,15 +40,17 @@ class VirtualApiRouter(
     private val secretStore: SecretStore,
     private val settingsStore: ExtensionSettingsStore? = null,
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+    hubProvider: () -> app.tellev.core.plugin.PluginHub? = { null },
+    onMessagesCommitted: ((String, List<ChatMessage>, List<ChatMessage>) -> Unit)? = null,
 ) {
     /** Barrier port for the chat handlers' direct writes; the chat runtime registers into it. */
     val externalChatWrites = MutableExternalChatWritePort()
 
     private val characterHandler = CharacterApiHandler(dataStore, json)
-    private val chatHandler = ChatApiHandler(dataStore, json, externalChatWrites)
+    private val chatHandler = ChatApiHandler(dataStore, json, externalChatWrites, onMessagesCommitted)
     private val worldBookHandler = WorldBookApiHandler(dataStore, json)
     private val presetHandler = PresetApiHandler(dataStore, json)
-    private val providerHandler = ProviderApiHandler(providerRegistry, secretStore, json)
+    private val providerHandler = ProviderApiHandler(providerRegistry, secretStore, json, hubProvider)
     private val secretHandler = SecretApiHandler(secretStore, json)
     private val miscHandler = PersonaAndExtensionApiHandler(dataStore, settingsStore, json)
 

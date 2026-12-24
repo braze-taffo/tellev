@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>青邮</title>
+<style>
+:root{--bg:#f0f6f6;--ink:#1a3642;--dim:#566e77;--card:#fff;--accent:#006c75;--reply:#c5ede2;--line:#d5e4e5;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10232c;--ink:#edf9f8;--dim:#a5c0c4;--card:#19323d;--accent:#08747c;--reply:#185e57;--line:#284756}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:17px 15px 30px}
+h1{margin:0;font-size:26px;letter-spacing:2px}
+h2{font-size:17px;margin:0}
+.row,header,.contact{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between}
+.grow,.body{flex:1;min-width:0}
+input,button{color:inherit;font:inherit;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px}
+input{font-size:16px}
+button{font-weight:550;cursor:pointer}
+button:disabled{opacity:.55}
+button:active{transform:translateY(1px)}
+button.primary{color:white;background:var(--accent);border-color:var(--accent)}
+section{background:var(--card);border:1px solid var(--line);border-radius:17px;margin:12px 0;overflow:hidden}
+#compose,details,#empty,#charge{padding:14px}
+#compose{margin-top:14px}
+#addForm{margin-top:12px}
+#status,p,.small{color:var(--dim);font-size:13px}
+#status{display:block;margin:10px 0;overflow-wrap:anywhere}
+.contact{width:100%;text-align:left;border-radius:0;border:0;border-bottom:1px solid var(--line);padding:14px}
+.contact:last-child{border:0}
+.avatar{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;background:var(--reply);font-size:19px;overflow:hidden;flex-shrink:0}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.body span,.body b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body span{font-weight:400;color:var(--dim);font-size:13px}
+#messages{display:flex;flex-direction:column;gap:9px;min-height:100px;max-height:42vh;overflow:auto;margin:12px 0}
+.bubble{background:var(--card);border-radius:5px 15px 15px;padding:10px 13px;max-width:83%;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.bubble.me{background:var(--reply);align-self:flex-end;border-radius:15px 5px 15px 15px}
+#detail .row{margin:10px 0}
+#who{overflow-wrap:anywhere}
+#signal{width:calc(100% - 32px);max-width:430px;margin:clamp(20px,14vh,128px) auto;padding:30px 24px;text-align:center}
+#signal:not(.banner){box-shadow:0 15px 42px #07465010}
+#signal:not(.banner) .row{gap:18px;margin-top:20px}
+#signal:not(.banner) button{padding:12px}
+#signal:not(.banner) #decline{color:#b33842;background:#fff1ee;border-color:#ffe2da}
+#signalIcon{display:grid;place-items:center;margin:0 auto 16px;width:72px;height:72px;border-radius:24px;color:#134b4d;background:#c4ede3;font-size:32px;font-weight:600}
+#signal.banner #signalIcon{display:none}
+#live{padding:16px;background:#064952;color:#fff;border:0}
+#live small{display:block;color:#aae9db;letter-spacing:1px;font-size:12px}
+#live strong{display:block;font-size:20px;margin:4px 0 14px;overflow-wrap:anywhere}
+#live button{border:0;background:#246268;color:#fff;font-size:14px}
+#live #endCall{background:#ba3c44}
+#live.compact{display:flex;align-items:center;gap:10px;padding:10px 12px}
+#live.compact .grow{flex:auto}
+#live.compact strong{font-size:15px;margin:0}
+#live.compact small,#live.compact #muteCall{display:none}
+#full{margin-top:10px}
+#signal h2{font-size:23px;overflow-wrap:anywhere}
+#signal p{margin:14px 0 26px;color:var(--dim)}
+#signal.banner{margin:0;padding:5px 12px;width:100%;max-width:none}
+#signal.banner h2,#signal.banner p{font-size:14px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#signal.banner button{padding:3px 9px}
+#account{padding:12px;display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#balance{min-width:6em;font-weight:600;flex:1}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<section id="signal" hidden>
+  <span id="signalIcon" aria-hidden="true">…</span>
+  <h2 id="signalTitle"></h2>
+  <p id="signalText"></p>
+  <div class="row">
+    <button id="decline" class="grow">拒接</button>
+    <button id="answer" class="grow primary">接听</button>
+  </div>
+</section>
+<main id="phone">
+<header><div class="row"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect fill="#006c75" x="1" y="1" rx="12" width="34" height="34"/><path d="M7 16L29 8 22 28 17 21 27 10 15 19Z" fill="#dcfff5"/></svg><h1>青邮</h1></div>
+<div class="row"><button id="reload">刷新</button><button id="manage">权限</button></div></header>
+<output id="status" aria-live="polite">正在打开当前会话…</output>
+<button id="begin" class="primary" hidden>前往聊天页</button>
+<section id="live" hidden aria-live="polite">
+  <div class="grow"><small>模拟视频通话</small><strong id="liveName"></strong></div>
+  <div class="row">
+    <button class="grow" id="minCall">小窗</button>
+    <button class="grow" id="muteCall">静音</button>
+    <button class="grow" id="endCall">挂断</button>
+  </div>
+</section>
+<div id="home" hidden>
+<section id="account"><span id="balance">钱包</span><button id="wallet">管理钱包</button><button id="album">媒体库</button></section>
+<section id="compose"><div class="row"><h2 class="grow">联系人</h2><button id="toggle" class="primary">添加联系人</button></div>
+<div class="row" id="addForm" hidden><input class="grow" id="nickname" placeholder="联系人昵称" maxlength="64" aria-label="联系人昵称"><button id="add" class="primary">保存</button></div></section>
+<section id="people"></section>
+<button id="sync" style="width:100%">从故事正文同步微信记录</button>
+</div>
+<div id="detail" hidden>
+<div class="row"><button id="back">返回</button><h2 id="who" class="grow"></h2><div class="avatar" id="icon"></div></div>
+<div id="messages"></div>
+<div class="row"><input id="text" class="grow" placeholder="写入本地聊天记录" aria-label="消息"><button class="primary" id="send">发送</button></div>
+<div class="row"><button class="grow" id="reply">请求 AI 回复</button><button class="grow" id="portrait">生成头像</button></div>
+<div class="row"><button class="grow" id="proxy">AI 代发</button><button class="grow" id="video">视频通话</button></div>
+<section id="charge" hidden><p id="hint"></p><div class="row"><button id="cancel">取消</button><button id="accept" class="primary">确认调用</button></div></section>
+</div>
+<button id="full" style="width:100%">打开完整微信面板</button>
+<p>发送只写入当前会话。接管微信并获准修改提示词后，微信记录会随故事发给所选模型。请求回复或头像前会再次确认。</p>
+</main><script src="phone.js"></script></body></html>

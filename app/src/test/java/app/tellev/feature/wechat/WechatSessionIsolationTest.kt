@@ -8,6 +8,7 @@ import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.model.*
+import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.provider.*
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.FileStDataStore
@@ -104,6 +105,49 @@ class WechatSessionIsolationTest {
         assertFalse(comms.testCustomApi(edited).available)
         assertTrue(comms.fetchCustomModels(edited).isFailure)
         assertEquals(0, requests)
+    }
+
+    @Test fun upgradedPhoneHonorsPresetAndSpeechGrants() = runBlocking {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val models = ViewModelStore()
+        Dispatchers.setMain(main)
+        try {
+            disk.bootstrap()
+            val raw = """{"temperature":0.67,"order":[],"test":"phone-only"}"""
+            settings.save(WechatSettings(presetModePresetName = "phone-only", presetModePresetJson = raw))
+            val grants = java.util.concurrent.ConcurrentHashMap.newKeySet<PluginPermission>()
+            grants += PluginPermission.SETTINGS_MANAGE
+            suspend fun loadPhone(): WechatViewModel {
+                val vm = withContext(main) {
+                    WechatViewModel(disk, comms, settings, store, secrets, may = grants::contains)
+                        .also { models.put("phone", it) }
+                }
+                withTimeout(5000) { vm.settings.first { it.presetModePresetJson == raw } }
+                return vm
+            }
+            val denied = loadPhone()
+            assertFalse(denied.canUseVoice())
+            grants += PluginPermission.MEDIA
+            assertFalse(denied.canUseVoice())
+            grants += PluginPermission.NETWORK
+            assertTrue(denied.canUseVoice())
+            assertTrue(denied.canConfigureVoice())
+            grants -= PluginPermission.NETWORK
+            assertFalse(denied.canConfigureVoice())
+            withContext(main) { models.clearAndJoin() }
+            assertFalse(settings.loadForEdit().presetModeLibraryMigrated)
+            assertTrue(disk.listPresets().none { it.id == "phone-only" })
+            grants += PluginPermission.PRESET_WRITE
+            val allowed = loadPhone()
+            withTimeout(5000) { allowed.settings.first { it.presetModeLibraryMigrated } }
+            assertEquals(raw, settings.loadForEdit().presetModePresetJson)
+            assertEquals(1, disk.listPresets().count { it.id == "phone-only" })
+            assertEquals(0, requests)
+        } finally {
+            withContext(main) { models.clearAndJoin() }
+            Dispatchers.resetMain()
+            main.close()
+        }
     }
 
     @Test fun `a pending sync cannot change the next phone clock`() = runBlocking {

@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tellev.app/schemas/plugin-manifest.v1.json",
+  "title": "Tellev Plugin Manifest",
+  "type": "object",
+  "required": ["id", "name", "version"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+      "description": "全局唯一插件 ID，第三方建议使用 community.<name> 或 author.<name> 命名空间"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "author": { "type": "string", "default": "" },
+    "description": { "type": "string", "default": "" },
+    "icon": { "type": "string", "default": "" },
+    "minHostVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$",
+      "default": "1.7.0"
+    },
+    "official": {
+      "type": "boolean",
+      "default": false,
+      "description": "仅用于官方随包分发标识，第三方安装时宿主强制置为 false"
+    },
+    "category": { "type": "string", "default": "general" },
+    "main": {
+      "type": ["string", "null"],
+      "description": "独立 JS 逻辑入口（运行于 QuickJS 沙箱，与 UI 生命周期分离）"
+    },
+    "ui": {
+      "type": ["string", "null"],
+      "description": "独立 WebView 页面入口 HTML 相对路径（如 ui/index.html）"
+    },
+    "provides": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^(?!host[.])[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$" },
+      "default": []
+    },
+    "serviceSpecs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^(?!host[.])[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$" },
+          "version": { "type": "string", "default": "1.0.0" },
+          "description": { "type": "string", "default": "" },
+          "streaming": { "type": "boolean", "default": false },
+          "replaceable": { "type": "boolean", "default": true }
+        }
+      },
+      "default": []
+    },
+    "requires": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$" },
+      "default": []
+    },
+    "optional": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$" },
+      "default": []
+    },
+    "publishes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "listens": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "uiContributions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "slot", "label"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "slot": { "type": "string", "enum": ["app.navigation", "app.settings", "app.overlay", "chat.header", "chat.message.before", "chat.message.after", "chat.message.menu", "chat.input.top", "chat.input.tools", "chat.background", "character.detail"] },
+          "type": {
+            "type": "string",
+            "enum": ["button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry", "widget"],
+            "default": "button"
+          },
+          "label": { "type": "string", "minLength": 1 },
+          "icon": { "type": "string", "default": "" },
+          "order": { "type": "integer", "default": 100 },
+          "action": { "type": "string", "enum": ["", "open_ui", "invoke_action", "emit_event"], "default": "" },
+          "target": { "type": "string", "default": "" },
+          "description": { "type": "string", "default": "" },
+          "badge": { "type": "string", "default": "" },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "color": { "type": "string" },
+              "endColor": { "type": "string" }
+            }
+          }
+        }
+      },
+      "default": []
+    },
+    "contentRegions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "tag": { "type": "string", "default": "" },
+          "openPattern": { "type": "string", "default": "" },
+          "closePattern": { "type": "string", "default": "" },
+          "exclusive": { "type": "boolean", "default": true },
+          "priority": { "type": "integer", "default": 100 },
+          "description": { "type": "string", "default": "" }
+        }
+      },
+      "default": []
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "character.read",
+          "chat.read",
+          "chat.write",
+          "prompt.modify",
+          "llm.invoke",
+          "network",
+          "files",
+          "media",
+          "clipboard",
+          "microphone",
+          "storage",
+          "events",
+          "service.call",
+          "ui.register",
+          "settings.read",
+          "settings.write",
+          "character.write",
+          "worldbook.read",
+          "worldbook.write",
+          "preset.read",
+          "preset.write",
+          "creation.read",
+          "creation.write",
+          "wechat.read",
+          "wechat.write",
+          "settings.manage",
+          "provider.manage",
+          "media.manage",
+          "persona.manage",
+          "secrets.manage",
+          "backup.manage",
+          "compat.invoke",
+          "service.replace"
+        ]
+      },
+      "default": []
+    },
+    "lifecycle": {
+      "type": "string",
+      "enum": ["on_demand", "eager", "background_events"],
+      "default": "on_demand"
+    }
+  }
+}

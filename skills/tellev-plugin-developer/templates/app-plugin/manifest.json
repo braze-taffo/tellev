@@ -1,0 +1,24 @@
+{
+  "id": "community.my-app-plugin",
+  "name": "独立应用插件模板",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "逻辑与界面分离的独立 WebView 应用插件模板",
+  "category": "app",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "provides": ["myapp.status"],
+  "uiContributions": [
+    {
+      "id": "myapp.open",
+      "slot": "app.navigation",
+      "type": "page_entry",
+      "label": "我的应用",
+      "action": "open_ui",
+      "target": "ui/index.html"
+    }
+  ],
+  "permissions": ["storage", "events", "ui.register", "service.call"],
+  "lifecycle": "on_demand"
+}

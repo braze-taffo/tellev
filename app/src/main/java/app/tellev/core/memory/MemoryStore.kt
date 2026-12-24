@@ -3,6 +3,7 @@ package app.tellev.core.memory
 import app.tellev.core.model.ChatSession
 import app.tellev.core.storage.StDirectoryLayout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,19 +31,29 @@ class MemoryStore(private val layout: StDirectoryLayout) {
         else json.decodeFromString(MemoryDocument.serializer(), Files.readAllBytes(file).toString(Charsets.UTF_8))
     }
 
-    suspend fun write(id: String, document: MemoryDocument) = writes.withLock {
+    suspend fun write(id: String, document: MemoryDocument) {
+        save(id, document) { true }
+    }
+
+    internal suspend fun commit(id: String, expected: MemoryDocument?, next: MemoryDocument): Boolean =
+        save(id, next) { read(id) == expected }
+
+    private suspend fun save(
+        id: String, document: MemoryDocument, check: suspend () -> Boolean,
+    ): Boolean = writes.withLock {
         withContext(Dispatchers.IO) {
             val hasChat = listOf(layout.chats, layout.groupChats).any { root ->
                 Files.isDirectory(root) && Files.walk(root).use { stream ->
                     stream.anyMatch { Files.isRegularFile(it) && it.fileName.toString() == "$id.jsonl" }
                 }
             }
-            if (!hasChat) return@withContext
+            if (!hasChat || !check()) return@withContext false
             Files.createDirectories(directory)
             val file = path(id)
             val temp = Files.createTempFile(directory, "memory-", ".tmp")
             try {
                 Files.write(temp, json.encodeToString(MemoryDocument.serializer(), document).toByteArray(Charsets.UTF_8))
+                ensureActive()
                 try {
                     Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
@@ -51,6 +62,7 @@ class MemoryStore(private val layout: StDirectoryLayout) {
             } finally {
                 Files.deleteIfExists(temp)
             }
+            true
         }
     }
 

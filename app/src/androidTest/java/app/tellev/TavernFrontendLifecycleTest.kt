@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.awaitScriptHost
 import app.tellev.core.model.*
 import app.tellev.feature.chat.ChatScreen
 import app.tellev.feature.chat.ChatViewModel
@@ -28,7 +29,8 @@ class TavernFrontendLifecycleTest {
         check(instrumentation.targetContext.packageName.endsWith(".mvuvalidation"))
         val activity = instrumentation.startActivitySync(Intent(instrumentation.targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val graph = TellevGraph.create(instrumentation.targetContext)
+        val graph = activity.graph
+        graph.awaitScriptHost()
         val models = ViewModelStore()
         val id = "frontend-validation-${UUID.randomUUID()}"
         val html = """```html
@@ -43,7 +45,7 @@ class TavernFrontendLifecycleTest {
                 ChatViewModel(graph.dataStore, graph.providerRegistry, graph.promptEngine, graph.secretStore,
                     graph.extensionHost, graph.permissionManager).also {
                     models.put("test", it)
-                    activity.setContent { CompositionLocalProvider(LocalTellevGraph provides graph) {
+                    activity.setContent { CompositionLocalProvider(LocalTellevGraph provides graph, LocalPluginHub provides graph.pluginHub) {
                         TellevTheme(interfaceStyle = style) { ChatScreen(it, interfaceStyle = style) }
                     } }
                 }

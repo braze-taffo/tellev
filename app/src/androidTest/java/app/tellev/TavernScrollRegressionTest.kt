@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.CompatAssets
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.MessageRole
@@ -201,6 +202,21 @@ class TavernScrollRegressionTest {
             evaluate(view, "document.getElementById('page').style.height = '160px'")
             waitUntil { evaluate(view, "$button.backdropFilter") == "\"blur(2px)\"" }
         } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
+    @Test fun bundledIconsStayAvailableWithoutEnablingMvu() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val base = "https://extensions.tellev.local/fontawesome/"
+        for (name in listOf("fa-solid-900.woff2", "fa-regular-400.woff2", "fa-brands-400.woff2")) {
+            val font = requireNotNull(CompatAssets.intercept(context, base + name, allowNativeMvu = false))
+            assertEquals("font/woff2", font.mimeType)
+            font.data.use { assertEquals("wOF2", String(it.readBytes(), 0, 4, Charsets.US_ASCII)) }
+        }
+        assertNull(CompatAssets.intercept(context, base + "other.woff2", allowNativeMvu = false))
+        val script = "https://cdn.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js?v=1"
+        val blocked = requireNotNull(CompatAssets.intercept(context, script, allowNativeMvu = false))
+        assertEquals(403, blocked.statusCode)
+        blocked.data.use { assertEquals(-1, it.read()) }
     }
 
     @Test fun rebindingClosesAllOldReadsAndRejectsOldCallbacks() = runBlocking {

@@ -414,7 +414,7 @@ internal fun WechatChatWindow(
                         // 情绪快捷调节是 IndexTTS 专属（VoxCPM2 用括号指令控制语气，给的是
                         // 风格贴合强度 + 合成精细度两个滑块）。菜单上显示的当前值按私聊联系人
                         // 档（没存过=全局）算，与点开后的滑块一致。
-                        if (ttsSettings.supportsEmotion()) {
+                        if (viewModel.canConfigureVoice() && ttsSettings.supportsEmotion()) {
                             val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
                             androidx.compose.material3.DropdownMenuItem(
                                 text = {
@@ -430,7 +430,7 @@ internal fun WechatChatWindow(
                                     ttsEmotionOpen = true
                                 },
                             )
-                        } else if (ttsSettings.supportsVoxCpm2Params()) {
+                        } else if (viewModel.canConfigureVoice() && ttsSettings.supportsVoxCpm2Params()) {
                             androidx.compose.material3.DropdownMenuItem(
                                 text = { Text(stringResource(R.string.wx_menu_tts_voice_params)) },
                                 onClick = {
@@ -786,7 +786,7 @@ internal fun WechatChatWindow(
     // TTS 情绪快捷调节：与设置页同一个五档滑块，改完立刻落档（下一次合成按新情绪，缓存按
     // 情绪区分）。私聊读写联系人档（ttsEmotion，null=跟随全局，动了即成联系人独立值，与
     // 联系人资料页是同一份）；群聊没有联系人档，维持读写 App 全局值。
-    if (ttsEmotionOpen) {
+    if (ttsEmotionOpen && viewModel.canConfigureVoice()) {
         val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
         WxDialog(
             onDismiss = { ttsEmotionOpen = false },
@@ -801,7 +801,7 @@ internal fun WechatChatWindow(
                         if (menuContact != null) {
                             viewModel.updateContact(menuContact.id) { it.copy(ttsEmotion = next) }
                         } else {
-                            graph.ttsRuntime.update { it.copy(emotion = next) }
+                            if (viewModel.canConfigureVoice()) graph.ttsRuntime.update { it.copy(emotion = next) }
                         }
                     },
                     activeColor = Wx.brand,
@@ -814,7 +814,7 @@ internal fun WechatChatWindow(
 
     // VoxCPM2 语音参数快捷调节：只给滑块（不带说明长文），滑块自带当前值、默认角标与风险
     // 提示。私聊读写联系人档（ttsCfg / ttsTimesteps，与资料页同一份）；群聊维持全局。
-    if (ttsVoiceParamsOpen) {
+    if (ttsVoiceParamsOpen && viewModel.canConfigureVoice()) {
         val menuContact = if (chat.type == WX_CHAT_SINGLE) data.contact(chat.contactId) else null
         WxDialog(
             onDismiss = { ttsVoiceParamsOpen = false },
@@ -829,14 +829,14 @@ internal fun WechatChatWindow(
                         if (menuContact != null) {
                             viewModel.updateContact(menuContact.id) { it.copy(ttsCfg = next) }
                         } else {
-                            graph.ttsRuntime.update { it.copy(cfgValue = next) }
+                            if (viewModel.canConfigureVoice()) graph.ttsRuntime.update { it.copy(cfgValue = next) }
                         }
                     },
                     onTimestepsChange = { next ->
                         if (menuContact != null) {
                             viewModel.updateContact(menuContact.id) { it.copy(ttsTimesteps = next) }
                         } else {
-                            graph.ttsRuntime.update { it.copy(inferenceTimesteps = next) }
+                            if (viewModel.canConfigureVoice()) graph.ttsRuntime.update { it.copy(inferenceTimesteps = next) }
                         }
                     },
                     activeColor = Wx.brand,
@@ -1790,12 +1790,15 @@ private fun WxVoiceBubble(
     val (spoken, inlineInner) = remember(message.text) { WechatReplyParser.splitInnerThought(message.text) }
     val inner = listOf(message.inner, inlineInner).filter { it.isNotBlank() }.joinToString("\n")
     val speakText = remember(spoken) { TtsTextCleaner.speechText(spoken) }
+    val voiceCaller = LocalWechatVoiceCaller.current
+    val mayUseVoice = LocalWechatVoiceAccess.current
     val voice = contact?.ttsVoice.orEmpty().takeIf {
-        !mine && interactive && it.isNotBlank() && ttsSettings.isReady()
+        !mine && interactive && it.isNotBlank() && mayUseVoice() && ttsSettings.isReady()
     }
     // 已生成进缓存（可立即播放）还是还在等合成：静态图标区分两种状态。
     val ready = remember(cacheRevision, ttsSettings, voice, spoken, contact?.ttsCfg, contact?.ttsTimesteps, contact?.ttsEmotion) {
         voice != null && graph.ttsRuntime.isCached(
+            context = voiceCaller,
             voice = voice,
             rawText = spoken,
             cfgValue = contact?.ttsCfg,
@@ -1828,7 +1831,9 @@ private fun WxVoiceBubble(
                             graph.ttsPlayer.play(
                                 key = key,
                                 synthesize = {
+                                    check(mayUseVoice())
                                     graph.ttsRuntime.synthesizeInteractive(
+                                        context = voiceCaller,
                                         key = key,
                                         voice = voice,
                                         rawText = spoken,

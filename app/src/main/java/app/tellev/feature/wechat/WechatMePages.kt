@@ -541,7 +541,7 @@ private fun AiContactsDialog(
     onGoWorlds: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var inheritable by remember { mutableStateOf<List<app.tellev.core.wechat.WxContact>?>(null) }
+    var inheritable by remember { mutableStateOf<WechatViewModel.ContactOffer?>(null) }
     var inheritLookupDone by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<List<WechatViewModel.WorldBookOption>>(emptyList()) }
     var optionsLoaded by remember { mutableStateOf(false) }

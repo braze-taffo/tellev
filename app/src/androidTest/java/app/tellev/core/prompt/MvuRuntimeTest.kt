@@ -20,10 +20,37 @@ class MvuRuntimeTest {
     @Test fun daoYuanRunsActualMvuAndZodInAndroidWebView() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val raw = instrumentation.context.assets.open("dao.json").bufferedReader().use { it.readText() }
+        checkMvu(raw)
+    }
+
+    /** Public, offline card exercising the packaged MVU and Zod modules through the plugin router. */
+    @Test fun bundledMvuAppliesPatchToNewReplyOnly() = runBlocking {
+        checkMvu("""
+            {
+              "spec":"chara_card_v2","spec_version":"2.0","data":{
+                "name":"MVU test","first_mes":"开始",
+                "character_book":{"name":"Variables","entries":[
+                  {"id":1,"keys":[],"comment":"[initvar] Initial data","enabled":false,
+                   "content":"主角:\n  生命: 100","insertion_order":1}
+                ]},
+                "extensions":{"tavern_helper":{"scripts":[
+                  {"type":"script","id":"mvu","name":"MVU","enabled":true,
+                   "content":"import 'https://cdn.jsdelivr.net/gh/MagicalAstrogy/MagVarUpdate/artifact/bundle.js';"},
+                  {"type":"script","id":"schema","name":"Schema","enabled":true,
+                   "content":"import { registerMvuSchema } from 'https://cdn.jsdelivr.net/gh/StageDog/tavern_resource/dist/util/mvu_zod.js'; registerMvuSchema(z.object({主角: z.object({生命: z.coerce.number()})}));"}
+                ]}}
+              }
+            }
+        """.trimIndent())
+    }
+
+    private suspend fun checkMvu(raw: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val card = CharacterImporter().importFromJson(raw)
         val graph = TellevGraph.create(instrumentation.targetContext)
         check(instrumentation.targetContext.packageName.endsWith(".mvuvalidation"))
-        val host = graph.extensionHost as WebViewJsExtensionHost
+        val host = graph.awaitScriptHost()
+        val runtime = checkNotNull(host.webViewRuntime())
         val data = Json.parseToJsonElement(raw).jsonObject["data"]!!.jsonObject
         val bookId = "dao-" + java.util.UUID.randomUUID()
         val book = requireNotNull(card.characterBook).copy(id = bookId, name = bookId)
@@ -89,9 +116,12 @@ class MvuRuntimeTest {
         // The compact worldbook API reads the store, independently of the context snapshot.
         graph.dataStore.saveWorldBook(book)
         try {
-            host.load(ExtensionManifest(id=id,permissions=setOf(ExtensionPermission.Storage)),
+            val handle = host.load(ExtensionManifest(id = id, permissions = setOf(ExtensionPermission.Storage),
+                characterScript = true, version = "character-card"),
                 CharacterTavernHelperScripts.buildIsolatedScriptSource(card))
-            val initial=host.evaluateRuntime(id,"getVariables({type:'message',message_id:0}).stat_data.主角.生命")
+            assertTrue(handle.loaded)
+            assertTrue(handle.scriptFailures.toString(), handle.scriptFailures.isEmpty())
+            val initial=runtime.evaluateRuntime(id,"getVariables({type:'message',message_id:0}).stat_data.主角.生命")
             assertEquals("100", initial)
             synchronized(lock) { chat.add(buildJsonObject {
                 put("name",card.name);put("is_user",false);put("swipe_id",0)
@@ -101,8 +131,8 @@ class MvuRuntimeTest {
             host.emit(ExtensionEvent("message_received",payload=buildJsonObject {
                 put("args",buildJsonArray { add(1);add("normal") })
             }))
-            assertEquals("85",host.evaluateRuntime(id,"getVariables({type:'message',message_id:1}).stat_data.主角.生命"))
-            assertEquals("100",host.evaluateRuntime(id,"getVariables({type:'message',message_id:0}).stat_data.主角.生命"))
+            assertEquals("85",runtime.evaluateRuntime(id,"getVariables({type:'message',message_id:1}).stat_data.主角.生命"))
+            assertEquals("100",runtime.evaluateRuntime(id,"getVariables({type:'message',message_id:0}).stat_data.主角.生命"))
         } finally {
             try { host.unload(id) } finally { graph.dataStore.deleteWorldBook(bookId) }
         }

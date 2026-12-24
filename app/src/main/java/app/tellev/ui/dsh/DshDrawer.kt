@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -306,14 +309,16 @@ private fun DshSessionRow(
             color = Dsh.textTertiary,
         )
         Spacer(Modifier.width(4.dp))
-        // Deletion is confirmed by the caller.
-        Box(
-            Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
+        // Label the button itself so accessibility actions target the click handler
+        // even when the drawer is moving. The caller still confirms deletion.
+        val deleteLabel = stringResource(R.string.chat_delete_session)
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(40.dp).semantics { contentDescription = deleteLabel },
         ) {
             Icon(
                 Icons.Default.Delete,
-                contentDescription = stringResource(R.string.chat_delete_session),
+                contentDescription = null,
                 tint = Dsh.textTertiary,
                 modifier = Modifier.size(16.dp),
             )

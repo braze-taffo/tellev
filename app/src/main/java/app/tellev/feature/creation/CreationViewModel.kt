@@ -9,13 +9,17 @@ import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.CharacterCastBinding
 import app.tellev.core.model.CharacterSummary
 import app.tellev.core.model.WorldBook
+import app.tellev.core.plugin.PluginException
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPermission
+import app.tellev.core.plugin.builtin.CreationPlugin
+import app.tellev.core.plugin.builtin.withCreationLifetime
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
-import app.tellev.core.storage.CharacterExporter
-import app.tellev.core.storage.CharacterImporter
 import app.tellev.core.storage.FileStDataStore
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.storage.codec.WorldBookCodec
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,8 +39,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.io.File
-import java.util.UUID
 
 data class CreationUiState(
     val sessions: List<CreationSessionSummary> = emptyList(),
@@ -75,12 +77,17 @@ internal fun worldBookExportBytes(book: WorldBook): ByteArray {
 }
 
 class CreationViewModel(
-    private val repository: CreationRepository,
+    repository: CreationRepository,
     private val store: StDataStore,
     secrets: SecretStore,
     providers: ProviderRegistry,
+    private val pluginHub: PluginHub? = null,
+    actingPluginId: String = CreationPlugin.ID,
+    actingChain: List<String> = emptyList(),
 ) : ViewModel() {
-    private val engine = CreationEngine(secrets, providers)
+    private val access = CreationAccess(pluginHub, actingPluginId, actingChain)
+    private val repository = if (pluginHub == null) repository else repository.forEditor(access::checkDraft)
+    private val engine = CreationEngine(secrets, providers, pluginHub, access.actor, access.ancestors)
     private val writeMutex = Mutex()
     private val _state = MutableStateFlow(CreationUiState())
     val state: StateFlow<CreationUiState> = _state.asStateFlow()
@@ -123,8 +130,21 @@ class CreationViewModel(
         }
     }
 
+    internal fun requireFiles(writingDraft: Boolean) {
+        access.checkDraft(writingDraft)
+        access.requireAccess(PluginPermission.FILES)
+    }
+
+    private fun canEdit(): Boolean = try {
+        access.checkDraft(writing = true)
+        true
+    } catch (e: PluginException) {
+        fail(e)
+        false
+    }
+
     fun start(kind: CreationKind) {
-        if (_state.value.busy) return
+        if (_state.value.busy || !canEdit()) return
         flushBeforeLeavingDraft()
         val session = CreationSession(kind = kind, allowAgentLoreEdits = kind == CreationKind.WorldBook)
         _state.update { it.copy(current = session, coverPreviewPng = null, error = null, info = null, extractionProgress = "", operationLabel = "", modelPhase = "", liveReasoning = "", liveOutput = "", liveAssistantMessage = "", operationStartedAtMillis = 0, modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "", toolEvents = emptyList(), pendingQuestion = null) }
@@ -160,6 +180,7 @@ class CreationViewModel(
         if (_state.value.busy || cardId.isBlank()) return@launch
         _state.update { it.copy(busy = true, current = null, coverPreviewPng = null, error = null, info = null, extractionProgress = "", operationLabel = UiStrings.get(S.crvm_op_read_card), modelPhase = UiStrings.get(S.crvm_phase_reading_card), liveReasoning = "", liveOutput = "", liveAssistantMessage = "", operationStartedAtMillis = System.currentTimeMillis(), modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "", toolEvents = emptyList(), pendingQuestion = null) }
         try {
+            access.requireAccess(PluginPermission.CREATION_WRITE, PluginPermission.CHARACTER_READ)
             flushPendingPersist()
             val session = CreationSession.fromCharacter(store.readCharacter(cardId))
             _state.update { it.copy(current = session, modelPhase = UiStrings.get(S.crvm_phase_card_loaded)) }
@@ -178,6 +199,7 @@ class CreationViewModel(
         if (_state.value.busy || cardId.isBlank()) return@launch
         _state.update { it.copy(busy = true, current = null, coverPreviewPng = null, error = null, info = null, extractionProgress = "", operationLabel = UiStrings.get(S.crvm_op_read_card), modelPhase = UiStrings.get(S.crvm_phase_reading_card), liveReasoning = "", liveOutput = "", liveAssistantMessage = "", operationStartedAtMillis = System.currentTimeMillis(), modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "", toolEvents = emptyList(), pendingQuestion = null) }
         try {
+            access.requireAccess(PluginPermission.CREATION_WRITE, PluginPermission.CHARACTER_READ)
             flushPendingPersist()
             val session = CreationSession.worldBookFromCharacter(store.readCharacter(cardId))
             _state.update { it.copy(current = session, modelPhase = UiStrings.get(S.crvm_phase_source_card_loaded)) }
@@ -196,6 +218,7 @@ class CreationViewModel(
         if (_state.value.busy || bookId.isBlank()) return@launch
         _state.update { it.copy(busy = true, current = null, coverPreviewPng = null, error = null, info = null, extractionProgress = "", operationLabel = UiStrings.get(S.crvm_op_read_worldbook), modelPhase = UiStrings.get(S.crvm_phase_reading_worldbook), liveReasoning = "", liveOutput = "", liveAssistantMessage = "", operationStartedAtMillis = System.currentTimeMillis(), modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "", toolEvents = emptyList(), pendingQuestion = null) }
         try {
+            access.requireAccess(PluginPermission.CREATION_WRITE, PluginPermission.WORLDBOOK_READ)
             flushPendingPersist()
             val session = CreationSession.fromWorldBook(store.readWorldBook(bookId))
             _state.update { it.copy(current = session, modelPhase = UiStrings.get(S.crvm_phase_worldbook_loaded)) }
@@ -247,6 +270,7 @@ class CreationViewModel(
         val drafts = repository.list().filter { it.kind == CreationKind.WorldBook && it.id != _state.value.current?.id }.map {
             CreationWorldBookSource(it.id, it.worldName, it.loreCount, fromDraft = true)
         }
+        access.requireAccess(PluginPermission.WORLDBOOK_READ)
         val saved = store.listWorldBookSummaries().map {
             CreationWorldBookSource(it.id, it.name, it.entryCount, fromDraft = false)
         }
@@ -272,6 +296,7 @@ class CreationViewModel(
         try {
             flushPendingPersist()
             val loaded = sources.distinctBy { "${it.fromDraft}:${it.id}" }.map { source ->
+                if (!source.fromDraft) access.requireAccess(PluginPermission.WORLDBOOK_READ)
                 val key = "${source.fromDraft}:${source.id}"
                 val book = try { if (source.fromDraft) {
                 // Wait for earlier editor writes before reading the chosen draft.
@@ -327,6 +352,7 @@ class CreationViewModel(
     }
 
     fun embedReferenceWorldBook() {
+        if (!canEdit()) return
         val current = _state.value.current ?: return
         if (_state.value.busy || current.kind != CreationKind.Character || current.referenceBook == null) return
         val next = current.embedReferenceBooks()
@@ -335,6 +361,7 @@ class CreationViewModel(
     }
 
     fun setAgentLoreEdits(allowed: Boolean) {
+        if (!canEdit()) return
         val current = _state.value.current ?: return
         if (_state.value.busy || current.kind != CreationKind.Character) return
         val next = current.copy(allowAgentLoreEdits = allowed, updatedAt = System.currentTimeMillis())
@@ -342,7 +369,10 @@ class CreationViewModel(
         persist(next)
     }
 
-    suspend fun castSources(): List<CharacterSummary> = store.listCharacters()
+    suspend fun castSources(): List<CharacterSummary> {
+        access.requireAccess(PluginPermission.CHARACTER_READ)
+        return store.listCharacters()
+    }
 
     fun associateCast(ids: List<String>) = viewModelScope.launch {
         val current = _state.value.current ?: return@launch
@@ -350,8 +380,10 @@ class CreationViewModel(
         _state.update { it.copy(busy = true, error = null) }
         try {
             flushPendingPersist()
+            access.requireAccess(PluginPermission.CHARACTER_READ, PluginPermission.CREATION_WRITE)
             val fallback = current.castMembers()
             val members = ids.distinct().filterNot { it == current.savedArtifactId }.map { id ->
+                access.requireAccess(PluginPermission.CHARACTER_READ)
                 try { store.readCharacter(id) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { fallback.firstOrNull { it.id == id } ?: throw error }
@@ -371,7 +403,12 @@ class CreationViewModel(
         finally { _state.update { it.copy(busy = false) } }
     }
 
+    private suspend fun <T> authoring(block: suspend () -> T): T =
+        if (pluginHub == null) block()
+        else withCreationLifetime(pluginHub, access.actor, nativeUi = true, callerChain = access.ancestors, block = block)
+
     fun send(text: String) {
+        if (!canEdit()) return
         // A typed reply resumes the waiting ask_user call inside this turn.
         if (_state.value.pendingQuestion != null) {
             answerAgentQuestion(text)
@@ -393,33 +430,36 @@ class CreationViewModel(
             try {
                 flushPendingPersist()
                 write(withUser)
-                val reply = engine.converse(
-                    session, text.trim(), ::showModelProgress,
-                    onCheckpoint = { working ->
-                        val checkpoint = working.copy(
-                            turns = withUser.turns,
-                            partialTurnSaved = true,
-                            updatedAt = System.currentTimeMillis(),
-                        )
-                        // Finish the atomic checkpoint even if Stop arrives during disk I/O.
-                        withContext(NonCancellable) { write(checkpoint) }
-                        _state.update { it.copy(current = checkpoint) }
-                    },
-                    onToolEvent = { event ->
-                        _state.update { it.copy(toolEvents = it.toolEvents + event) }
-                    },
-                    onAskUser = { question ->
-                        val deferred = CompletableDeferred<String>()
-                        askAnswer = deferred
-                        _state.update { it.copy(pendingQuestion = question) }
-                        try {
-                            deferred.await()
-                        } finally {
-                            askAnswer = null
-                            _state.update { it.copy(pendingQuestion = null) }
-                        }
-                    },
-                )
+                // Persist the user's turn even when a disabled provider or revoked grant blocks generation.
+                val reply = authoring {
+                    engine.converse(
+                        session, text.trim(), ::showModelProgress,
+                        onCheckpoint = { working ->
+                            val checkpoint = working.copy(
+                                turns = withUser.turns,
+                                partialTurnSaved = true,
+                                updatedAt = System.currentTimeMillis(),
+                            )
+                            // Finish the atomic checkpoint even if Stop arrives during disk I/O.
+                            withContext(NonCancellable) { write(checkpoint) }
+                            _state.update { it.copy(current = checkpoint) }
+                        },
+                        onToolEvent = { event ->
+                            _state.update { it.copy(toolEvents = it.toolEvents + event) }
+                        },
+                        onAskUser = { question ->
+                            val deferred = CompletableDeferred<String>()
+                            askAnswer = deferred
+                            _state.update { it.copy(pendingQuestion = question) }
+                            try {
+                                deferred.await()
+                            } finally {
+                                askAnswer = null
+                                _state.update { it.copy(pendingQuestion = null) }
+                            }
+                        },
+                    )
+                }
                 _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_verify_save)) }
                 val next = reply.session.copy(
                     turns = withUser.turns + CreationTurn(
@@ -446,6 +486,7 @@ class CreationViewModel(
     }
 
     fun retry() {
+        if (!canEdit()) return
         val session = _state.value.current ?: return
         if (_state.value.busy || session.partialTurnSaved || session.turns.lastOrNull()?.role != "user") return
         val last = session.turns.last().text
@@ -455,6 +496,7 @@ class CreationViewModel(
     }
 
     fun setSource(name: String, text: String) {
+        if (!canEdit()) return
         val session = _state.value.current ?: return
         if (_state.value.busy || text.isBlank()) return
         if (text.length > 4_000_000) {
@@ -488,90 +530,99 @@ class CreationViewModel(
     }
 
     fun extractSource() {
+        if (!canEdit()) return
         val starting = _state.value.current ?: return
         if (_state.value.busy || starting.sourceLength == 0) return
         generationJob = viewModelScope.launch {
-            _state.update { it.copy(
-                busy = true, error = null, operationLabel = UiStrings.get(S.crvm_op_extract),
-                modelPhase = UiStrings.get(S.crvm_phase_reading_source), liveReasoning = "", liveOutput = "", liveAssistantMessage = "",
-                operationStartedAtMillis = System.currentTimeMillis(), modelElapsedMillis = 0,
-                firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "",
-            ) }
-            var current = starting
-            var lastPersisted = starting
             try {
-                flushPendingPersist()
-                val source = repository.readSource(starting.id, starting.sourceSha256)
-                require(source.length == starting.sourceLength) { UiStrings.get(S.crvm_error_source_length_mismatch) }
-                var dirtyChunks = 0
-                var lastCheckpointAt = System.currentTimeMillis()
-                val chunkCount = countSourceChunks(source, starting.sourceCursor)
-                var chunkNumber = chunkCount.completed
-                while (true) {
-                    val chunk = nextSourceChunk(source, current.sourceCursor) ?: break
-                    chunkNumber++
+                authoring { extractSourceChunks(starting) }
+            } catch (unavailable: PluginException) {
+                fail(unavailable)
+            }
+        }
+    }
+
+    private suspend fun extractSourceChunks(starting: CreationSession) {
+        _state.update { it.copy(
+            busy = true, error = null, operationLabel = UiStrings.get(S.crvm_op_extract),
+            modelPhase = UiStrings.get(S.crvm_phase_reading_source), liveReasoning = "", liveOutput = "", liveAssistantMessage = "",
+            operationStartedAtMillis = System.currentTimeMillis(), modelElapsedMillis = 0,
+            firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0, providerLabel = "",
+        ) }
+        var current = starting
+        var lastPersisted = starting
+        try {
+            flushPendingPersist()
+            val source = repository.readSource(starting.id, starting.sourceSha256)
+            require(source.length == starting.sourceLength) { UiStrings.get(S.crvm_error_source_length_mismatch) }
+            var dirtyChunks = 0
+            var lastCheckpointAt = System.currentTimeMillis()
+            val chunkCount = countSourceChunks(source, starting.sourceCursor)
+            var chunkNumber = chunkCount.completed
+            while (true) {
+                val chunk = nextSourceChunk(source, current.sourceCursor) ?: break
+                chunkNumber++
+                _state.update { it.copy(
+                    extractionProgress = UiStrings.get(S.crvm_extract_progress_chunk,
+                        chunkNumber, chunkCount.total, chunk.start, chunk.end, source.length, lastPersisted.sourceCursor),
+                    modelPhase = UiStrings.get(S.crvm_phase_extract_chunk, chunkNumber),
+                    liveReasoning = "", liveOutput = "", liveAssistantMessage = "",
+                    modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0,
+                ) }
+                val reply = engine.extractChunk(chunk, starting.sourceName, ::showModelProgress)
+                _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_verify_chunk, chunkNumber)) }
+                val proposed = reply.lore.orEmpty()
+                val verified = verifiedLoreFromChunk(chunk, proposed, starting.sourceName, starting.sourceSha256)
+                val rejected = proposed.size - verified.size
+                current = current.copy(
+                    lore = mergeExtractedLore(current.lore, verified),
+                    worldName = current.worldName.ifBlank { reply.worldName.orEmpty() },
+                    sourceCursor = chunk.end,
+                    turns = current.turns + CreationTurn(
+                        "agent",
+                        "已提炼 ${chunk.end}/${source.length} 字符，新增 ${verified.size} 条；${rejected} 条因缺少可定位原文证据而未加入。",
+                    ),
+                    updatedAt = System.currentTimeMillis(),
+                )
+                _state.update { it.copy(current = current) }
+                dirtyChunks++
+                if (dirtyChunks >= 5 || System.currentTimeMillis() - lastCheckpointAt >= 3_000L) {
+                    withContext(NonCancellable) {
+                        write(current)
+                        lastPersisted = current
+                    }
+                    dirtyChunks = 0
+                    lastCheckpointAt = System.currentTimeMillis()
                     _state.update { it.copy(
-                        extractionProgress = UiStrings.get(S.crvm_extract_progress_chunk,
-                            chunkNumber, chunkCount.total, chunk.start, chunk.end, source.length, lastPersisted.sourceCursor),
-                        modelPhase = UiStrings.get(S.crvm_phase_extract_chunk, chunkNumber),
-                        liveReasoning = "", liveOutput = "", liveAssistantMessage = "",
-                        modelElapsedMillis = 0, firstDeltaMillis = null, lastDeltaMillis = null, deltaCount = 0,
+                        extractionProgress = UiStrings.get(S.crvm_extract_progress_saved,
+                            lastPersisted.sourceCursor, source.length, lastPersisted.lore.size),
+                        modelPhase = UiStrings.get(S.crvm_phase_chunk_saved, chunkNumber),
                     ) }
-                    val reply = engine.extractChunk(chunk, starting.sourceName, ::showModelProgress)
-                    _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_verify_chunk, chunkNumber)) }
-                    val proposed = reply.lore.orEmpty()
-                    val verified = verifiedLoreFromChunk(chunk, proposed, starting.sourceName, starting.sourceSha256)
-                    val rejected = proposed.size - verified.size
-                    current = current.copy(
-                        lore = mergeExtractedLore(current.lore, verified),
-                        worldName = current.worldName.ifBlank { reply.worldName.orEmpty() },
-                        sourceCursor = chunk.end,
-                        turns = current.turns + CreationTurn(
-                            "agent",
-                            "已提炼 ${chunk.end}/${source.length} 字符，新增 ${verified.size} 条；${rejected} 条因缺少可定位原文证据而未加入。",
-                        ),
-                        updatedAt = System.currentTimeMillis(),
-                    )
-                    _state.update { it.copy(current = current) }
-                    dirtyChunks++
-                    if (dirtyChunks >= 5 || System.currentTimeMillis() - lastCheckpointAt >= 3_000L) {
-                        withContext(NonCancellable) {
-                            write(current)
-                            lastPersisted = current
-                        }
-                        dirtyChunks = 0
-                        lastCheckpointAt = System.currentTimeMillis()
-                        _state.update { it.copy(
-                            extractionProgress = UiStrings.get(S.crvm_extract_progress_saved,
-                                lastPersisted.sourceCursor, source.length, lastPersisted.lore.size),
-                            modelPhase = UiStrings.get(S.crvm_phase_chunk_saved, chunkNumber),
-                        ) }
+                }
+            }
+            _state.update { it.copy(info = UiStrings.get(S.crvm_extract_done), modelPhase = UiStrings.get(S.crvm_phase_extract_done)) }
+        } catch (e: CancellationException) {
+            _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_extract_stopped)) }
+            throw e
+        } catch (e: Exception) {
+            fail(e)
+            _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_extract_interrupted)) }
+        } finally {
+            try {
+                if (current !== lastPersisted) {
+                    withContext(NonCancellable) {
+                        write(current)
+                        _state.update { it.copy(extractionProgress = UiStrings.get(S.crvm_extract_progress_saved,
+                            current.sourceCursor, current.sourceLength, current.lore.size)) }
                     }
                 }
-                _state.update { it.copy(info = UiStrings.get(S.crvm_extract_done), modelPhase = UiStrings.get(S.crvm_phase_extract_done)) }
-            } catch (e: CancellationException) {
-                _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_extract_stopped)) }
-                throw e
             } catch (e: Exception) {
+                persist(current)
                 fail(e)
-                _state.update { it.copy(modelPhase = UiStrings.get(S.crvm_phase_extract_interrupted)) }
+                _state.update { it.copy(info = null, modelPhase = UiStrings.get(S.crvm_phase_extract_interrupted)) }
             } finally {
-                try {
-                    if (current !== lastPersisted) {
-                        withContext(NonCancellable) {
-                            write(current)
-                            _state.update { it.copy(extractionProgress = UiStrings.get(S.crvm_extract_progress_saved,
-                                current.sourceCursor, current.sourceLength, current.lore.size)) }
-                        }
-                    }
-                } catch (e: Exception) {
-                    persist(current)
-                    fail(e)
-                    _state.update { it.copy(info = null, modelPhase = UiStrings.get(S.crvm_phase_extract_interrupted)) }
-                } finally {
-                    _state.update { it.copy(busy = false) }
-                    if (current !== starting) refresh()
-                }
+                _state.update { it.copy(busy = false) }
+                if (current !== starting) refresh()
             }
         }
     }
@@ -588,6 +639,7 @@ class CreationViewModel(
     }
 
     fun editCard(edit: (CharacterDraft) -> CharacterDraft) {
+        if (!canEdit()) return
         if (_state.value.busy) return
         _state.update { state -> state.copy(
             current = state.current?.let { it.copy(card = edit(it.card), updatedAt = System.currentTimeMillis()) },
@@ -597,6 +649,7 @@ class CreationViewModel(
     }
 
     fun setCoverPng(pngBytes: ByteArray) {
+        if (!canEdit()) return
         val session = _state.value.current ?: return
         if (session.kind != CreationKind.Character || _state.value.busy) return
         viewModelScope.launch {
@@ -620,35 +673,19 @@ class CreationViewModel(
     }
 
     suspend fun exportCharacter(format: CharacterExportFormat): ByteArray {
+        requireFiles(writingDraft = false)
         val session = withContext(Dispatchers.Main.immediate) {
             val current = _state.value.current ?: error(UiStrings.get(S.crvm_error_open_card_draft_first))
             require(current.kind == CreationKind.Character && !_state.value.busy) { UiStrings.get(S.crvm_error_cannot_export_card) }
             flushPendingPersist()
             current
         }
-        return withContext(Dispatchers.IO) { characterExportBytes(session, format) }
-    }
-
-    private suspend fun characterExportBytes(session: CreationSession, format: CharacterExportFormat): ByteArray {
-        val card = checkedCharacterCard(session)
-        val exporter = CharacterExporter()
-        return when (format) {
-            CharacterExportFormat.Json -> exporter.exportToJson(card).toByteArray(Charsets.UTF_8)
-            CharacterExportFormat.Png -> {
-                require(session.coverSha256.isNotBlank()) { UiStrings.get(S.crvm_error_cover_required_for_png) }
-                val cover = repository.readCover(session.id, session.coverSha256)
-                exporter.exportToPng(card, cover).also { bytes ->
-                    val imported = CharacterImporter().importFromBytes(bytes, "character.png")
-                    require(imported.name == card.name && imported.firstMessage == card.firstMessage) {
-                        UiStrings.get(S.crvm_error_png_export_roundtrip)
-                    }
-                }
-            }
-        }
+        return withContext(Dispatchers.IO) { repository.characterExportBytes(session, format) }
     }
 
     /** Export the draft as a standalone SillyTavern world book JSON file. */
     suspend fun exportWorldBook(): ByteArray {
+        requireFiles(writingDraft = false)
         val session = withContext(Dispatchers.Main.immediate) {
             val current = _state.value.current ?: error(UiStrings.get(S.crvm_error_open_worldbook_draft_first))
             // Both draft kinds can export their world-book entries.
@@ -660,12 +697,14 @@ class CreationViewModel(
     }
 
     fun editWorldName(name: String) {
+        if (!canEdit()) return
         if (_state.value.busy) return
         _state.update { it.copy(current = it.current?.copy(worldName = name, updatedAt = System.currentTimeMillis()), info = null) }
         persist(_state.value.current)
     }
 
     fun editLore(index: Int, entry: LoreDraft?) {
+        if (!canEdit()) return
         if (_state.value.busy) return
         _state.update { state ->
             val session = state.current ?: return@update state
@@ -680,38 +719,21 @@ class CreationViewModel(
     }
 
     fun saveArtifact(onSaved: (CreationKind, String) -> Unit) {
+        if (!canEdit()) return
         val session = _state.value.current ?: return
         if (_state.value.busy) return
         generationJob = viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             try {
                 flushPendingPersist()
-                val prepared = if (session.savedArtifactId.isBlank()) session.copy(
-                    savedArtifactId = "${if (session.kind == CreationKind.Character) "char" else "wb"}_${UUID.randomUUID()}",
-                ) else session
+                val writePermission = if (session.kind == CreationKind.Character) PluginPermission.CHARACTER_WRITE
+                    else PluginPermission.WORLDBOOK_WRITE
+                access.requireAccess(PluginPermission.CREATION_WRITE, writePermission)
+                val prepared = session.withArtifactId()
                 write(prepared)
                 _state.update { it.copy(current = prepared) }
-                val id = if (prepared.kind == CreationKind.Character) {
-                    val card = checkedCharacterCard(prepared)
-                    val json = CharacterExporter().exportToJson(card)
-                    val imported = CharacterImporter().importFromJson(json)
-                    require(imported.name == card.name && imported.firstMessage == card.firstMessage) {
-                        UiStrings.get(S.crvm_error_card_export_roundtrip)
-                    }
-                    if (prepared.coverSha256.isNotBlank()) {
-                        val cover = repository.readCover(prepared.id, prepared.coverSha256)
-                        val png = CharacterExporter().exportToPng(card, cover)
-                        val pngCard = CharacterImporter().importFromBytes(png, "character.png")
-                        require(pngCard.name == card.name && pngCard.firstMessage == card.firstMessage) {
-                            UiStrings.get(S.crvm_error_cover_card_roundtrip)
-                        }
-                        store.importCharacter(card, cover, "character.png")
-                    } else store.saveCharacter(card)
-                    card.id
-                } else {
-                    val book = checkedWorldBook(prepared)
-                    store.saveWorldBook(book)
-                    book.id
+                val id = repository.publishArtifact(prepared, store) {
+                    access.requireAccess(PluginPermission.CREATION_WRITE, writePermission)
                 }
                 val next = prepared.copy(savedArtifactId = id, updatedAt = System.currentTimeMillis())
                 write(next)
@@ -733,26 +755,6 @@ class CreationViewModel(
     fun showError(message: String) { _state.update { it.copy(error = message) } }
 
     fun showInfo(message: String) { _state.update { it.copy(info = message, error = null) } }
-
-    private fun checkedCharacterCard(session: CreationSession): CharacterCard {
-        require(session.card.name.isNotBlank()) { UiStrings.get(S.crvm_error_name_required) }
-        require(session.lore.all { it.content.isNotBlank() && (it.constant || it.keys.any(String::isNotBlank)) }) {
-            UiStrings.get(S.crvm_error_lore_empty)
-        }
-        val issues = portableFrontendIssues(session.card.frontendHtml)
-        require(issues.isEmpty()) { UiStrings.get(S.crvm_error_frontend_portable, issues.joinToString()) }
-        return session.toCharacterCard()
-    }
-
-    private fun checkedWorldBook(session: CreationSession): WorldBook {
-        require(session.worldName.isNotBlank() && session.lore.isNotEmpty()) {
-            UiStrings.get(S.crvm_error_worldbook_required)
-        }
-        require(session.lore.all { it.content.isNotBlank() && (it.constant || it.keys.any(String::isNotBlank)) }) {
-            UiStrings.get(S.crvm_error_lore_empty)
-        }
-        return session.toWorldBook()
-    }
 
     private fun persist(session: CreationSession?) {
         if (session == null) return
@@ -840,6 +842,9 @@ class CreationViewModelFactory(
     private val store: StDataStore,
     private val secrets: SecretStore,
     private val providers: ProviderRegistry,
+    private val pluginHub: PluginHub? = null,
+    private val actingPluginId: String = CreationPlugin.ID,
+    private val actingChain: List<String> = emptyList(),
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = CreationViewModel(
@@ -847,5 +852,8 @@ class CreationViewModelFactory(
         store = store,
         secrets = secrets,
         providers = providers,
+        pluginHub = pluginHub,
+        actingPluginId = actingPluginId,
+        actingChain = actingChain,
     ) as T
 }

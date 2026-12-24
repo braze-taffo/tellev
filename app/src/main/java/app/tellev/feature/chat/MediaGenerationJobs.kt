@@ -1,5 +1,6 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.plugin.capabilities.RoutedMediaGenerator
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.MediaGenSettingsStore
@@ -25,7 +26,7 @@ internal class MediaGenerationJobs(
     private val settingsStore: MediaGenSettingsStore,
     private val scope: CoroutineScope,
     private val queue: MediaGenerationQueue,
-    private val runner: MediaGenerationRunner,
+    private val runner: RoutedMediaGenerator,
 ) {
     private companion object {
         const val FAILED_PROMPTS_CAP = 200
@@ -68,6 +69,7 @@ internal class MediaGenerationJobs(
         if (_floorRegenBusy.value.contains(record.messageId)) return
         triggersFor(record.sessionId).processing.add(record.promptHash)
         triggers[record.sessionId]?.failures?.remove(record.promptHash)
+        val route = runner.selection(record.mediaType)
         scope.launch {
             val settings = settingsStore.load()
             val tagModified = record.rawPrompt.let {
@@ -78,21 +80,23 @@ internal class MediaGenerationJobs(
                 // overlay ([regeneratingIds]); the record only moves when the new one exists,
                 // so a failure loses nothing. Stays out of the queued/error-card flow.
                 _regeneratingIds.value = _regeneratingIds.value + record.id
-                queue.submit { executeRegenJob(record, tagModified) }
+                queue.submit { executeRegenJob(record, tagModified, route) }
             } else {
                 sessions.upsert(record.copy(status = MediaGenStatus.QUEUED, error = null))
-                enqueue(record, tagModified)
+                enqueue(record, tagModified, route)
             }
         }
     }
 
-    fun enqueue(record: MediaRecord, modifiedPrompt: String) {
+    fun enqueue(
+        record: MediaRecord, modifiedPrompt: String, route: RoutedMediaGenerator.Route? = runner.selection(record.mediaType),
+    ) {
         queue.submit {
-            executeJob(record, modifiedPrompt)
+            executeJob(record, modifiedPrompt, route)
         }
     }
 
-    private suspend fun executeJob(record: MediaRecord, modifiedPrompt: String) {
+    private suspend fun executeJob(record: MediaRecord, modifiedPrompt: String, route: RoutedMediaGenerator.Route?) {
         var working = record.copy(status = MediaGenStatus.GENERATING)
         try {
             if (!sessions.upsert(working)) return
@@ -100,7 +104,7 @@ internal class MediaGenerationJobs(
             // Re-read settings at job time: config edits made while queued apply immediately
             // (plugin `generateViaComfy` reads the active preset inside the task) — the runner
             // owns that whole pipeline: style pick → prompt assembly → upscale → adapter call.
-            val output = runner.generate(modifiedPrompt, record.mediaType)
+            val output = runner.generate(record.sessionId, modifiedPrompt, record.mediaType, route = route)
             working = working.copy(finalPrompt = output.finalPrompt, prefixName = output.prefixName)
 
             triggers[record.sessionId]?.failures?.remove(record.promptHash)
@@ -120,9 +124,12 @@ internal class MediaGenerationJobs(
      * but the record keeps its old image on failure and the old file is deleted once the new
      * one is in place. The outcome goes out through [regenEvents] for the chat snackbar.
      */
-    private suspend fun executeRegenJob(record: MediaRecord, modifiedPrompt: String) {
-        regenerateOne(record, modifiedPrompt, forceRandomSeed = false, emitEvent = true)
-        _regeneratingIds.value = _regeneratingIds.value - record.id
+    private suspend fun executeRegenJob(record: MediaRecord, modifiedPrompt: String, route: RoutedMediaGenerator.Route?) {
+        try {
+            regenerateOne(record, modifiedPrompt, forceRandomSeed = false, emitEvent = true, route = route)
+        } finally {
+            _regeneratingIds.value = _regeneratingIds.value - record.id
+        }
     }
 
     /**
@@ -136,10 +143,11 @@ internal class MediaGenerationJobs(
         modifiedPrompt: String,
         forceRandomSeed: Boolean,
         emitEvent: Boolean,
+        route: RoutedMediaGenerator.Route?,
     ): Boolean {
         try {
             if (sessions.isRemoved(record)) return false
-            val output = runner.generate(modifiedPrompt, record.mediaType, forceRandomSeed)
+            val output = runner.generate(record.sessionId, modifiedPrompt, record.mediaType, forceRandomSeed, route = route)
             val finished = done(record, output)
             if (!sessions.upsert(finished)) {
                 sessions.removeOutput(output)
@@ -172,6 +180,7 @@ internal class MediaGenerationJobs(
             it.messageId == messageId && it.status == MediaGenStatus.DONE && !it.relativePath.isNullOrBlank()
         }
         if (records.isEmpty()) return
+        val routes = records.associate { it.id to runner.selection(it.mediaType) }
         _floorRegenBusy.value = _floorRegenBusy.value + messageId
         queue.submit {
             var ok = 0
@@ -184,7 +193,7 @@ internal class MediaGenerationJobs(
                     val modified = MediaPromptPipeline
                         .injectCharacterTags(record.rawPrompt, settings.characterTags)
                         .modifiedPrompt
-                    if (regenerateOne(record, modified, forceRandomSeed = true, emitEvent = false)) ok++ else fail++
+                    if (regenerateOne(record, modified, forceRandomSeed = true, emitEvent = false, route = routes[record.id])) ok++ else fail++
                 }
             } finally {
                 _floorRegenBusy.value = _floorRegenBusy.value - messageId
@@ -213,8 +222,9 @@ internal class MediaGenerationJobs(
             mediaType = item.mediaType,
             createdAtMillis = System.currentTimeMillis(),
         )
+        val route = runner.selection(record.mediaType)
         scope.launch {
-            if (sessions.upsert(record, create = true)) enqueue(record, item.modifiedPrompt)
+            if (sessions.upsert(record, create = true)) enqueue(record, item.modifiedPrompt, route)
             else state.processing.remove(item.promptHash)
         }
     }

@@ -1,6 +1,5 @@
 package app.tellev.core.model
 
-import app.tellev.feature.chat.withRegeneratedSwipe
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test

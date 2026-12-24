@@ -1,0 +1,53 @@
+{
+  "id": "community.phone",
+  "name": "青邮 · 模拟微信",
+  "description": "管理联系人和会话、查看余额、处理模拟来电。可分别替换微信主页、横幅和来电页。",
+  "version": "1.1.0",
+  "minHostVersion": "1.7.3",
+  "ui": "index.html",
+  "provides": [
+    "social.wechat.ui",
+    "social.wechat.incoming.ui",
+    "social.wechat.banner.ui"
+  ],
+  "optional": [
+    "host.wechat",
+    "host.resources",
+    "host.panel",
+    "image.generate",
+    "llm.generate",
+    "social.wechat.wallet",
+    "social.wechat.call",
+    "social.wechat.proxy",
+    "social.wechat.sync",
+    "social.wechat.chat"
+  ],
+  "permissions": [
+    "ui.register",
+    "service.call",
+    "storage",
+    "service.replace",
+    "wechat.read",
+    "wechat.write",
+    "media",
+    "chat.read",
+    "prompt.modify",
+    "character.read",
+    "worldbook.read",
+    "preset.read",
+    "llm.invoke",
+    "network",
+    "settings.manage",
+    "provider.manage",
+    "secrets.manage",
+    "events",
+    "chat.write"
+  ],
+  "lifecycle": "on_demand",
+  "listens": [
+    "chat.session.changed",
+    "social.wechat.changed",
+    "social.wechat.wallet.changed",
+    "social.wechat.call.changed"
+  ]
+}

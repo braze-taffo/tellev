@@ -2,6 +2,8 @@ package app.tellev.feature.settings.controller
 
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
+import app.tellev.core.plugin.builtin.ModelDirectory
+import kotlinx.coroutines.CancellationException
 import app.tellev.core.provider.CustomProviderConfig
 import app.tellev.core.provider.OpenAiCompatibilitySettings
 import app.tellev.core.provider.ProviderConfig
@@ -38,6 +40,7 @@ internal class ProviderSettingsController(
     private val json: Json,
     private val scope: CoroutineScope,
     private val stateFlow: MutableStateFlow<SettingsUiState>,
+    private val directory: () -> ModelDirectory = { ModelDirectory(null, "") },
 ) {
     suspend fun loadConfigFields(
         selectedId: String,
@@ -251,37 +254,26 @@ internal class ProviderSettingsController(
         scope.launch {
             stateFlow.update { it.copy(isTesting = true, providerStatus = null, error = null) }
             try {
-                val adapter = providerRegistry.require(
-                    ProviderConfigPersistence.adapterIdFor(state.selectedProviderId)
-                )
-                val status = withContext(Dispatchers.IO) {
-                    adapter.checkStatus(config)
-                }
-                stateFlow.update {
-                    it.copy(
-                        isTesting = false,
-                        providerStatus = status,
-                    )
-                }
-
+                val source = directory()
+                val status = withContext(Dispatchers.IO) { source.status(providerRegistry, config) }
+                if (stateFlow.value.selectedProviderId != state.selectedProviderId) return@launch
+                stateFlow.update { it.copy(providerStatus = status, availableModels = emptyList()) }
                 if (status.available) {
-                    try {
-                        val models = withContext(Dispatchers.IO) {
-                            adapter.listModels(config)
-                        }
-                        stateFlow.update {
-                            it.copy(availableModels = models.map { m -> m.id })
-                        }
-                    } catch (_: Exception) {
+                    val models = withContext(Dispatchers.IO) { source.models(providerRegistry, config) }
+                    stateFlow.update { current ->
+                        if (current.selectedProviderId != state.selectedProviderId) current
+                        else current.copy(availableModels = models.map { it.id })
                     }
                 }
-            } catch (e: Exception) {
-                stateFlow.update {
-                    it.copy(
-                        isTesting = false,
-                        error = UiStrings.get(S.provctl_test_failed, e.message),
-                    )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                stateFlow.update { current ->
+                    if (current.selectedProviderId != state.selectedProviderId) current
+                    else current.copy(error = UiStrings.get(S.provctl_test_failed, failure.message))
                 }
+            } finally {
+                stateFlow.update { it.copy(isTesting = false) }
             }
         }
     }

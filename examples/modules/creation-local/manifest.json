@@ -1,0 +1,11 @@
+{
+  "id": "community.creation-local",
+  "name": "创作离线测试",
+  "version": "1.0.0",
+  "description": "验证制卡与世界书生成接管。只生成确定性的测试回复，不联网。",
+  "main": "main.js",
+  "permissions": ["service.replace"],
+  "provides": ["creation.generate"],
+  "serviceSpecs": [{"name": "creation.generate", "streaming": true}],
+  "lifecycle": "on_demand"
+}

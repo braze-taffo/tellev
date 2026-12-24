@@ -2,6 +2,7 @@ package app.tellev.feature.chat
 
 import app.tellev.core.extension.CommitReceipt
 import app.tellev.core.extension.ExtensionHost
+import app.tellev.core.plugin.builtin.StCompatPlugins
 import app.tellev.core.extension.MutationRequest
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.extension.RuntimeWriteCoordinator
@@ -37,6 +38,8 @@ internal class ChatSessionRuntime(
     private val onSessionError: ((sessionId: String, error: String) -> Unit)? = null,
     private val onSessionRecovered: ((sessionId: String, truth: ChatSession) -> Unit)? = null,
 ) {
+    var onMessagesCommitted: ((ChatSession, ChatSession) -> Unit)? = null
+
     val sessionWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val sessionWriteLock = Any()
     val sessionTransitions = Mutex()
@@ -61,16 +64,33 @@ internal class ChatSessionRuntime(
         base: ChatSession,
         desired: ChatSession,
         onSessionUpdated: (ChatSession) -> Unit,
+    ): Deferred<CommitReceipt> = queueMutation(base, desired, onSessionUpdated, onMessagesCommitted)
+
+    // Generation owns its saved event. In particular, a reply can have a durable
+    // original followed by one post-processing write, but listeners see only the final reply.
+    suspend fun persistGeneration(
+        base: ChatSession,
+        desired: ChatSession,
+        onSessionUpdated: (ChatSession) -> Unit,
+    ) {
+        queueMutation(base, desired, onSessionUpdated, null).await()
+    }
+
+    private fun queueMutation(
+        base: ChatSession,
+        desired: ChatSession,
+        onSessionUpdated: (ChatSession) -> Unit,
+        onCommitted: ((ChatSession, ChatSession) -> Unit)?,
     ): Deferred<CommitReceipt> {
         if (!isOwnerPoisoned(StorageOwner("chat", base.id))) {
-            return submitSessionWrite(base, desired, onSessionUpdated)
+            return submitSessionWrite(base, desired, onSessionUpdated, onCommitted)
         }
         // Degraded path: a previous write failed and the owner is poisoned. Re-arm it
         // from disk truth first, then submit against that state. Acceptance of the new
         // write happens after recovery instead of synchronously — only on this path.
         return sessionWriteScope.async {
             recoverPoisonedWrites()
-            submitSessionWrite(base, desired, onSessionUpdated).await()
+            submitSessionWrite(base, desired, onSessionUpdated, onCommitted).await()
         }
     }
 
@@ -114,6 +134,7 @@ internal class ChatSessionRuntime(
         base: ChatSession,
         desired: ChatSession,
         onSessionUpdated: (ChatSession) -> Unit,
+        onCommitted: ((ChatSession, ChatSession) -> Unit)?,
     ): Deferred<CommitReceipt> {
         val job = synchronized(sessionWriteLock) {
             val token = requireNotNull(runtimeToken) { "会话写入环境尚未初始化" }
@@ -130,6 +151,8 @@ internal class ChatSessionRuntime(
             )
             val accepted = sessionWrites.submit(request, persistOperation = { write, next ->
                 val committed = dataStore.commitChatMutation(previous.value, next, write.baseRevision, write.operationId)
+                // Event delivery can never turn a successful disk commit into a failed write.
+                if (onCommitted != null) runCatching { onCommitted(previous.value, next) }
                 CommitReceipt(write.operationId, committed.storageRevision, true)
             }) { current ->
                 applyChatSessionMutation(base, desired, current).copy(storageRevision = previous.revision + 1)
@@ -252,7 +275,9 @@ internal class ChatSessionRuntime(
     fun onCleared(
         extensionHost: ExtensionHost,
         loadedCharacterScriptExtensionId: String?,
-        expectedScriptCapability: String? = loadedCharacterScriptExtensionId?.let { extensionHost.capabilityToken(it) },
+        expectedScriptCapability: String? = loadedCharacterScriptExtensionId?.let {
+            if (extensionHost is StCompatPlugins) extensionHost.owner(it) else extensionHost.capabilityToken(it)
+        },
         onError: (String) -> Unit,
     ) {
         val token = runtimeToken
@@ -261,8 +286,9 @@ internal class ChatSessionRuntime(
         token?.let { sessionWrites.revoke(it) }
         sessionWriteScope.launch {
             try {
-                if (scriptOwner != null && scriptCapability != null && extensionHost.capabilityToken(scriptOwner) == scriptCapability) {
-                    extensionHost.unload(scriptOwner)
+                if (scriptOwner != null && scriptCapability != null) {
+                    if (extensionHost is StCompatPlugins) extensionHost.release(scriptOwner, scriptCapability)
+                    else if (extensionHost.capabilityToken(scriptOwner) == scriptCapability) extensionHost.unload(scriptOwner)
                 }
                 token?.let {
                     try {

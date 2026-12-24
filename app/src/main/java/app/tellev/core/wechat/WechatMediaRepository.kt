@@ -61,7 +61,7 @@ internal class WechatMediaRepository(
         val candidates = mutableSetOf<String>()
         for ((owner, selection) in grouped) {
             val wanted = selection.mapTo(hashSetOf()) { it.source to it.path }
-            phones.update(owner) { document ->
+            phones.patch(owner) { document ->
                 val available = WechatMediaLibrary.collectAvatars(document) +
                     if (owner == id) WechatMediaLibrary.collectSession(document) else emptyList()
                 val found = available.filter { (it.source to it.path) in wanted }

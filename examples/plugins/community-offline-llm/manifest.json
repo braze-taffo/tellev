@@ -1,0 +1,28 @@
+{
+  "id": "community.offline-llm",
+  "name": "离线测试模型（明确标识）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "无需 API Key 的离线测试模型提供者，支持流式输出、思考过程与中途取消。所有输出均明确标注为离线测试响应。",
+  "category": "provider",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["llm.generate", "llm.models"],
+  "serviceSpecs": [
+    {
+      "name": "llm.generate",
+      "version": "1.0.0",
+      "description": "离线测试流式与非流式文本生成",
+      "streaming": true,
+      "replaceable": true
+    },
+    {
+      "name": "llm.models",
+      "version": "1.0.0",
+      "description": "离线测试模型列表",
+      "streaming": false
+    }
+  ],
+  "permissions": ["storage", "service.call", "service.replace"],
+  "lifecycle": "on_demand"
+}

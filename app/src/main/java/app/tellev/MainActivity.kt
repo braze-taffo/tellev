@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
-    private val graph: TellevGraph by lazy { TellevGraph.create(this) }
+    internal val graph: TellevGraph by lazy { TellevGraph.create(this) }
     private val characterImporter = CharacterImporter()
 
     override fun attachBaseContext(newBase: Context) {
@@ -39,16 +39,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            CompositionLocalProvider(LocalTellevGraph provides graph) {
-                val themeMode by graph.themeModeFlow.collectAsState()
+            CompositionLocalProvider(
+                LocalTellevGraph provides graph,
+                LocalPluginHub provides graph.pluginHub,
+            ) {
+                val theme = app.tellev.feature.plugins.rememberDisplayTheme(graph)
                 val interfaceStyle by graph.interfaceStyleFlow.collectAsState()
-                val themeAccent by graph.themeAccentFlow.collectAsState()
                 TellevTheme(
-                    darkTheme = themeMode.isDarkTheme(isSystemInDarkTheme()),
-                    accent = themeAccent,
+                    darkTheme = theme.mode.isDarkTheme(isSystemInDarkTheme()),
+                    accent = theme.accent,
                     interfaceStyle = interfaceStyle,
                 ) {
-                    TellevRoot()
+                    app.tellev.feature.plugins.PluginStartup(graph.pluginManager.permissionReview) { TellevRoot() }
                 }
             }
         }
@@ -62,6 +64,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleImportIntent(intent: Intent?) {
+        if (intent != null) {
+            val isRecoveryDeepLink = intent.data?.scheme == "tellev" && intent.data?.host == "recovery"
+            if (isRecoveryDeepLink || intent.getBooleanExtra("extra_recovery", false)) {
+                graph.pluginManager.enterRecoveryMode("通过启动参数进入原生故障恢复模式")
+                return
+            }
+        }
         val uri = intent?.importUri() ?: return
         lifecycleScope.launch {
             val result = runCatching {

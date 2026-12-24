@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>故事标记</title>
+<style>
+  :root { color-scheme: light dark; --ink: #372f47; --paper: #fbf8f1; --muted: #715f73; --accent: #704573; --rule: #ddcfc9 }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f7eadf; --paper: #201e2d; --muted: #d8bfcd; --accent: #ac789c; --rule: #4f4155 } }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 system-ui,sans-serif }
+  main { margin:auto; max-width:36rem; padding:clamp(18px,6vw,52px) }
+  header { display:flex; align-items:center; gap:14px; color:var(--muted); font-size:.85rem; letter-spacing:.15em }
+  header::after { content:""; flex:1; height:1px; background:var(--rule) }
+  h1 { font:600 clamp(25px,6vw,40px)/1.3 serif; margin:24px 0 10px }
+  p { color:var(--muted); overflow-wrap:anywhere; margin:8px 0 }
+  dl { margin:24px 0; display:grid; grid-template-columns:auto 1fr; border-top:1px solid var(--rule) }
+  dt,dd { border-bottom:1px solid var(--rule); padding:12px 0; margin:0 }
+  dt { font-family:monospace; padding-right:20px }
+  button { border:1px solid var(--accent); border-radius:9px; padding:11px 17px; font:inherit; color:var(--ink); background:transparent; margin:5px 6px 5px 0 }
+  #toggle { background:var(--accent); color:white }
+</style>
+</head>
+<body>
+<main>
+  <header>✦　故事标记</header>
+  <h1 id="status">正在读取章节…</h1>
+  <p id="source"></p>
+  <p id="mark"></p>
+  <dl>
+    <dt>[[scene]]</dt><dd>发送时变为【场景】</dd>
+    <dt>[[pause]]</dt><dd>正则处理后变为 ……</dd>
+    <dt>[[cut]]</dt><dd>模型回复保存后变为（转场）</dd>
+    <dt>[[star]]</dt><dd>屏幕上显示 ★，保留原文</dd>
+  </dl>
+  <p id="grants"></p>
+  <button id="toggle" disabled>标记转换</button>
+  <button id="close">返回</button>
+  <p id="feedback" role="status"></p>
+</main>
+<script>
+const get = id => document.getElementById(id);
+async function start() {
+  const api = window.tellev;
+  if (!api) return setTimeout(start, 60);
+  const p = api.plugin.params || {};
+  get("close").onclick = () => api.ui.close();
+  const allowed = await api.permissions.list();
+  const canRead = allowed.includes("chat.read");
+  const identity = [canRead && p.messageId, allowed.includes("character.read") && p.characterId].filter(Boolean);
+  get("source").textContent = identity.length ? "当前标记位置 · " + identity.join(" / ") : "在聊天里使用下列标记";
+  get("grants").textContent = canRead && allowed.includes("chat.write") ?
+    "已允许处理聊天文字。" : "要转换标记，请在插件权限里允许读取和写入聊天。";
+  async function refresh() {
+    const { data } = await api.ui.invokeAction("overview");
+    get("status").textContent = data.status;
+    get("mark").textContent = data.bookmark ? "最近书签 · " + data.bookmark.messageId : "在消息菜单里选择“标记本楼”即可添加书签。";
+    get("toggle").textContent = data.enabled ? "暂停转换" : "开启转换";
+    get("toggle").disabled = !allowed.includes("storage");
+  }
+  get("toggle").onclick = async () => {
+    const result = await api.ui.invokeAction("toggle");
+    get("feedback").textContent = result.toast;
+    await refresh();
+  };
+  api.on("config.changed", ev => { if (ev.payload.pluginId === api.plugin.id) refresh(); });
+  await refresh();
+}
+start().catch(() => { get("status").textContent = "请检查故事标记的权限"; });
+</script>
+</body>
+</html>

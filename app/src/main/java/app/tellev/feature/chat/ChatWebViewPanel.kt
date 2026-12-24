@@ -47,6 +47,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+internal data class MessageCompatPolicy(
+    val st: Boolean = true,
+    val helper: Boolean = true,
+    val nativeMvu: Boolean = true,
+    val mvuEnabled: Boolean = true,
+)
+
 internal data class TavernMessageRuntime(
     val token: app.tellev.core.extension.RuntimeToken?,
     val messageIndex: Int,
@@ -63,6 +70,7 @@ internal data class TavernMessageRuntime(
     val sizes: ChatPanelSizes? = null,
     val onScrollEnd: () -> Unit = {},
     val contextFieldsJson: ((Set<String>) -> String)? = null,
+    val compat: MessageCompatPolicy = MessageCompatPolicy(),
     /** 轻量 Markdown 文档里双击非交互文本：宿主用来切换沉浸三栏。 */
     val onDoubleTap: () -> Unit = {},
 )
@@ -137,6 +145,7 @@ internal class TavernMessageBridge(
             "Frontend runtime ownership changed without replacing document"
         }
         runtime = value
+        if (!value.compat.helper) return
         val variables = runCatching { value.variablesJson() }.getOrNull() ?: return
         if (variables != lastVariablesJson) {
             lastVariablesJson = variables
@@ -198,10 +207,10 @@ internal class TavernMessageBridge(
 
     @JavascriptInterface
     fun getAllVariables(): String =
-        if (closed) "{}" else runtime.variablesJson()
+        if (closed || !runtime.compat.helper) "{}" else runtime.variablesJson()
 
     @JavascriptInterface
-    fun readVariables(payload: String): String = if (closed) "{\"ok\":false,\"error\":\"Page retired\"}"
+    fun readVariables(payload: String): String = if (closed || !runtime.compat.helper) "{\"ok\":false,\"error\":\"Page retired\"}"
         else runtime.readVariables?.invoke(payload) ?: "null"
 
     @JavascriptInterface
@@ -220,7 +229,7 @@ internal class TavernMessageBridge(
      */
     @JavascriptInterface
     fun getInput(): String {
-        if (closed) return ""
+        if (closed || !runtime.compat.helper) return ""
         if (Looper.myLooper() == Looper.getMainLooper()) return runtime.currentInput()
         var draft = ""
         val latch = java.util.concurrent.CountDownLatch(1)
@@ -235,11 +244,11 @@ internal class TavernMessageBridge(
     }
 
     @JavascriptInterface
-    fun getContext(): String = if (closed) "{}" else runtime.contextJson()
+    fun getContext(): String = if (closed || !runtime.compat.st && !runtime.compat.helper) "{}" else runtime.contextJson()
 
     @JavascriptInterface
     fun getContextFields(payload: String): String {
-        if (closed) return "{}"
+        if (closed || !runtime.compat.st && !runtime.compat.helper) return "{}"
         val fields = kotlinx.serialization.json.Json.parseToJsonElement(payload).jsonArray
             .map { it.jsonPrimitive.content }.toSet()
         return runtime.contextFieldsJson?.invoke(fields) ?: kotlinx.serialization.json.JsonObject(
@@ -251,6 +260,7 @@ internal class TavernMessageBridge(
     fun request(requestId: String, operation: String, payloadJson: String) {
         if (closed) return
         val origin = runtime
+        if (!origin.compat.helper) return
         mainHandler.post {
             if (closed) return@post
             origin.request(operation, payloadJson) { ok, responseJson ->
@@ -436,7 +446,7 @@ internal fun TavernHtmlPanel(
     onBoundaryDrag: (Float) -> Unit,
 ) {
     if (tavernRuntime.token == null) return
-    androidx.compose.runtime.key(tavernRuntime.token) {
+    androidx.compose.runtime.key(tavernRuntime.token, tavernRuntime.compat) {
         val themeOnSurface = MaterialTheme.colorScheme.onSurface.toCssHex()
         val themeColors = mapOf(
             "SmartThemeBlurTintColor" to MaterialTheme.colorScheme.surface.toCssHex(),
@@ -447,14 +457,14 @@ internal fun TavernHtmlPanel(
             "SmartThemeShadowColor" to "rgba(0, 0, 0, 0.2)",
         )
         val latestHtml = remember(html, themeOnSurface, dialogueQuoteColor, baseFontSizePx, themeColors) {
-            wrapTavernHtml(html, themeOnSurface, dialogueQuoteColor, baseFontSizePx, themeColors)
+            wrapTavernHtml(html, themeOnSurface, dialogueQuoteColor, baseFontSizePx, themeColors, tavernRuntime.compat)
         }
         var lastDisplayedHtml by remember(tavernRuntime.messageId, tavernRuntime.segmentIndex) { mutableStateOf(latestHtml) }
         val wrappedHtml = if (tavernRuntime.allowContentUpdates) latestHtml else lastDisplayedHtml
         SideEffect { lastDisplayedHtml = wrappedHtml }
         val density = LocalDensity.current
         val configuration = LocalConfiguration.current
-        val maxPanelHeight = remember(configuration.screenHeightDp, availableMaxHeight) {
+        val availablePanelHeight = remember(configuration.screenHeightDp, availableMaxHeight) {
             val screenBound = (configuration.screenHeightDp.dp * 0.92f)
                 .coerceAtLeast(420.dp)
                 .coerceAtMost(1120.dp)
@@ -465,12 +475,17 @@ internal fun TavernHtmlPanel(
         val contentVersion = remember(wrappedHtml) {
             java.security.MessageDigest.getInstance("SHA-256").digest(wrappedHtml.toByteArray()).joinToString("") { "%02x".format(it) }
         }
+        val layout = rememberCardLayout(
+            remember(wrappedHtml) { isViewportDependentHtml(wrappedHtml) },
+            availablePanelHeight.value.toInt(), maxWidth.value.toInt(),
+        )
+        val maxPanelHeight = layout.maxHeightDp.dp
         val capPx = with(density) { maxPanelHeight.roundToPx() }
         // 界面型卡片（视口单位 / position:fixed）需要确定的视口高度才能排版，
         // 面板高度保持封顶，超出的内容在面板内滚动。纯内容卡片（美化块、选项框、
         // Markdown 长文）没有视口依赖，封顶只会把内容关进固定窗口里内滚——高度
         // 随内容展开，由外层聊天列表整体滚动。
-        val viewportDependent = remember(wrappedHtml) { isViewportDependentHtml(wrappedHtml) }
+        val viewportDependent = layout.viewport
         val heightCeiling = if (viewportDependent) capPx else Int.MAX_VALUE
         // A 100vh page measured with the keyboard open cannot grow again if
         // the smaller measurement becomes its initial viewport after dismissal.
@@ -594,7 +609,7 @@ internal fun TavernHtmlPanel(
                     settings.textZoom = 100
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
-                            app.tellev.core.extension.CompatAssets.intercept(context, request.url.toString())
+                            app.tellev.core.extension.CompatAssets.intercept(context, request.url.toString(), tavernRuntime.compat.nativeMvu)
                         override fun onPageFinished(view: WebView, url: String?) {
                             (view.tag as? TavernPanelController)?.pageFinished()
                         }
@@ -688,6 +703,7 @@ internal fun wrapTavernHtml(
     dialogueQuoteColor: String? = null,
     baseFontSizePx: Int? = null,
     themeColors: Map<String, String> = emptyMap(),
+    compat: MessageCompatPolicy = MessageCompatPolicy(),
 ): String {
     // Tavern fragments inherit these from the host page. Keep authored styles
     // after our defaults so explicit card themes can still override them.
@@ -698,13 +714,22 @@ internal fun wrapTavernHtml(
     }.orEmpty()
     // Only Markdown message bodies pass a size. Authored frontend cards keep their own CSS.
     val fontSizeCss = baseFontSizePx?.let { "body { font-size: ${it.coerceIn(14, 20)}px; }" }.orEmpty()
-    val hostHead = """
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-        <link rel="stylesheet" href="https://extensions.tellev.local/fontawesome/icons.css">
+    val scripts = if (compat.helper) {
+        """
         <script src="https://extensions.tellev.local/compat/globals.js"></script>
         <script src="https://extensions.tellev.local/compat/message-host.js"></script>
         <script src="https://extensions.tellev.local/compat/chat.js"></script>
         <script src="https://extensions.tellev.local/compat/message.js"></script>
+        ${if (compat.st) "" else "<script>delete window.SillyTavern;</script>"}
+        ${if (compat.mvuEnabled) "" else "<script>delete window.Mvu;</script>"}
+        """
+    } else if (compat.st) {
+        "<script>window.SillyTavern={getContext:()=>JSON.parse(window.TellevMessage.getContext())};</script>"
+    } else ""
+    val hostHead = """
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+        <link rel="stylesheet" href="https://extensions.tellev.local/fontawesome/icons.css">
+        $scripts
         <style id="tellev-host-style">
             :root {
                 $themeVariables

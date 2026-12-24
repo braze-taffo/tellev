@@ -105,6 +105,8 @@ class DefaultPromptEngine(
      */
     fun updateEjsSettings(settings: EjsTemplateSettings) {
         (promptTemplateProcessor as? DefaultPromptTemplateProcessor)?.ejsSettings = settings
+        CharacterRegexApplier.templatePluginEnabled =
+            (promptTemplateProcessor as? DefaultPromptTemplateProcessor)?.pluginEnabled ?: { true }
         CharacterRegexApplier.promptTemplateFilter =
             if (settings.enabled && settings.filterMessageEnabled) CharacterRegexApplier.PROMPT_TEMPLATE_FILTER else JsonArray(emptyList())
     }

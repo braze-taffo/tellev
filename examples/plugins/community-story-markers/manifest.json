@@ -1,0 +1,27 @@
+{
+  "id": "community.story-markers",
+  "name": "故事标记",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "给故事添加场景提示、转场和书签。用明确的标记演示 11 个原生插槽和四个消息处理阶段。",
+  "category": "chat",
+  "minHostVersion": "1.7.2",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "lifecycle": "eager",
+  "permissions": ["storage", "events", "ui.register", "chat.read", "chat.write", "character.read"],
+  "publishes": ["markers.advance"],
+  "listens": ["markers.advance", "chat.message.saved", "chat.message.edited", "chat.message.deleted"],
+  "uiContributions": [
+    { "id": "journal", "slot": "app.navigation", "type": "nav_item", "label": "故事标记", "action": "open_ui", "target": "ui/index.html" },
+    { "id": "settings", "slot": "app.settings", "type": "setting", "label": "标记设置", "action": "open_ui", "target": "ui/index.html" },
+    { "id": "summary", "slot": "app.overlay", "type": "banner", "label": "章节摘要", "action": "invoke_action" },
+    { "id": "progress", "slot": "chat.header", "type": "status_bar", "label": "章节进度", "action": "invoke_action" },
+    { "id": "inspect", "slot": "chat.message.before", "label": "查看楼层", "action": "open_ui", "target": "ui/index.html" },
+    { "id": "quote", "slot": "chat.message.after", "label": "引用本楼", "action": "invoke_action" },
+    { "id": "bookmark", "slot": "chat.message.menu", "type": "menu_item", "label": "标记本楼", "action": "invoke_action" },
+    { "id": "advance", "slot": "chat.input.tools", "label": "下一幕", "action": "emit_event", "target": "markers.advance" },
+    { "id": "paper", "slot": "chat.background", "label": "暮色纸张", "action": "open_ui", "target": "ui/index.html", "metadata": { "color": "#e19663", "endColor": "#71609d" } },
+    { "id": "cast", "slot": "character.detail", "type": "page_entry", "label": "角色标记", "action": "open_ui", "target": "ui/index.html" }
+  ]
+}

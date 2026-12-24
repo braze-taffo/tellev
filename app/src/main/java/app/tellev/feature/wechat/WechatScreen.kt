@@ -96,6 +96,8 @@ fun WechatScreen(
     viewModel: WechatViewModel,
     themeAccent: ThemeAccent,
     onOpenAppSettings: () -> Unit = {},
+    initialRoute: String = "wechat",
+    initialChatId: String? = null,
     /** 离开微信（无会话遮罩的返回键）：由宿主关闭覆盖层。 */
     onExit: () -> Unit = {},
 ) {
@@ -113,15 +115,26 @@ fun WechatScreen(
         restoreNavBar = appNavBar,
         restoreDark = appDark,
     )
-    androidx.compose.runtime.CompositionLocalProvider(LocalWxPalette provides palette) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalWxPalette provides palette,
+        LocalWechatVoiceCaller provides viewModel.voiceCaller,
+        LocalWechatVoiceAccess provides viewModel::canUseVoice,
+    ) {
         androidx.compose.material3.MaterialTheme(colorScheme = palette.toMaterialScheme()) {
-            WechatScreenContent(viewModel, onOpenAppSettings, onExit)
+            WechatScreenContent(viewModel, onOpenAppSettings, onExit, initialRoute, initialChatId)
         }
     }
 }
 
+// Audio bubbles may run inside a delegated panel. Check the originating caller at play time.
+internal val LocalWechatVoiceCaller = androidx.compose.runtime.staticCompositionLocalOf<app.tellev.core.plugin.PluginCallContext?> { null }
+internal val LocalWechatVoiceAccess = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
 @Composable
-private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: () -> Unit, onExit: () -> Unit) {
+private fun WechatScreenContent(
+    viewModel: WechatViewModel, onOpenAppSettings: () -> Unit, onExit: () -> Unit,
+    initialRoute: String, initialChatId: String?,
+) {
     // App 级「使用微信」总开关：关闭时整页遮罩（不透明——功能关了底下没有内容可透），
     // 正文上下文也不注入任何微信内容。
     val enabled by viewModel.enabled.collectAsState()
@@ -170,14 +183,14 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
     val error by viewModel.error.collectAsState()
     val timeSync by viewModel.timeSync.collectAsState()
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (initialRoute == "wechat/wallet") 3 else 0) }
     // 「我」tab 的子页（设置各页 / 资料编辑）：状态提在屏幕级，打开时外层顶栏让位
     // （见下方 topBar）、pager 暂停左右滑——子页于是盖住整个内容区，不再叠着「我」标题。
-    val meSubPage = rememberSaveable { mutableStateOf("") }
-    var openChatId by rememberSaveable { mutableStateOf<String?>(null) }
+    val meSubPage = rememberSaveable { mutableStateOf(if (initialRoute == "wechat/wallet") "wallet" else "") }
+    var openChatId by rememberSaveable { mutableStateOf(initialChatId) }
     var showMoments by rememberSaveable { mutableStateOf(false) }
     // 发现 · 媒体库：与朋友圈同级的全屏推入层，back 先关它。
-    var showMediaLibrary by rememberSaveable { mutableStateOf(false) }
+    var showMediaLibrary by rememberSaveable { mutableStateOf(initialRoute == "wechat/media") }
     var showTimeDialog by rememberSaveable { mutableStateOf(false) }
     // 攻略总览 / 单联系人攻略页：屏幕级推入层（盖住 tab，back 逐层退）。
     var crushOverview by rememberSaveable { mutableStateOf(false) }
@@ -478,7 +491,11 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
         }
         // 媒体库：同上，全屏推入层。
         WxSlideOver(visible = showMediaLibrary) {
-            WechatMediaLibraryPage(viewModel, data, onBack = { showMediaLibrary = false })
+            val gallerySession by viewModel.sessionId.collectAsState()
+            val close = { showMediaLibrary = false }
+            app.tellev.feature.plugins.GalleryModule("wechat/media", gallerySession, "all", close) { album, delete ->
+                WechatMediaLibraryPage(viewModel, data, album, delete, onBack = close)
+            }
         }
         // 视频通话全屏页：排在聊天窗口/朋友圈/媒体库之上、资料页之下——通话页里点头像
         // 打开的资料页要能盖住通话页；最小化小窗留在最后单独组合（浮在资料页之上）。

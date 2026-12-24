@@ -1,0 +1,40 @@
+{
+  "id": "community.keyword-memory",
+  "name": "关键词长期记忆引擎（第三方替换示例）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第三方可替换长期记忆插件：完整实现 memory.record / memory.retrieve / memory.status / memory.manage，按会话隔离存储并按关键词评分向正文注入相关记忆。",
+  "category": "memory",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "provides": ["memory.retrieve", "memory.record", "memory.status", "memory.manage"],
+  "serviceSpecs": [
+    {
+      "name": "memory.retrieve",
+      "version": "1.0.0",
+      "description": "按关键词检索会话级第三方长期记忆",
+      "replaceable": true
+    },
+    {
+      "name": "memory.record",
+      "version": "1.0.0",
+      "description": "从最新对话提取并持久化记忆条目",
+      "replaceable": true
+    },
+    {
+      "name": "memory.status",
+      "version": "1.0.0",
+      "description": "查询当前会话记忆条目与状态",
+      "replaceable": true
+    },
+    {
+      "name": "memory.manage",
+      "version": "1.0.0",
+      "description": "手动新增、修改、删除或清空记忆条目",
+      "replaceable": true
+    }
+  ],
+  "permissions": ["chat.read", "chat.write", "storage", "ui.register", "service.call", "service.replace"],
+  "lifecycle": "on_demand"
+}

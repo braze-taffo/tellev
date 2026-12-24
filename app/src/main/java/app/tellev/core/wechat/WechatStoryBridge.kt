@@ -48,6 +48,8 @@ class WechatStoryBridge(
             settings.effectiveMediaPromptFullCount,
             settings.storyInjectDays, settings.storyInjectHours,
         ) ?: return null
+        // A routing or permission change may have happened while loading the phone.
+        if (!enabled()) return null
         return WorldBook(
             id = STORY_BOOK_ID,
             name = STORY_BOOK_NAME,

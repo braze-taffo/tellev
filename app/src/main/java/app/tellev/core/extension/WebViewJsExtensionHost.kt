@@ -84,10 +84,18 @@ class WebViewJsExtensionHost(
     override val events: SharedFlow<ExtensionEvent> = mutableEvents
 
     private val webViews = ConcurrentHashMap<String, WebView>()
+    // The graph installs the plugin policy before the first load. Standalone hosts keep their original behavior.
+    internal var allowRuntime: (String) -> Boolean = { true }
+    internal var allowNativeMvu: () -> Boolean = { true }
+    internal var allowNativeEjs: () -> Boolean = { true }
+    internal var routeScript: suspend (String) -> SlashCommandResult = ::executeStScript
+    private fun effectiveEjs(settings: EjsTemplateSettings) =
+        if (allowNativeEjs()) settings else settings.copy(enabled = false)
+
     @Volatile private var latestCompatUpdate: String? = null
 
     /** The loaded runtime is also the character card's interactive surface. Call on the UI thread. */
-    fun webViewForUi(extensionId: String): WebView? = webViews[extensionId]
+    fun webViewForUi(extensionId: String): WebView? = webViews[extensionId]?.takeIf { allowRuntime(extensionId) }
 
     private fun destroyRuntimeWebView(view: WebView) {
         (view.parent as? ViewGroup)?.removeView(view)
@@ -253,7 +261,7 @@ class WebViewJsExtensionHost(
 
                     initialUpdate = latestCompatUpdate
                     val initial = settingsStore.compat.snapshot()
-                    val ejsSettingsStr = json.encodeToString(EjsTemplateSettings.serializer(), initial.ejs)
+                    val ejsSettingsStr = json.encodeToString(EjsTemplateSettings.serializer(), effectiveEjs(initial.ejs))
                     val tavernHelperSettingsStr = json.encodeToString(TavernHelperSettings.serializer(), initial.helper)
 
                     val webView = WebView(context.applicationContext).apply {
@@ -272,7 +280,7 @@ class WebViewJsExtensionHost(
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                                CompatAssets.intercept(context, request.url.toString())
+                                CompatAssets.intercept(context, request.url.toString(), allowNativeMvu())
 
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
@@ -364,7 +372,7 @@ class WebViewJsExtensionHost(
                 if (scriptFailure != null && scriptFailures.isNotEmpty()) {
                     throw ScriptModulesFailed(scriptFailures.joinToString("\n", limit = 3))
                 }
-                throw IllegalStateException(message)
+                throw ScriptLoadFailed(message)
             }
             // A save can race page bootstrap, before the JS closure has been installed.
             withContext(Dispatchers.Main) {
@@ -394,7 +402,10 @@ class WebViewJsExtensionHost(
         }
     }
 
-    override suspend fun unload(extensionId: String) {
+    override suspend fun unload(extensionId: String) = retireRuntime(extensionId, clearGrants = true)
+
+    /** A compatibility plugin switch must not reset an extension's separate permission decisions. */
+    internal suspend fun retireRuntime(extensionId: String, clearGrants: Boolean) {
         withContext(Dispatchers.Main) {
             // Revoke and clear on the same dispatcher that installs runtimes;
             // resuming off-main here used to let an old unload clear a new load.
@@ -406,7 +417,7 @@ class WebViewJsExtensionHost(
             virtualRoutes.entries.removeIf { it.value.extensionId == extensionId }
             requests.cancelPendingForExtension(extensionId)
             promptStore.clearExtension(extensionId)
-            permissionManager.clearExtension(extensionId)
+            if (clearGrants) permissionManager.clearExtension(extensionId)
             webViews.remove(extensionId)?.let(::destroyRuntimeWebView)
         }
         emit(ExtensionEvent(name = "extension_unloaded", extensionId = extensionId))
@@ -422,6 +433,12 @@ class WebViewJsExtensionHost(
         accepted.forEach { it.await() }
     }
 
+    /** Replay bootstrap events only to the resumed card, never to unaffected extensions. */
+    internal suspend fun emitToRuntime(id: String, event: ExtensionEvent) {
+        val payload = json.encodeToString(JsonObject.serializer(), event.payload)
+        evaluateRuntime(id, "window.__tellevDispatch(" + JsonPrimitive(event.name) + "," + JsonPrimitive(payload) + ")")
+    }
+
     private suspend fun publishExtensionEvent(
         event: ExtensionEvent,
         excludeExtensionId: String?,
@@ -429,7 +446,7 @@ class WebViewJsExtensionHost(
         publishLocalEvent(event)
         val payload = json.encodeToString(JsonObject.serializer(), event.payload)
         dispatchExtensionEventToRuntimes(
-            extensionIds = webViews.keys.toList(),
+            extensionIds = webViews.keys.filter(allowRuntime),
             excludeExtensionId = excludeExtensionId,
             dispatch = { id ->
                 evaluateRuntime(id, "window.__tellevDispatch(" + JsonPrimitive(event.name) + "," + JsonPrimitive(payload) + ")")
@@ -444,7 +461,7 @@ class WebViewJsExtensionHost(
         publishLocalEvent(event)
         var payload = event.payload
         dispatchExtensionEventToRuntimes(
-            extensionIds = webViews.keys.toList(),
+            extensionIds = webViews.keys.filter(allowRuntime),
             excludeExtensionId = null,
             dispatch = { id ->
                 val result = evaluateRuntime(id, "window.__tellevDispatch(" + JsonPrimitive(event.name) +
@@ -468,7 +485,7 @@ class WebViewJsExtensionHost(
         requests.pendingEvaluationOwners[id] = extensionId
         try {
             withContext(Dispatchers.Main) {
-                val view = webViews[extensionId] ?: error("Runtime unloaded: $extensionId")
+                val view = webViewForUi(extensionId) ?: error("Runtime unloaded: $extensionId")
                 view.evaluateJavascript("Promise.resolve().then(()=>($expression)).then(" +
                     "v=>tellevNative.evaluationDone('$id',true,JSON.stringify(v??null))," +
                     "e=>tellevNative.evaluationDone('$id',false,String(e.stack||e)))", null)
@@ -565,7 +582,7 @@ class WebViewJsExtensionHost(
         val deferred = CompletableDeferred<SlashCommandResult>()
         try {
             withContext(Dispatchers.Main) {
-                val webView = webViews[registered.extensionId]
+                val webView = webViewForUi(registered.extensionId)
                 if (webView == null || slashCommands[input.commandName] !== registered) {
                     deferred.complete(SlashCommandResult(false, "Command owner no longer active"))
                     return@withContext
@@ -616,7 +633,7 @@ class WebViewJsExtensionHost(
             requests.pendingVirtualApiOwners[requestId] = registered.extensionId
 
             withContext(Dispatchers.Main) {
-                val webView = webViews[registered.extensionId]
+                val webView = webViewForUi(registered.extensionId)
                 if (webView != null) {
                     val body = request.body ?: ""
                     val js = "if(window.Tellev&&window.Tellev.onVirtualApiRequest){" +
@@ -649,7 +666,7 @@ class WebViewJsExtensionHost(
     }
 
     override fun listSlashCommandAutocompletions(): List<SlashCommandAutocomplete> =
-        slashCommands.values.map { registered ->
+        slashCommands.values.filter { allowRuntime(it.extensionId) }.map { registered ->
             SlashCommandAutocomplete(
                 commandName = registered.command.name,
                 description = registered.command.description,
@@ -658,14 +675,14 @@ class WebViewJsExtensionHost(
             )
         }
 
-    override fun capabilityToken(extensionId: String): String? = capabilityTokens[extensionId]
+    override fun capabilityToken(extensionId: String): String? = capabilityTokens[extensionId]?.takeIf { allowRuntime(extensionId) }
 
     override fun deliverPermissionResult(requestId: String, granted: Boolean) {
         requests.pendingPermissions.remove(requestId)
         requests.pendingPermissionEvents.remove(requestId)
         val owner = requests.pendingPermissionOwners.remove(requestId)
         scope.launch(Dispatchers.Main) {
-            val webView = owner?.let { webViews[it] }
+            val webView = owner?.let(::webViewForUi)
             if (webView != null) {
                 val js = "if(window.Tellev&&window.Tellev.onPermissionResult){" +
                     "window.Tellev.onPermissionResult('" + ExtensionScriptTemplate.jsEscape(requestId) + "'," + granted + ");}"
@@ -688,26 +705,29 @@ class WebViewJsExtensionHost(
 
     override fun snapshotExtensionSettings(): JsonObject = buildJsonObject {
         for ((id, raw) in settingsCache) {
+            if (!allowRuntime(id)) continue
             val parsed = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
                 ?: buildJsonObject { }
             put(id, parsed)
         }
     }
 
-    override fun collectInjectedPrompts(): JsonObject = promptStore.collectInjectedPrompts()
+    override fun collectInjectedPrompts(): JsonObject = JsonObject(
+        promptStore.collectInjectedPrompts().filterKeys { allowRuntime(it.substringBefore('/')) },
+    )
 
     override fun updateCompatModuleSettings(
         ejsSettings: EjsTemplateSettings,
         tavernHelperSettings: TavernHelperSettings,
     ) {
-        val ejsJson = json.encodeToString(EjsTemplateSettings.serializer(), ejsSettings)
+        val ejsJson = json.encodeToString(EjsTemplateSettings.serializer(), effectiveEjs(ejsSettings))
         val thJson = json.encodeToString(TavernHelperSettings.serializer(), tavernHelperSettings)
         val js = "window.__tellevApplyCompatSettings?.($ejsJson,$thJson)"
         latestCompatUpdate = js
         scope.launch(Dispatchers.Main) {
             if (latestCompatUpdate !== js) return@launch
             for ((id, view) in webViews) {
-                if (id !in requests.pendingLoads.keys) applyCompatUpdate(view, js)
+                if (allowRuntime(id) && id !in requests.pendingLoads.keys) applyCompatUpdate(view, js)
             }
         }
     }
@@ -730,16 +750,18 @@ class WebViewJsExtensionHost(
         private val scriptFailures: java.util.Queue<String> = java.util.concurrent.ConcurrentLinkedQueue(),
     ) {
         private val storageReadSlots = Semaphore(2)
+        private fun hasRuntime() = capabilityToken(extensionId) == token
         private val runtimeGeneration = _contextProvider?.snapshot(setOf("__runtimeGeneration"))?.get("__runtimeGeneration")
 
         private fun requireCurrentRuntime() {
-            check(capabilityTokens[extensionId] == token &&
+            check(capabilityToken(extensionId) == token &&
                 _contextProvider?.snapshot(setOf("__runtimeGeneration"))?.get("__runtimeGeneration") == runtimeGeneration) {
                 "Expired runtime call from $extensionId"
             }
         }
         @JavascriptInterface
         fun emit(name: String, payloadJson: String) {
+            if (!hasRuntime()) return
             val payload = runCatching { json.parseToJsonElement(payloadJson).jsonObject }
                 .getOrElse { buildJsonObject { } }
             scope.launch { publishExtensionEvent(
@@ -751,6 +773,7 @@ class WebViewJsExtensionHost(
         /** eventSource.emit already fired handlers synchronously in its source WebView. */
         @JavascriptInterface
         fun emitFromEventSource(name: String, payloadJson: String) {
+            if (!hasRuntime()) return
             val payload = runCatching { json.parseToJsonElement(payloadJson).jsonObject }
                 .getOrElse { buildJsonObject { } }
             scope.launch { publishExtensionEvent(
@@ -777,7 +800,7 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun registerCommand(name: String, description: String, argsJson: String): Boolean {
-            if (capabilityTokens[extensionId] != token || name.isBlank() ||
+            if (capabilityToken(extensionId) != token || name.isBlank() ||
                 name in SlashCommandEngine.BUILTIN_COMMANDS || name.any { it.isWhitespace() || it == '|' }
             ) return false
             val schema = runCatching { json.parseToJsonElement(argsJson).jsonObject }
@@ -785,11 +808,11 @@ class WebViewJsExtensionHost(
             val command = SlashCommand(name = name, description = description, argumentSchema = schema, extensionId = extensionId)
             val registration = RegisteredCommand(extensionId, command)
             val accepted = slashCommands.compute(name) { _, current ->
-                if (capabilityTokens[extensionId] == token && (current == null || current.extensionId == extensionId))
+                if (capabilityToken(extensionId) == token && (current == null || current.extensionId == extensionId))
                     registration else current
             }
             if (accepted !== registration) return false
-            if (capabilityTokens[extensionId] != token) {
+            if (capabilityToken(extensionId) != token) {
                 slashCommands.computeIfPresent(name) { _, current -> current.takeUnless { it === registration } }
                 return false
             }
@@ -811,13 +834,13 @@ class WebViewJsExtensionHost(
         @JavascriptInterface
         fun unregisterCommand(name: String) {
             slashCommands.computeIfPresent(name) { _, current ->
-                if (current.extensionId == extensionId && capabilityTokens[extensionId] == token) null else current
+                if (current.extensionId == extensionId && capabilityToken(extensionId) == token) null else current
             }
         }
 
         @JavascriptInterface
         fun commandResult(requestId: String, resultJson: String) {
-            if (capabilityTokens[extensionId] != token ||
+            if (capabilityToken(extensionId) != token ||
                 !requests.pendingCommandOwners.remove(requestId, extensionId)) return
             val deferred = requests.pendingCommands.remove(requestId) ?: return
             val result = runCatching {
@@ -834,6 +857,7 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun virtualApiResult(requestId: String, status: String, bodyJson: String) {
+            if (!hasRuntime()) return
             requests.pendingVirtualApiOwners.remove(requestId)
             val deferred = requests.pendingVirtualApi.remove(requestId) ?: return
             deferred.complete(VirtualApiResponse(status = status.toIntOrNull() ?: 200, body = bodyJson))
@@ -845,7 +869,7 @@ class WebViewJsExtensionHost(
                 val boundedRead = isLargeStorageRead(method, path)
                 if (boundedRead) storageReadSlots.acquire()
                 try {
-                    if (capabilityTokens[extensionId] != token) return@launch
+                    if (capabilityToken(extensionId) != token) return@launch
                     val request = VirtualApiRequest(
                         method = method,
                         path = path,
@@ -898,7 +922,7 @@ class WebViewJsExtensionHost(
         }
 
         private fun canRequestPermission(permission: ExtensionPermission): Boolean =
-            capabilityTokens[extensionId] == token &&
+            capabilityToken(extensionId) == token &&
                 (permission in declaredPermissions[extensionId].orEmpty() ||
                     permission in promptablePermissions[extensionId].orEmpty())
 
@@ -922,10 +946,11 @@ class WebViewJsExtensionHost(
         }
 
         @JavascriptInterface
-        fun getSettings(): String = settingsCache[extensionId] ?: "{}"
+        fun getSettings(): String = if (hasRuntime()) settingsCache[extensionId] ?: "{}" else "{}"
 
         @JavascriptInterface
         fun saveSettings(settingsJson: String) {
+            if (!hasRuntime()) return
             requireCurrentRuntime()
             val obj = json.parseToJsonElement(settingsJson).jsonObject
             synchronized(settingsWriteLock) {
@@ -1013,11 +1038,11 @@ class WebViewJsExtensionHost(
         }
 
         @JavascriptInterface
-        fun getCapabilityToken(): String = token
+        fun getCapabilityToken(): String = if (hasRuntime()) token else ""
 
         @JavascriptInterface
         fun scriptLoadFailed(origin: String, source: String, name: String, detail: String) {
-            if (capabilityTokens[extensionId] != token || !requests.pendingLoads.containsKey(extensionId)) return
+            if (capabilityToken(extensionId) != token || !requests.pendingLoads.containsKey(extensionId)) return
             val key = if (origin == "preset") S.chtav_preset_module_failed else S.chtav_card_module_failed
             val reason = detail.lineSequence().first().removePrefix("Error: $name: ").take(180)
             val summary = UiStrings.get(key, source.take(80), name.take(80), reason)
@@ -1027,13 +1052,13 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun extensionReady() {
-            if (capabilityTokens[extensionId] != token) return
+            if (capabilityToken(extensionId) != token) return
             requests.pendingLoads.remove(extensionId)?.complete(Unit)
         }
 
         @JavascriptInterface
         fun extensionFailed(message: String) {
-            if (capabilityTokens[extensionId] != token) return
+            if (capabilityToken(extensionId) != token) return
             val detail = message.trim().ifBlank { "Unknown JavaScript error" }
             if (requests.pendingLoads.containsKey(extensionId)) {
                 requests.pendingLoadFailures.putIfAbsent(extensionId, detail)
@@ -1046,7 +1071,7 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun stStopGeneration(generationId: String): Boolean {
-            if (capabilityTokens[extensionId] != token) return false
+            if (capabilityToken(extensionId) != token) return false
             return _contextProvider?.stopGeneration(generationId.ifEmpty { null }) ?: false
         }
 
@@ -1232,6 +1257,7 @@ class WebViewJsExtensionHost(
             depth: Int,
             role: String,
         ) {
+            if (!hasRuntime()) return
             promptStore.storeInjectedPrompt(
                 extensionId = extensionId,
                 id = id,
@@ -1252,6 +1278,7 @@ class WebViewJsExtensionHost(
             role: String,
             shouldScan: Boolean,
         ) {
+            if (!hasRuntime()) return
             promptStore.storeInjectedPrompt(
                 extensionId = extensionId,
                 id = id,
@@ -1265,14 +1292,16 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun stUninjectPrompt(id: String) {
+            if (!hasRuntime()) return
             promptStore.uninjectPrompt(extensionId, id)
         }
 
         @JavascriptInterface
-        fun stGetInjectedPrompts(): String = promptStore.getInjectedPromptsJson(extensionId, json)
+        fun stGetInjectedPrompts(): String = if (hasRuntime()) promptStore.getInjectedPromptsJson(extensionId, json) else "{}"
 
         @JavascriptInterface
         fun evaluationDone(id: String, ok: Boolean, value: String) {
+            if (!hasRuntime()) return
             if (requests.pendingEvaluationOwners[id] != extensionId) return
             val result = requests.pendingEvaluations[id] ?: return
             if (ok) result.complete(value) else result.completeExceptionally(IllegalStateException(value))
@@ -1327,12 +1356,21 @@ class WebViewJsExtensionHost(
 
         @JavascriptInterface
         fun executeSlashCommands(requestId: String, scriptText: String) {
-            if (capabilityTokens[extensionId] != token) return
+            if (capabilityToken(extensionId) != token) return
             val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                if (capabilityTokens[extensionId] != token) return@launch
-                val result = executeStScript(scriptText)
+                if (capabilityToken(extensionId) != token) return@launch
+                val result = try {
+                    routeScript(scriptText)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    SlashCommandResult(false, metadata = buildJsonObject {
+                        put("isError", true)
+                        put("errorMessage", error.message ?: "STScript")
+                    })
+                }
                 withContext(Dispatchers.Main) {
-                    if (capabilityTokens[extensionId] != token) return@withContext
+                    if (capabilityToken(extensionId) != token) return@withContext
                     val payload = buildJsonObject {
                         put("pipe", result.output)
                         put("handled", result.handled)
@@ -1364,7 +1402,7 @@ class WebViewJsExtensionHost(
                 ExtensionScriptTemplate.apiResponseScript(requestId, response.status, response.body)
             }
             withContext(Dispatchers.Main) {
-                if (capabilityTokens[extensionId] != token) return@withContext
+                if (capabilityToken(extensionId) != token) return@withContext
                 val webView = webViews[extensionId] ?: return@withContext
                 webView.evaluateJavascript(js, null)
             }

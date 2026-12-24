@@ -1,0 +1,14 @@
+{
+  "id": "community.my-service-plugin",
+  "name": "服务插件模板",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "声明自定义服务并发布自定义事件的插件模板，可被其他第三方插件调用",
+  "category": "service",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["affection.getScore", "affection.addScore"],
+  "publishes": ["affection.onLevelUp"],
+  "permissions": ["storage", "events", "service.call"],
+  "lifecycle": "on_demand"
+}

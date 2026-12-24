@@ -3,7 +3,9 @@ package app.tellev.core.media
 import app.tellev.core.extension.ExtensionSettingsStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,6 +25,55 @@ class MediaGenSettingsStoreTest {
         }
         override suspend fun deleteSecret(id: String) { values.remove(id) }
         override suspend fun listSecretIds() = values.keys.toList()
+    }
+
+    @Test fun pluginOptionsMigrateLegacyProfilesAndOnlyEditTheSelectedOne() = runBlocking {
+        val root = Files.createTempDirectory("media-plugin-options")
+        try {
+            val disk = app.tellev.core.storage.FileStDataStore(app.tellev.core.storage.StDirectoryLayout.fromRoot(root))
+            disk.bootstrap()
+            val ext = ExtensionSettingsStore(disk.layout.extensions)
+            val secrets = Secrets()
+            val store = MediaGenSettingsStore(ext, secrets)
+            val changes = mutableListOf<MediaGenSettings>()
+            val api = app.tellev.feature.settings.SettingsDataCapabilities(disk, secrets, store) { changes.add(it) }
+            suspend fun update(key: String, value: String) = api.call(
+                Json.parseToJsonElement("""{"action":"media.update","key":"$key","value":$value}""").jsonObject,
+            ) {}
+            val id = MediaGenSettingsStore.EXTENSION_ID
+            val fixture = """{"settings":{"enabled":false,"mediaType":"video","cooldownMs":63000,
+                "comfyUrl":"https://example.invalid","presets":[
+                    {"name":"a","workflowJson":"workflow-A","comfyAuth":"dummy-a","future":{"n":2}},
+                    {"name":"b","workflowJson":"workflow-B","comfyAuth":"dummy-b","future":{"n":3}}
+                ],"activePresetName":"b","foreign":"untouched"}}"""
+            ext.saveSettings(id, Json.parseToJsonElement(fixture).jsonObject)
+            val response = update("enabled", "true")
+            assertTrue("dummy-" !in response.toString() && "workflow-" !in response.toString())
+            val migrated = store.loadForEdit()
+            assertEquals(listOf(false, true), migrated.presets.map { it.enabled })
+            assertEquals(listOf("dummy-a", "dummy-b"), migrated.presets.map { it.comfyAuth })
+            assertEquals(listOf("workflow-A", "workflow-B"), migrated.presets.map { it.workflowJson })
+            assertEquals(listOf(63000L, 63000L), migrated.presets.map { it.cooldownMs })
+            assertEquals(listOf(MEDIA_TYPE_VIDEO, MEDIA_TYPE_VIDEO), migrated.presets.map { it.mediaType })
+            update("activePresetName", "\"a\"")
+            update("cooldownMs", "12")
+            update("mediaType", "\"$MEDIA_TYPE_IMAGE\"")
+            val changed = store.loadForEdit()
+            assertEquals(migrated.presets.last(), changed.presets.last())
+            assertEquals(migrated.presets.first().copy(cooldownMs = 12, mediaType = MEDIA_TYPE_IMAGE), changed.activePreset())
+            assertEquals(changed, changes.last())
+            val raw = ext.getSettings(id).getValue("settings").jsonObject
+            assertTrue("comfyAuth" !in raw.toString() && "enabled" !in raw && "mediaType" !in raw)
+            assertEquals("untouched", raw.getValue("foreign").jsonPrimitive.content)
+            assertEquals(listOf("2", "3"), raw.getValue("presets").jsonArray.map {
+                it.jsonObject.getValue("future").jsonObject.getValue("n").jsonPrimitive.content
+            })
+            assertTrue(runCatching { update("comfyUrl", "\"https://other.invalid\"") }.isFailure)
+            assertEquals(4, changes.size)
+            assertEquals(changed, store.loadForEdit())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 
     @Test fun unavailableKeyDisablesGenerationWithoutOverwritingSettings() = runBlocking {

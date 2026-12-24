@@ -1,0 +1,37 @@
+{
+  "id": "community.chat-tools",
+  "name": "聊天输入工具箱",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "向聊天输入栏与消息菜单动态添加实用动作按钮，无需重编 APK。",
+  "category": "chat",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["chattools.formatAction"],
+  "uiContributions": [
+    {
+      "id": "insert-stage-cue",
+      "slot": "chat.input.tools",
+      "type": "button",
+      "label": "插入旁白",
+      "icon": "auto_awesome",
+      "order": 30,
+      "action": "invoke_action",
+      "target": "insert-stage-cue",
+      "description": "在输入框插入动作与环境描写模板"
+    },
+    {
+      "id": "count-message-chars",
+      "slot": "chat.message.menu",
+      "type": "menu_item",
+      "label": "统计本楼字数",
+      "icon": "analytics",
+      "order": 40,
+      "action": "invoke_action",
+      "target": "count-message-chars",
+      "description": "统计选中消息的字符与段落数量"
+    }
+  ],
+  "permissions": ["ui.register", "storage", "service.call", "chat.read"],
+  "lifecycle": "on_demand"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "community.appearance",
+  "name": "阅读外观",
+  "description": "演示如何替换设置页，读取外观偏好并修改字号、主题及沉浸模式。",
+  "version": "1.0.0",
+  "ui": "index.html",
+  "provides": ["settings.ui"],
+  "optional": ["settings.read", "settings.write"],
+  "permissions": ["ui.register", "service.call", "service.replace", "settings.read", "settings.write"]
+}

@@ -3,6 +3,8 @@ package app.tellev.core.tts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,9 +29,9 @@ internal class TtsConfiguration(
     private var revision = 0L
 
     // A request for A must not commit after switching to B, even if A has been reselected.
-    data class Snapshot(val value: TtsSettings, val revision: Long)
+    data class Snapshot(val value: TtsSettings, val revision: Long, val route: SpeechRoute? = null)
     fun snapshot() = synchronized(lock) { Snapshot(_settings.value, revision) }
-    fun current(snapshot: Snapshot) = synchronized(lock) { revision == snapshot.revision }
+    fun current(snapshot: Snapshot) = synchronized(lock) { revision == snapshot.revision } && snapshot.route?.current() != false
 
     init {
         load()
@@ -63,21 +65,51 @@ internal class TtsConfiguration(
         synchronized(lock) {
             if (!editable()) return
             val previous = _settings.value
-            var next = transform(previous)
+            val next = transform(previous)
             if (previous == next) return
-            next = next.copy(
-                local = checkedConnection(previous.local, next.local),
-                voxcpm2 = checkedConnection(previous.voxcpm2, next.voxcpm2),
-            )
-            if (previous.provider != next.provider || previous.enabled != next.enabled ||
-                previous.conn().baseUrl != next.conn().baseUrl || previous.conn().apiKey != next.conn().apiKey
-            ) revision++
-            _settings.value = next
-            debounce?.cancel()
+            applyLocked(previous, next)
             debounce = scope.launch {
                 delay(250)
                 // A later keystroke can cancel the debounce, never a write already in progress.
                 scope.launch { persist() }
+            }
+        }
+    }
+
+    private fun applyLocked(previous: TtsSettings, value: TtsSettings): TtsSettings {
+        val next = value.copy(
+            local = checkedConnection(previous.local, value.local),
+            voxcpm2 = checkedConnection(previous.voxcpm2, value.voxcpm2),
+        )
+        if (previous.provider != next.provider || previous.enabled != next.enabled ||
+            previous.conn().baseUrl != next.conn().baseUrl || previous.conn().apiKey != next.conn().apiKey
+        ) revision++
+        _settings.value = next
+        debounce?.cancel()
+        return next
+    }
+
+    /** RPC writes share the UI writer. Acknowledgement means the snapshot reached storage. */
+    suspend fun edit(transform: (TtsSettings) -> TtsSettings): TtsSettings = writes.withLock {
+        val (previous, next) = synchronized(lock) {
+            if (!editable()) throw TtsException(TtsErrorKind.SETTINGS)
+            val old = _settings.value
+            old to applyLocked(old, transform(old))
+        }
+        withContext(NonCancellable) {
+            try {
+                store.save(next)
+                _status.value = TtsPersistence.READY
+                next
+            } catch (_: Exception) {
+                synchronized(lock) {
+                    if (_settings.value === next) {
+                        revision++
+                        _settings.value = previous
+                    }
+                    _status.value = TtsPersistence.SAVE_ERROR
+                }
+                throw TtsException(TtsErrorKind.SETTINGS)
             }
         }
     }
@@ -91,11 +123,12 @@ internal class TtsConfiguration(
 
     suspend fun reportConnection(snapshot: Snapshot, voices: List<String>?): Boolean {
         synchronized(lock) {
-            if (!editable() || revision != snapshot.revision) return false
+            if (!editable() || !current(snapshot)) return false
             debounce?.cancel()
             _settings.value = _settings.value.withConn { conn ->
                 if (voices == null) conn.disconnected() else conn.copy(
                     voices = voices,
+                    voiceProvider = snapshot.route?.cacheId.orEmpty(),
                     connected = true,
                     connectedBaseUrl = normalizeTtsBaseUrl(conn.baseUrl),
                     previewVoice = resolveTtsVoice(conn.previewVoice, voices) ?: voices.firstOrNull().orEmpty(),

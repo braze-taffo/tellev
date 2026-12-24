@@ -2,6 +2,8 @@ package app.tellev.core.tts
 
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.security.SecretStore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -50,12 +52,13 @@ data class TtsProviderConn(
     val connected: Boolean = false,
     /** The base URL the voices list was fetched from; editing baseUrl invalidates readiness. */
     val connectedBaseUrl: String = "",
+    val voiceProvider: String = "",
     /** Settings-page preview: last picked voice. */
     val previewVoice: String = "",
 )
 
 internal fun TtsProviderConn.disconnected() =
-    copy(voices = emptyList(), connected = false, connectedBaseUrl = "", previewVoice = "")
+    copy(voices = emptyList(), connected = false, connectedBaseUrl = "", voiceProvider = "", previewVoice = "")
 
 internal fun validTtsEndpoint(value: String): Boolean {
     val url = normalizeTtsBaseUrl(value).toHttpUrlOrNull() ?: return false
@@ -221,10 +224,27 @@ class TtsSettingsStore(
             require(conn.baseUrl.isBlank() || validTtsEndpoint(conn.baseUrl))
             require(conn.connectedBaseUrl.isBlank() || validTtsEndpoint(conn.connectedBaseUrl))
         }
-        saveKey(API_KEY_SECRET_ID_LOCAL, settings.local)
-        saveKey(API_KEY_SECRET_ID_VOXCPM2, settings.voxcpm2)
-        val encoded = json.encodeToJsonElement(TtsSettings.serializer(), settings)
-        settingsStore.saveSettings(EXTENSION_ID, JsonObject(root + (SETTINGS_KEY to encoded)))
+        val next = json.encodeToJsonElement(TtsSettings.serializer(), settings) as JsonObject
+        val old = (root[SETTINGS_KEY] as? JsonObject).orEmpty()
+        val flat = setOf("apiKey", "baseUrl", "connected", "connectedBaseUrl", "previewVoice", "voices")
+        val encoded = JsonObject(old.filterKeys { it !in flat } + next.mapValues { (key, value) ->
+            if (value is JsonObject) JsonObject(((old[key] as? JsonObject).orEmpty() - "apiKey") + value) else value
+        })
+        val before = listOf(API_KEY_SECRET_ID_LOCAL, API_KEY_SECRET_ID_VOXCPM2).associateWith { secretStore.readSecret(it) }
+        withContext(NonCancellable) {
+            try {
+                saveKey(API_KEY_SECRET_ID_LOCAL, settings.local)
+                saveKey(API_KEY_SECRET_ID_VOXCPM2, settings.voxcpm2)
+                settingsStore.saveSettings(EXTENSION_ID, JsonObject(root + (SETTINGS_KEY to encoded)))
+            } catch (failure: Throwable) {
+                for ((id, key) in before) runCatching {
+                    if (secretStore.readSecret(id) != key) {
+                        if (key == null) secretStore.deleteSecret(id) else secretStore.putSecret(id, key)
+                    }
+                }.onFailure(failure::addSuppressed)
+                throw failure
+            }
+        }
     }
 
     private suspend fun restoreKey(id: String, conn: TtsProviderConn): TtsProviderConn {

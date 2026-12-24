@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>我的独立插件应用</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: -apple-system, sans-serif; }
+  </style>
+</head>
+<body>
+  <h2>独立应用插件模板</h2>
+  <p id="info">正在连接 Tellev 插件中枢...</p>
+  <button onclick="window.tellev.ui.close()">关闭页面</button>
+  <script>
+    window.tellev.call("myapp.status", {}).then((res) => {
+      document.getElementById("info").textContent = "已连接插件中枢：" + JSON.stringify(res);
+    });
+  </script>
+</body>
+</html>

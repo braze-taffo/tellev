@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>关键词长期记忆库</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 16px; }
+    h2 { margin: 0 0 6px; font-size: 18px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; }
+    input { flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid #334155; background: var(--card); color: var(--text); }
+    button { padding: 10px 14px; border-radius: 10px; border: none; background: var(--accent); color: #082f49; font-weight: 600; cursor: pointer; }
+    button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 4px 10px; font-size: 12px; }
+    .card { background: var(--card); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+    .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <h2>第三方关键词记忆库</h2>
+  <div id="status" class="sub">正在加载当前会话记忆...</div>
+  <div class="row">
+    <input id="memInput" placeholder="手动添加一条记忆事实..." />
+    <button id="addBtn">添加</button>
+  </div>
+  <div id="list"></div>
+  <script>
+    let currentSessionId = "default";
+    async function refresh() {
+      try {
+        const cur = await window.tellev.call("chat.session.current", {});
+        if (cur && cur.active && cur.id) currentSessionId = cur.id;
+      } catch (_) {}
+      try {
+        const st = await window.tellev.call("memory.status", { sessionId: currentSessionId });
+        document.getElementById("status").textContent = `${st.status || "就绪"} (会话: ${currentSessionId})`;
+        const box = document.getElementById("list");
+        box.innerHTML = "";
+        (st.records || []).slice().reverse().forEach((r) => {
+          const el = document.createElement("div");
+          el.className = "card";
+          el.innerHTML = `<div class="meta"><span>${r.subject || "记忆"} ${r.manual ? "· 手动" : ""}</span><button class="danger" data-id="${r.id}">删除</button></div><div></div>`;
+          el.children[1].textContent = r.text || "";
+          el.querySelector("button").onclick = async () => {
+            await window.tellev.call("memory.manage", { action: "correct", sessionId: currentSessionId, recordId: r.id });
+            refresh();
+          };
+          box.appendChild(el);
+        });
+        if (!st.records || st.records.length === 0) {
+          box.innerHTML = `<div class="sub">当前会话尚无记录，发送正文消息或上方手动添加后即会自动检索注入。</div>`;
+        }
+      } catch (e) {
+        document.getElementById("status").textContent = "加载失败（请确认已授予 chat.read 与 service.replace 权限）：" + e.message;
+      }
+    }
+    document.getElementById("addBtn").onclick = async () => {
+      const input = document.getElementById("memInput");
+      const text = input.value.trim();
+      if (!text) return;
+      await window.tellev.call("memory.manage", { action: "add", sessionId: currentSessionId, text });
+      input.value = "";
+      refresh();
+    };
+    refresh();
+  </script>
+</body>
+</html>

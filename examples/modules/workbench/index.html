@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纸间</title>
+<style>
+:root{color-scheme:light dark;--paper:#f8f5ed;--card:#fffef9;--ink:#203833;--sub:#5d7067;--line:#d7ddd1;--accent:#176658;--soft:#e2eee5;--gold:#9b542f}
+@media(prefers-color-scheme:dark){:root{--paper:#142320;--card:#1d302b;--ink:#f8f4e9;--sub:#aec9bd;--line:#395047;--accent:#207467;--soft:#27433d;--gold:#f3bc91}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{max-width:720px;padding:20px 17px 40px;margin:auto}
+header,.row,nav{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{justify-content:space-between}
+header svg{color:var(--gold);width:56px;flex:none}
+small{color:var(--gold);font-size:12px;letter-spacing:2px}
+h1{font:700 28px/1.2 serif;margin:5px 0 7px}
+h2{font-size:16px;margin:0}
+p{color:var(--sub);margin:6px 0;font-size:14px}
+nav{margin:17px 0;border-bottom:1px solid var(--line);gap:22px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{padding:9px 14px;min-height:44px;background:var(--soft);border:0;border-radius:11px;font-weight:550}
+nav button{padding:8px 2px;background:none;border-radius:0;color:var(--sub);border-bottom:3px solid transparent}
+nav [aria-selected=true]{color:var(--ink);border-color:var(--gold)}
+button.primary{background:var(--accent);color:#fff}
+button:active{opacity:.72}
+button:disabled{opacity:.45}
+section{margin:13px 0;border:1px solid var(--line);border-radius:16px;background:var(--card);padding:16px}
+label{font-size:13px;display:block;color:var(--sub);margin-top:13px}
+input,textarea,select{border:1px solid var(--line);background:var(--paper);display:block;width:100%;border-radius:9px;padding:10px;font-size:16px;margin:5px 0 12px}
+textarea{min-height:126px;resize:vertical}
+#notice{display:block;color:var(--sub);font-size:14px;overflow-wrap:anywhere}
+.row>*{flex:1}
+button.pick{display:block;text-align:left;width:100%;margin-top:9px;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+summary{padding:6px 0;font-weight:600}
+#confirm,#conflict{border-left:3px solid var(--gold);padding:5px 10px;margin:15px 0}
+</style></head>
+<body><main>
+<header><div><small>纸 间　/　工作台</small><h1 id="title">角色草稿</h1></div>
+<svg viewBox="0 0 60 64" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M8 11h33v45H8zM15 19h17M15 26h11M15 49h18"/><path fill="var(--card)" d="M25 41l3-10L49 5l7 6-21 26zM44 11l7 6M28 31l7 6"/></svg></header>
+<nav><button id="draftTab">创作</button><button id="settingsTab">设置</button><button id="manage">权限管理</button></nav>
+<output id="notice" aria-live="polite"></output>
+<div id="draft">
+<section><div class="row"><h2 id="mode">新建角色</h2><button id="new">新草稿</button></div>
+<label for="name">角色名</label><input id="name" maxlength="120" placeholder="比如 白露">
+<label for="detail">角色描述</label><textarea id="detail" placeholder="她住在哪里？有什么不能说的秘密？"></textarea>
+<div class="row"><button id="save" class="primary">保存草稿</button><button id="publish">发布到角色库</button></div>
+<div id="conflict" hidden role="alert"><p>草稿或角色卡已被其他页面修改。这里的内容还在，未覆盖新版本。</p>
+<p>重新载入会丢弃本页修改。另存只复制本页的角色名和描述。</p>
+<div class="row"><button id="reload">重新载入</button><button id="copy" class="primary">另存为新草稿</button></div></div>
+<div id="confirm" hidden><p id="question"></p><div class="row"><button id="cancel">取消</button><button id="commit" class="primary">确认发布</button></div></div>
+<details><summary>输入和导出</summary><div class="row"><button id="paste">粘贴</button><button id="voice">语音输入</button><button id="export">另存文本</button></div></details>
+</section>
+<section><div class="row"><h2>共享草稿</h2><button id="refresh">刷新</button></div><div id="list"></div></section>
+<div class="row"><button data-route="creation/home">打开完整创作编辑器</button></div>
+</div>
+<div id="settings" hidden>
+<section><h2>阅读字号</h2><p>更改后对聊天界面生效。</p><div class="row"><button data-size="14">小 14</button><button data-size="16">中 16</button><button data-size="19">大 19</button></div><p id="size"></p></section>
+<section><h2>可用配置</h2><p id="summary">按需查看已配置的模型、预设与身份。</p><div class="row"><button id="models">模型</button><button id="presets">预设</button><button id="personas">身份</button></div></section>
+<section><h2>完整设置</h2><p>密钥、媒体和备份操作由宿主显示。插件只收到面板是否打开。</p>
+<div class="row"><button class="primary" data-route="settings">设置首页</button><button data-route="settings/providers">模型配置</button><button data-route="settings/imagegen">生图配置</button><button data-route="settings/tts">语音配置</button></div></section>
+</div></main><script src="ui.js"></script></body></html>

@@ -35,6 +35,7 @@ object CharacterRegexApplier {
      * Installed by DefaultPromptEngine.updateEjsSettings; empty while off.
      */
     @Volatile internal var promptTemplateFilter: JsonArray = JsonArray(emptyList())
+    @Volatile internal var templatePluginEnabled: () -> Boolean = { true }
     internal val PROMPT_TEMPLATE_FILTER: JsonArray = JsonArray(listOf(buildJsonObject {
         put("id", JsonPrimitive("prompt-template-ejs-filter"))
         // ST marks its temporary rules with a zero-width space.
@@ -211,7 +212,8 @@ object CharacterRegexApplier {
             ?: JsonArray(emptyList())
         // Matches ST's effective order and makes conflicts deterministic. The
         // template filter sits after the user's global rules like ST's push().
-        val scripts = context.globalScripts + promptTemplateFilter + presetScripts + cardScripts
+        val filter = promptTemplateFilter.takeIf { it.isNotEmpty() && templatePluginEnabled() }.orEmpty()
+        val scripts = context.globalScripts + filter + presetScripts + cardScripts
         val characterName = context.character?.name.orEmpty().ifBlank { "Character" }
 
         return scripts.fold(text) { current, scriptElement ->

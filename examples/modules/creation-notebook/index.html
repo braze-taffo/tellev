@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>创作手记</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f4eb;color:#293932;font:16px/1.6 system-ui,sans-serif}
+main{margin:auto;padding:24px;max-width:42rem}
+header,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{font-size:.85rem;letter-spacing:.08em;color:#645337}
+h1{font:600 1.8rem serif;margin:12px 0}
+small,footer,p{font-size:.89rem;color:#59675d}
+textarea,button{color:inherit;font:inherit;border:1px solid #a9b4a7;border-radius:12px}
+textarea{display:block;width:100%;resize:vertical;line-height:1.8;margin:8px 0 16px;padding:14px;background:#fffdf8}
+button{padding:11px 16px;cursor:pointer;background:none}
+button.primary{background:#22493d;color:#fff;border-color:#22493d;flex:1}
+button:disabled{opacity:.5;cursor:default}
+#status{margin:12px 0;min-height:1.6em;color:#75411c}
+#result{padding:18px 0;white-space:pre-wrap;overflow-wrap:anywhere;border-top:1px solid #c8c9bc}
+footer{margin-top:22px}
+footer button{font-size:.87rem;padding:8px 12px}
+</style>
+</head>
+<body>
+<main>
+<header><span>创作手记</span><span id="source"></span></header>
+<h1 id="heading">故事构思</h1>
+<label for="idea">写下点子</label>
+<textarea id="idea" rows="4" maxlength="12000" disabled placeholder="例如，替一座即将迁走的灯塔设计最后一位守灯人。"></textarea>
+<div class="actions">
+  <button id="save" disabled>保存手记</button>
+  <button class="primary" id="generate" disabled>生成提纲</button>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="result" hidden></div>
+<small>草稿只保存在本插件。点击生成会把输入交给当前创作服务，使用在线模型可能产生费用。</small>
+<footer><span>不会改写原角色卡或世界书</span><button id="manage">管理插件</button></footer>
+</main>
+<script>
+const api = window.tellev;
+const $ = id => document.getElementById(id);
+const {route, cardId, bookId} = api.plugin.params;
+const kind = route?.endsWith('/world') ? '世界书' : cardId ? '角色' : '故事';
+const key = JSON.stringify(['draft', route || 'creation/home', cardId || bookId || '']);
+const idea = $('idea'), result = $('result'), statusLine = $('status');
+let stream = null;
+$('heading').textContent = kind + '构思';
+$('source').textContent = cardId || bookId ? '关联条目手记' : '自由创作';
+$('manage').onclick = () => api.ui.openHostRoute('plugins');
+function show(text) {
+  result.textContent = text;
+  result.hidden = !text;
+}
+function setBusy(active) {
+  idea.disabled = active;
+  $('save').disabled = active;
+  $('generate').disabled = false;
+  $('generate').textContent = active ? '停止生成' : '生成提纲';
+}
+async function save() {
+  await api.storage.set(key, {idea: idea.value, outline: result.textContent});
+  statusLine.textContent = '手记已保存';
+}
+$('save').onclick = () => save().catch(() => { statusLine.textContent = '无法保存，请检查存储权限。'; });
+function finish(message) {
+  stream = null;
+  setBusy(false);
+  statusLine.textContent = message;
+}
+$('generate').onclick = () => {
+  if (stream) {
+    stream.cancel();
+    finish('已停止，保留当前文字。');
+    return;
+  }
+  if (!idea.value.trim()) {
+    statusLine.textContent = '请先写一点构思。';
+    return;
+  }
+  setBusy(true);
+  statusLine.textContent = '正在生成…';
+  show('');
+  let failure = '', complete = false;
+  try {
+    stream = api.stream('creation.generate', {
+      messages: [
+        {role: 'system', content: '请为用户的' + kind + '构思写一段简洁的中文提纲。直接输出正文，无需调用工具。'},
+        {role: 'user', content: idea.value}
+      ]
+    }, {
+      onChunk(chunk) {
+        if (chunk.type === 'error' || chunk.error) failure = chunk.error || '生成失败';
+        if (chunk.type === 'delta' && chunk.text) show(result.textContent + chunk.text);
+        if (chunk.type === 'done' || chunk.done) {
+          complete = true;
+          if (chunk.type === 'done' && chunk.text) show(chunk.text);
+        }
+      },
+      onDone() {
+        finish(failure || (complete && result.textContent ? '提纲已生成，点击保存可留到下次。' : '没有收到完整提纲。'));
+      },
+      onError(error) { finish('请检查创作服务和权限。' + error.message); }
+    });
+  } catch (error) { finish(error.message); }
+};
+api.storage.get(key).then(saved => {
+  idea.value = saved?.idea || '';
+  show(saved?.outline || '');
+  setBusy(false);
+  if (saved) statusLine.textContent = '已恢复上次保存的手记';
+}).catch(() => {
+  setBusy(false);
+  $('save').disabled = true;
+  statusLine.textContent = '无法读取手记，请检查存储权限。';
+});
+</script>
+</body>
+</html>

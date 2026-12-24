@@ -1,0 +1,27 @@
+{
+  "id": "community.message-stats",
+  "name": "消息统计（无界面后台插件）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "零 WebView 后台插件：运行在独立 QuickJS 沙箱，监听正文消息事件并持久化统计各会话消息数与总字数。",
+  "category": "utility",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["stats.summary"],
+  "listens": ["chat.message.saved"],
+  "uiContributions": [
+    {
+      "id": "stats-header-pill",
+      "slot": "chat.header",
+      "type": "status_bar",
+      "label": "字数统计",
+      "icon": "bar_chart",
+      "order": 50,
+      "action": "invoke_action",
+      "target": "show-stats",
+      "description": "查看当前插件统计的累计消息与字数"
+    }
+  ],
+  "permissions": ["chat.read", "storage", "events", "ui.register", "service.call"],
+  "lifecycle": "background_events"
+}

@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -185,7 +186,11 @@ fun CreationHomeScreen(
                     title = stringResource(R.string.crs_new_character),
                     description = stringResource(R.string.crs_new_character_desc),
                     enabled = !state.busy,
-                    onClick = { viewModel.start(CreationKind.Character); onOpenEditor() },
+                    onClick = {
+                        val before = viewModel.state.value.current?.id
+                        viewModel.start(CreationKind.Character)
+                        if (viewModel.state.value.current?.id != before) onOpenEditor()
+                    },
                 )
                 CreationStartCard(
                     modifier = Modifier.weight(1f),
@@ -193,7 +198,11 @@ fun CreationHomeScreen(
                     title = stringResource(R.string.crs_new_worldbook),
                     description = stringResource(R.string.crs_new_worldbook_desc),
                     enabled = !state.busy,
-                    onClick = { viewModel.start(CreationKind.WorldBook); onOpenEditor() },
+                    onClick = {
+                        val before = viewModel.state.value.current?.id
+                        viewModel.start(CreationKind.WorldBook)
+                        if (viewModel.state.value.current?.id != before) onOpenEditor()
+                    },
                 )
             }
             }
@@ -287,6 +296,7 @@ fun CreationEditorScreen(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = false)
                     context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                         ?: error(context.getString(R.string.crs_error_write_file))
                 }
@@ -315,6 +325,7 @@ fun CreationEditorScreen(
         if (uri != null) scope.launch {
             try {
                 val source = withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = true)
                     context.contentResolver.openInputStream(uri)?.use { it.readBounded(12_000_001) }
                 } ?: error(context.getString(R.string.crs_error_read_image))
                 require(source.size <= 12_000_000) { context.getString(R.string.crs_error_image_too_large) }
@@ -591,13 +602,15 @@ private fun Long?.orZeroSeconds(): Long = (this ?: 0L) / 1_000
 private fun CreationConversation(session: CreationSession, state: CreationUiState, viewModel: CreationViewModel) {
     var input by remember(session.id) { mutableStateOf("") }
     val inputFocusRequester = remember(session.id) { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val busy = state.busy
     val listState = rememberLazyListState()
     var showCompletedDetails by remember(session.id, state.operationStartedAtMillis) { mutableStateOf(false) }
     val questionPending = state.pendingQuestion != null
-    LaunchedEffect(session.id, session.turns.size, state.operationStartedAtMillis, busy, questionPending) {
-        // Follow the in-flight message, then return focus to the saved agent reply.
+    // Two ask_user calls can arrive in the same frame without an idle state between them.
+    LaunchedEffect(session.id, session.turns.size, state.operationStartedAtMillis, busy, state.pendingQuestion) {
+        // Follow the current question, then return to the saved agent reply.
         listState.scrollToItem(1 + session.turns.size +
             (if (busy) 1 else 0) + (if (questionPending) 1 else 0))
     }
@@ -750,7 +763,11 @@ private fun CreationConversation(session: CreationSession, state: CreationUiStat
                 shape = RoundedCornerShape(24.dp),
             )
             FilledIconButton(
-                onClick = { viewModel.send(input); input = "" },
+                onClick = {
+                    if (questionPending) focusManager.clearFocus()
+                    viewModel.send(input)
+                    input = ""
+                },
                 enabled = (!busy || questionPending) && input.isNotBlank(),
                 modifier = Modifier.padding(bottom = 2.dp),
             ) {
@@ -1098,6 +1115,7 @@ private fun WorldDraftEditor(
         if (uri != null) scope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
+                    viewModel.requireFiles(writingDraft = true)
                     context.contentResolver.openInputStream(uri)?.use { it.readBounded(12_000_001) }
                 } ?: error(context.getString(R.string.crs_error_read_source))
                 require(bytes.size <= 12_000_000) { context.getString(R.string.crs_error_file_too_large) }

@@ -1,0 +1,14 @@
+{
+  "id": "community.cultivation-core",
+  "name": "修仙境界系统（自定义服务提供者）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "演示第三方插件声明官方从未预料的新服务（cultivation.getRealm / cultivation.addExperience / cultivation.breakthrough）与事件（cultivation.onBreakthrough）。",
+  "category": "rpg",
+  "minHostVersion": "1.7.0",
+  "main": "main.js",
+  "provides": ["cultivation.getRealm", "cultivation.addExperience", "cultivation.breakthrough"],
+  "publishes": ["cultivation.onBreakthrough"],
+  "permissions": ["storage", "events", "service.call"],
+  "lifecycle": "on_demand"
+}

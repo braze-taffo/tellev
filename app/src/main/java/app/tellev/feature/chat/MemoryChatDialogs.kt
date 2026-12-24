@@ -65,6 +65,7 @@ internal fun MemoryChatDialogs(state: ChatUiState, viewModel: ChatViewModel, sho
     var confirmVectors by remember(session.id) { mutableStateOf(false) }
     var showInactive by remember(session.id) { mutableStateOf(false) }
     val replyCount = session.messages.count { it.role == MessageRole.Character || it.role == MessageRole.Assistant }
+    val messagesById = remember(state.messages) { state.messages.associateBy { it.id } }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.chat_memory_manager_title, memoryModeLabel(mode))) },
@@ -89,10 +90,14 @@ internal fun MemoryChatDialogs(state: ChatUiState, viewModel: ChatViewModel, sho
                     items(state.memoryRecords.filter { showInactive || it.active }.asReversed(), key = { it.id }) { record ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Text((if (record.active) "" else stringResource(R.string.chat_memory_inactive_prefix) + " ") + "${record.kind} · ${record.text}")
-                            val source = record.sourceIds.mapNotNull { id ->
-                                state.messages.firstOrNull { it.id == id }?.let { "${it.name}: ${it.content.take(80)}" }
+                            val source = if (record.manual) {
+                                stringResource(R.string.chat_memory_source_manual)
+                            } else {
+                                record.sourceIds.mapNotNull { id ->
+                                    messagesById[id]?.let { "${it.name}: ${it.content.take(80)}" }
+                                }.joinToString(" / ").ifBlank { stringResource(R.string.chat_memory_source_unavailable) }
                             }
-                            Text(stringResource(R.string.chat_memory_source_label, source.joinToString(" / ").ifBlank { stringResource(R.string.chat_memory_source_manual) }))
+                            Text(stringResource(R.string.chat_memory_source_label, source))
                             Row {
                                 TextButton(onClick = { editing = record; editText = record.text }) { Text(stringResource(R.string.chat_correct)) }
                                 TextButton(onClick = { viewModel.correctMemory(record.id, null) }) { Text(stringResource(R.string.chat_memory_delete)) }

@@ -180,6 +180,9 @@ data class ExtensionManifest(
     val metadata: JsonObject = buildJsonObject { },
     @kotlinx.serialization.Transient
     val allowsRuntimePermissionPrompt: Boolean = false,
+    /** Set by the card loader only. Installed manifests cannot opt into another runtime. */
+    @kotlinx.serialization.Transient
+    val characterScript: Boolean = false,
 ) {
     /** Resolve the display name: explicit name → ST display_name → id. */
     val effectiveName: String
@@ -278,7 +281,9 @@ data class ExtensionEvent(
     val payload: JsonObject = buildJsonObject { },
 )
 
-internal class ScriptModulesFailed(message: String) : IllegalStateException(message)
+internal open class ScriptLoadFailed(message: String) : IllegalStateException(message)
+
+internal class ScriptModulesFailed(message: String) : ScriptLoadFailed(message)
 
 // ── Slash commands ─────────────────────────────────────────────────────
 

@@ -18,6 +18,23 @@ val localProps = Properties().apply {
     }
 }
 
+// Only instrumented tests package the public examples. The application never ships test plugins.
+val pluginTestAssets = layout.buildDirectory.dir("generated/plugin-test-examples")
+val pluginTestExamples = tasks.register<Sync>("preparePluginTestExamples") {
+    from(rootProject.file("plugin-sdk/service-catalog.generated.json"))
+    from(rootProject.file("examples/plugins")) {
+        for (id in listOf("community-story-markers", "community-mini-social", "community-pocket", "community-alt-shell")) {
+            include("$id/manifest.json", "$id/main.js", "$id/ui/index.html")
+        }
+    }
+    from(rootProject.file("examples/modules/phone")) {
+        into("community-phone")
+        include("manifest.json", "phone.js", "index.html")
+    }
+    into(pluginTestAssets)
+}
+tasks.matching { it.name == "mergeMvuValidationAndroidTestAssets" }.configureEach { dependsOn(pluginTestExamples) }
+
 // A version bump need not edit the protected build and signing logic.
 val releaseVersion = Properties().apply {
     project.file("version.properties").inputStream().use { load(it) }
@@ -99,6 +116,7 @@ android {
     }
     testBuildType = "mvuValidation"
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("mvu-fixtures"))
+    sourceSets.getByName("androidTest").assets.srcDir(pluginTestAssets)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -112,6 +130,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -171,10 +190,12 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.lottie.compose)
     implementation(libs.androidx.window)
+    implementation(libs.quickjs.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.quickjs.kt.jvm.test)
     androidTestImplementation(libs.junit)
     androidTestImplementation("androidx.test:runner:1.6.1")
 }

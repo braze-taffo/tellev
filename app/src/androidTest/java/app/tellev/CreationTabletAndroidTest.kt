@@ -685,8 +685,10 @@ class CreationTabletAndroidTest {
     private suspend fun click(scrolled: Boolean = false, matches: (AccessibilityNodeInfo) -> Boolean) {
         fun clickable(): AccessibilityNodeInfo? = nodes().filter { it.isVisibleToUser && matches(it) }.firstNotNullOfOrNull { candidate ->
             var node = candidate
-            while (!node.isClickable && node.parent != null) node = node.parent
-            node.takeIf { it.isClickable && it.isEnabled && it.isVisibleToUser }
+            while (!node.isClickable) node = node.parent ?: return@firstNotNullOfOrNull null
+            // ACTION_SET_TEXT may leave the parent button cached as disabled even
+            // after Compose enables it. Refresh the actual target, not just the root.
+            node.takeIf { it.refresh() && it.isClickable && it.isEnabled && it.isVisibleToUser }
         }
         // Use a single accessibility snapshot. Re-querying after the usual
         // post-wait delay could cross a layout pass and lose the target.

@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.awaitValidationProfile
 import app.tellev.MainActivity
 import app.tellev.R
 import app.tellev.core.guide.GuideFormat
@@ -25,7 +26,9 @@ class UpdateGuideAndroidTest {
         val prefs = context.getSharedPreferences("tellev_prefs", 0)
         var activity: Activity? = null
         fun launch(): Activity = i.startActivitySync(Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)).also {
+                kotlinx.coroutines.runBlocking { (it as MainActivity).graph.awaitValidationProfile() }
+            }
         try {
             for ((language, style) in listOf("zh-CN" to "Classic", "en" to "Dsh", "ja" to "Classic", "ko" to "Dsh")) {
                 prefs.edit().putBoolean("auto_update_check", false)

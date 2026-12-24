@@ -214,6 +214,7 @@ internal fun WechatContactProfilePage(
     // 可写，整块不显示。
     @Composable
     fun ContactVoiceSettings() {
+        if (!viewModel.canUseVoice()) return
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             // 展开态：整块（含标题行）套一个中性细线圆角框 + 内边距，和收起态一眼可辨；
             // 不用品牌绿粗框（太扎眼），内部四边留白避免滑块/开关贴边（2026-12-22 用户要求）。
@@ -383,7 +384,9 @@ internal fun WechatContactProfilePage(
                                     graph.ttsPlayer.play(
                                         key = previewKey,
                                         synthesize = {
+                                            check(viewModel.canUseVoice())
                                             graph.ttsRuntime.synthesizeInteractive(
+                                                context = viewModel.voiceCaller,
                                                 key = previewKey,
                                                 voice = voice,
                                                 rawText = text,

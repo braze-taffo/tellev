@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.awaitValidationProfile
 import app.tellev.MainActivity
 import app.tellev.R
 import app.tellev.core.model.CharacterCard
@@ -61,6 +62,7 @@ class InterfaceStyleAndroidTest {
         }
         activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        kotlinx.coroutines.runBlocking { (activity as MainActivity).graph.awaitValidationProfile() }
         waitUntil { matches(cardName).isNotEmpty() }
     }
 
@@ -122,10 +124,16 @@ class InterfaceStyleAndroidTest {
         assertFalse(activity.isFinishing)
         tap(R.string.chat_sessions)
         tap("First style session")
-        waitUntil { matches(greeting).isNotEmpty() }
+        waitUntil {
+            (activity as MainActivity).graph.liveChatState.current().session?.id == firstId &&
+                matches(R.string.chat_drawer_new_session).isEmpty() && matches(greeting).isNotEmpty()
+        }
         tap(R.string.chat_sessions)
         tap("Second style session")
-        waitUntil { matches("Second session greeting.").isNotEmpty() }
+        waitUntil {
+            (activity as MainActivity).graph.liveChatState.current().session?.id == secondId &&
+                matches(R.string.chat_drawer_new_session).isEmpty() && matches("Second session greeting.").isNotEmpty()
+        }
         tap(R.string.chat_sessions)
         waitUntil { matches("First style session").isNotEmpty() }
         val firstRow = matches("First style session").first()
@@ -158,6 +166,7 @@ class InterfaceStyleAndroidTest {
     }
 
     private fun nodes(): List<AccessibilityNodeInfo> {
+        if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
         val result = mutableListOf<AccessibilityNodeInfo>()
         fun visit(node: AccessibilityNodeInfo) {
             result += node
@@ -177,8 +186,9 @@ class InterfaceStyleAndroidTest {
     private fun tapNode(node: AccessibilityNodeInfo) {
         // Activate the observed accessibility target so drawer animation does
         // not move a coordinate between inspection and the physical tap.
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            val r = Rect().also(node::getBoundsInScreen)
+        val target = generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node
+        if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            val r = Rect().also(target::getBoundsInScreen)
             shell("input tap ${r.centerX()} ${r.centerY()}")
         }
         instrumentation.waitForIdleSync()

@@ -53,7 +53,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -73,7 +73,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -91,7 +91,7 @@ class ChatSessionManagementTest {
             assertTrue(!Files.exists(dir) || Files.list(dir).count() == 0L)
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -107,7 +107,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -126,7 +126,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -142,7 +142,7 @@ class ChatSessionManagementTest {
             waitUntil { vm.uiState.value.currentSession == null }
             Unit
         } finally {
-            cleanup(root, main, models)
+            cleanup(root, main, models, vm)
         }
     }
 
@@ -182,11 +182,15 @@ class ChatSessionManagementTest {
         root: java.nio.file.Path,
         main: kotlinx.coroutines.ExecutorCoroutineDispatcher,
         models: ViewModelStore,
+        vm: ChatViewModel,
     ) {
-        withContext(main) { models.clearAndJoin() }
-        Dispatchers.resetMain()
-        main.close()
-        root.toFile().deleteRecursively()
+        try {
+            withContext(main) { models.clearAndJoin() }
+        } finally {
+            Dispatchers.resetMain()
+            main.close()
+            root.toFile().deleteRecursively()
+        }
     }
 
     private suspend fun waitUntil(predicate: suspend () -> Boolean) = withTimeout(10_000) {

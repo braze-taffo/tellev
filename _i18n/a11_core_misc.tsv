@@ -51,6 +51,19 @@ memmod_error_mode_locked	记忆模式已锁定
 memsvc_error_vector_need_enable	请先开启记忆与向量检索
 memsvc_error_vector_model_missing	未配置向量模型
 memsvc_error_vector_invalid_result	向量接口未返回有效结果
+memsvc_history_changed	历史消息已修改，请手动重建记忆
+memsvc_no_pending	没有需要补建的角色回复
+memsvc_buffered	已缓冲 %1$d/10 条回复
+memsvc_no_model	未配置记忆整理模型
+memsvc_batch	整理第 %1$d/%2$d 段
+memsvc_slice	整理第 %1$d/%2$d 段，文本 %3$d/%4$d
+memsvc_chat_changed	聊天内容已变更，请手动重建记忆
+memsvc_failed	记忆整理失败
+memsvc_done	记忆整理完成
+memsvc_indexing	建立向量 %1$d/%2$d
+memsvc_indexed	向量索引已更新
+memsvc_merge_chapter	合并章节摘要
+memsvc_merge_story	合并长期剧情
 webviewhost_error_module_not_ready	Module did not report ready within %1$d ms
 main_import_success	角色“%1$s”已导入
 main_import_failed	导入失败：%1$s

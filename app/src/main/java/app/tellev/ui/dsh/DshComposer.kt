@@ -1,5 +1,6 @@
 package app.tellev.ui.dsh
 
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -61,8 +62,8 @@ import app.tellev.R
  */
 @Composable
 fun DshComposer(
-    text: String,
-    onTextChange: (String) -> Unit,
+    text: TextFieldValue,
+    onTextChange: (TextFieldValue) -> Unit,
     isGenerating: Boolean,
     canSend: Boolean,
     contextRatio: Float?,

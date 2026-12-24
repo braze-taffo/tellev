@@ -44,6 +44,10 @@ internal object ChatPromptBuilder {
         val promptSettings = dataStore.readPromptSettings()
 
         return buildJsonObject {
+            session?.id?.takeIf { it.isNotBlank() }?.let {
+                put("sessionId", it)
+                put("chatId", it)
+            }
             put("providerType", config.providerType)
             put("worldInfoRecursive", JsonPrimitive(worldInfoSettings.recursive))
             put("worldInfoMaxRecursionSteps", JsonPrimitive(worldInfoSettings.maxRecursionSteps))

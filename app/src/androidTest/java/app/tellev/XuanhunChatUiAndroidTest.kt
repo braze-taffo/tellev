@@ -1,5 +1,7 @@
 package app.tellev
 
+import app.tellev.core.extension.webViewRuntime
+
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
@@ -54,7 +56,7 @@ class XuanhunChatUiAndroidTest {
             withContext(Dispatchers.Main) { vm.selectCharacter(card.id) }
             waitUntil("card scripts") { vm.uiState.value.characterUiExtensionId != null && !vm.uiState.value.isLoading }
             val extensionId = requireNotNull(vm.uiState.value.characterUiExtensionId)
-            val webView = (graph.extensionHost as app.tellev.core.extension.WebViewJsExtensionHost)
+            val webView = checkNotNull(graph.extensionHost.webViewRuntime())
                 .webViewForUi(extensionId)
             assertNotNull(webView)
             tapCardButton(activity.getString(R.string.chat_card_interface))

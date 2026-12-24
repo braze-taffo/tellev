@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>轻聊社交</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f4f6; --card: #ffffff; --text: #111827; --muted: #6b7280; --brand: #07c160; --border: rgba(0,0,0,0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #121417; --card: #1d2026; --text: #f3f4f6; --muted: #9ca3af; --brand: #07c160; --border: rgba(255,255,255,0.09); }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+    header { padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    main { flex: 1; overflow-y: auto; padding: 12px; }
+    nav { display: flex; background: var(--card); border-top: 1px solid var(--border); }
+    nav button { flex: 1; padding: 12px 4px; border: none; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+    nav button.active { color: var(--brand); }
+    .bubble { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+    .bubble.me { background: color-mix(in srgb, var(--brand) 18%, var(--card)); }
+    .composer { display: flex; gap: 8px; padding: 10px 12px; background: var(--card); border-top: 1px solid var(--border); }
+    .composer input { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+    .composer button { padding: 10px 14px; border-radius: 10px; border: none; background: var(--brand); color: #fff; font-weight: 600; }
+    .meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong id="pageTitle">轻聊 · 消息</strong>
+      <div id="charInfo" class="meta">第三方独立插件验证 · 正在同步角色</div>
+    </div>
+    <button onclick="window.tellev && window.tellev.ui.close()" style="border:1px solid var(--border);background:transparent;color:var(--text);padding:6px 10px;border-radius:8px;">返回</button>
+  </header>
+
+  <main id="view"></main>
+
+  <div id="composerBar" class="composer">
+    <input id="msgInput" placeholder="发一条私聊消息（将调用中枢 llm.generate）" />
+    <button id="sendBtn" onclick="send()">发送</button>
+  </div>
+
+  <nav>
+    <button id="tab-chat" class="active" onclick="switchTab('chat')">聊天</button>
+    <button id="tab-moments" onclick="switchTab('moments')">动态</button>
+    <button id="tab-contacts" onclick="switchTab('contacts')">联系人</button>
+  </nav>
+
+  <script>
+    let currentTab = "chat";
+    const source = window.tellev.plugin.params;
+    let sessionId = source.sessionId || "default";
+    let state = { contacts: [], messages: [], moments: [] };
+
+    async function refresh() {
+      try {
+        const sess = await window.tellev.call("chat.session.current", {});
+        if (!source.sessionId && sess && sess.active && sess.id) sessionId = sess.id;
+      } catch (_) {}
+      try {
+        const ch = await window.tellev.call("character.current", {});
+        document.getElementById("charInfo").textContent = (ch && ch.active)
+          ? `已授权读取角色：${ch.name} · 会话 ${sessionId.slice(0, 8)}`
+          : `第三方独立插件 · 会话 ${sessionId.slice(0, 8)}`;
+      } catch (e) {
+        document.getElementById("charInfo").textContent = "未授予 character.read 权限（仍可独立运行）";
+      }
+      state = await window.tellev.call("minisocial.state", { sessionId });
+      render();
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+      document.getElementById("tab-" + tab).classList.add("active");
+      document.getElementById("pageTitle").textContent = tab === "chat" ? "轻聊 · 消息" : (tab === "moments" ? "轻聊 · 动态" : "轻聊 · 联系人");
+      document.getElementById("composerBar").style.display = tab === "chat" ? "flex" : "none";
+      render();
+    }
+
+    function field(parent, value, style = "") {
+      const text = document.createElement("div");
+      text.className = style;
+      text.textContent = value;
+      parent.appendChild(text);
+    }
+
+    function render() {
+      const box = document.getElementById("view");
+      box.innerHTML = "";
+      if (currentTab === "chat") {
+        if (!state.messages.length) {
+          box.innerHTML = '<div class="bubble"><div class="meta">提示</div>发一条消息测试第三方插件独立调用中枢 llm.generate！关闭本页后，正文消息仍会在后台同步到「动态」并弹出通知。</div>';
+          return;
+        }
+        for (const m of state.messages) {
+          const el = document.createElement("div");
+          el.className = "bubble" + (m.sender === "我" ? " me" : "");
+          field(el, m.sender, "meta");
+          field(el, m.text);
+          box.appendChild(el);
+        }
+      } else if (currentTab === "moments") {
+        if (!state.moments.length) {
+          box.innerHTML = '<div class="bubble">暂无动态。在正文发一条消息后，后台 QuickJS 逻辑将自动同步到此页。</div>';
+          return;
+        }
+        for (const p of state.moments) {
+          const el = document.createElement("div");
+          el.className = "bubble";
+          field(el, p.author, "meta");
+          field(el, p.text);
+          box.appendChild(el);
+        }
+      } else {
+        for (const c of state.contacts) {
+          const el = document.createElement("div");
+          el.className = "bubble";
+          field(el, c.name);
+          field(el, c.relation + " · " + c.persona, "meta");
+          box.appendChild(el);
+        }
+      }
+    }
+
+    async function send() {
+      const input = document.getElementById("msgInput");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      const btn = document.getElementById("sendBtn");
+      btn.disabled = true;
+      btn.textContent = "生成中";
+      try {
+        const res = await window.tellev.call("minisocial.reply", { sessionId, text });
+        if (res && res.state) state = res.state;
+        render();
+      } catch (e) {
+        alert("调用失败（请检查已授予 llm.invoke 权限并配置了模型或离线测试模型）：" + (e.message || e));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "发送";
+      }
+    }
+
+    if (source.notificationId) switchTab("moments");
+    refresh().catch(() => {
+      document.getElementById("view").textContent = "请检查插件存储和服务调用权限";
+    });
+  </script>
+</body>
+</html>

@@ -86,6 +86,7 @@ chat_show_inactive	显示已失效记忆
 chat_memory_inactive_prefix	[已失效]
 chat_memory_source_label	来源：%1$s
 chat_memory_source_manual	用户手动维护
+chat_memory_source_unavailable	暂无可显示的原消息
 chat_correct	纠正
 chat_memory_delete	删除
 chat_memory_close	关闭

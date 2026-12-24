@@ -9,9 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tellev.LocalTellevGraph
+import app.tellev.core.extension.awaitValidationProfile
 import app.tellev.MainActivity
 import app.tellev.R
-import app.tellev.TellevGraph
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.provider.*
 import app.tellev.core.security.SecretStore
@@ -35,7 +35,8 @@ class InterfaceStyleStreamingAndroidTest {
         check(context.packageName.endsWith(".mvuvalidation"))
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        val graph = TellevGraph.create(context)
+        val graph = activity.graph
+        graph.awaitValidationProfile()
         val models = ViewModelStore()
         val style = mutableStateOf(InterfaceStyle.Dsh)
         val gate = CompletableDeferred<Unit>()

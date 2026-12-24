@@ -1,0 +1,27 @@
+{
+  "id": "community.alt-shell",
+  "name": "卡片工作台主界面（可替换主界面）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "替换首页或指引页，可分别连接。读取内置多语言指引，写入权限仅用于确认启动指引已读。",
+  "category": "shell",
+  "minHostVersion": "1.7.3",
+  "ui": "ui/index.html",
+  "provides": ["app.home", "app.guide.ui"],
+  "serviceSpecs": [
+    {
+      "name": "app.home",
+      "version": "1.0.0",
+      "description": "卡片式工作台替代主界面",
+      "replaceable": true
+    },
+    {
+      "name": "app.guide.ui",
+      "version": "1.0.0",
+      "description": "显示当前语言的引导页和应用通知",
+      "replaceable": true
+    }
+  ],
+  "permissions": ["ui.register", "service.call", "service.replace", "storage", "settings.read", "settings.write"],
+  "lifecycle": "on_demand"
+}

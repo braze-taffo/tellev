@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import android.net.Uri
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -72,8 +73,8 @@ import kotlinx.serialization.json.jsonPrimitive
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatInputBar(
-    text: String,
-    onTextChange: (String) -> Unit,
+    text: TextFieldValue,
+    onTextChange: (TextFieldValue) -> Unit,
     isGenerating: Boolean,
     attachments: List<Attachment>,
     bubbleAlpha: Float,
@@ -96,7 +97,7 @@ internal fun ChatInputBar(
     onRegenerateLast: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val canSend = text.isNotBlank() || attachments.isNotEmpty()
+    val canSend = text.text.isNotBlank() || attachments.isNotEmpty()
     // 快速回复不常驻：点输入框（聚焦）时才在上方弹出 chips 行，焦点离开即收起。
     // 键盘收起时 Compose 文本框仍持有焦点（isFocused 不会变 false），所以收起条件
     // 必须同时看 IME 可见性，否则键盘关了 chips 行还挂着。

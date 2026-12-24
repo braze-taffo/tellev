@@ -4,7 +4,7 @@ import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.withGenerationReasoning
 import app.tellev.core.model.reasoningParts
 import app.tellev.core.model.selectReasoningSwipe
-import app.tellev.feature.chat.withRegeneratedSwipe
+import app.tellev.core.model.withRegeneratedSwipe
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession

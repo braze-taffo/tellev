@@ -1,5 +1,7 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,11 +48,13 @@ internal fun CharacterPickerScreen(
     sort: ChatPickerSort,
     pinnedIds: Set<String>,
     onTogglePinned: (String) -> Unit,
+    actor: String,
     modifier: Modifier = Modifier,
 ) {
-    val ordered = remember(characters, pinnedIds, sort) {
+    val sorted = remember(characters, pinnedIds, sort) {
         sortChatPickerCharacters(characters, pinnedIds, sort)
     }
+    val ordered = LibraryChoices.characters.visibleTo(actor, sorted)
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceIn(1, 5)),
         modifier = modifier.fillMaxSize().statusBarsPadding(),
@@ -58,13 +62,13 @@ internal fun CharacterPickerScreen(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (isLoading && characters.isEmpty()) {
+        if (isLoading && ordered.isEmpty()) {
             item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             }
-        } else if (characters.isEmpty()) {
+        } else if (ordered.isEmpty()) {
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally,

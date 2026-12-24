@@ -1,0 +1,33 @@
+{
+  "id": "community.vn-chat-ui",
+  "name": "剧场视觉小说聊天界面（可替换聊天页）",
+  "version": "1.0.0",
+  "author": "Tellev Plugin Examples",
+  "description": "第三方 WebView 聊天界面替换插件：在服务连接中将 chat.ui 切换为本插件后，将直接接管聊天 Tab，支持角色选择、分页加载历史、实时流式回复、快捷回复条与真实发消息。",
+  "category": "chat",
+  "minHostVersion": "1.7.0",
+  "ui": "ui/index.html",
+  "provides": ["chat.ui"],
+  "serviceSpecs": [
+    {
+      "name": "chat.ui",
+      "version": "1.0.0",
+      "description": "视觉小说剧场风格第三方聊天界面",
+      "replaceable": true
+    }
+  ],
+  "requires": ["chat.history", "chat.session.current", "chat.send", "character.current"],
+  "optional": ["quickreply.list", "quickreply.execute", "chat.engine", "character.list", "theme.current"],
+  "listens": ["chat.message.saved", "chat.session.changed", "generation.started", "generation.delta", "generation.ended"],
+  "permissions": [
+    "character.read",
+    "chat.read",
+    "chat.write",
+    "events",
+    "service.call",
+    "storage",
+    "ui.register",
+    "service.replace"
+  ],
+  "lifecycle": "on_demand"
+}

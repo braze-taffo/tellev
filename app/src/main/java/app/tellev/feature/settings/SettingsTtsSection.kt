@@ -130,11 +130,12 @@ internal fun TtsEntryCard(
 
 internal fun LazyListScope.ttsDetailsItems(
     runtime: TtsRuntime,
+    caller: app.tellev.core.plugin.PluginCallContext,
     player: TtsAudioPlayer,
     onNotify: (String) -> Unit,
 ) {
     item(key = "tts_content") {
-        TtsDetailsContent(runtime = runtime, player = player, onNotify = onNotify)
+        TtsDetailsContent(runtime = runtime, caller = caller, player = player, onNotify = onNotify)
     }
 }
 
@@ -142,6 +143,7 @@ internal fun LazyListScope.ttsDetailsItems(
 @Composable
 private fun TtsDetailsContent(
     runtime: TtsRuntime,
+    caller: app.tellev.core.plugin.PluginCallContext,
     player: TtsAudioPlayer,
     onNotify: (String) -> Unit,
 ) {
@@ -283,7 +285,7 @@ private fun TtsDetailsContent(
                     connecting = true
                     connectOk = null
                     connectMessage = null
-                    when (val result = runtime.connect()) {
+                    when (val result = runtime.connect(caller)) {
                         is TtsConnectResult.Success -> {
                             connectOk = true
                             connectMessage = if (result.voices.isEmpty()) {
@@ -472,7 +474,7 @@ private fun TtsDetailsContent(
                         val text = previewText
                         player.play(
                             key = previewKey,
-                            synthesize = { runtime.synthesize(voice, text) },
+                            synthesize = { runtime.synthesize(voice, text, context = caller) },
                             onError = { error ->
                                 onNotify(ttsErrorMessage(context, error))
                             },

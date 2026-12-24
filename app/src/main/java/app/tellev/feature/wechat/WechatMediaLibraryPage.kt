@@ -102,7 +102,7 @@ import java.util.Locale
  *
  * 页面结构与朋友圈一致：一个 LazyColumn，封面（最新 6 张磨砂拼图）→ 吸顶分类胶囊 →
  * 网格；顶栏是浮层，滚过封面后转实底。多选是长按或右上「选择」进入，底部浮一条
- * 半透明删除条。头像可跨会话汇总（[WechatViewModel.refreshMediaAvatars]），点开
+ * 半透明删除条。头像可跨会话汇总（media.library），点开
  * 可设为任一联系人的头像或「我」的头像。
  */
 private const val ML_TAB_ALL = "all"
@@ -116,29 +116,19 @@ private const val ML_TAB_MOMENTS = "moments"
 internal fun WechatMediaLibraryPage(
     viewModel: WechatViewModel,
     data: WechatData,
+    album: app.tellev.core.plugin.capabilities.Gallery.Album,
+    deleteMedia: (List<WechatMediaLibrary.WxMediaEntry>) -> Unit,
     onBack: () -> Unit,
 ) {
     val graph = LocalTellevGraph.current
     val dataRoot = remember(graph) { graph.dataStore.layout.root.toFile() }
     val context = LocalContext.current
     val sessionId by viewModel.sessionId.collectAsState()
-    val album by viewModel.mediaAvatars.collectAsState()
-    val storyAlbum by viewModel.mediaStory.collectAsState()
     val clipboard = LocalClipboardManager.current
-    LaunchedEffect(Unit) {
-        viewModel.refreshMediaAvatars()
-        viewModel.refreshStoryMedia()
-    }
-
-    val storyFloors = storyAlbum.floors
+    val storyFloors = album.floors
     val storyEntries = remember(storyFloors) { storyFloors.flatMap { it.entries } }
-    val wechatMedia = remember(data, sessionId) {
-        WechatMediaLibrary.collectSession(data, sessionId.orEmpty(), "")
-    }
-    val media = remember(wechatMedia, storyEntries) {
-        (wechatMedia + storyEntries).distinctBy { it.path }
-    }
-    val avatars = album.entries
+    val media = remember(album) { album.entries.filterNot { it.isAvatar }.distinctBy { it.path } }
+    val avatars = remember(album) { album.entries.filter { it.isAvatar } }
     val entriesByPath = remember(media, avatars) { (media + avatars).associateBy { it.path } }
 
     var tab by rememberSaveable { mutableStateOf(ML_TAB_ALL) }
@@ -202,11 +192,6 @@ internal fun WechatMediaLibraryPage(
         else -> mediaMoments
     }
 
-    // 切到「正文」分类时重读一次当前会话的媒体记录，避免打开相册后才生成的新图没出现。
-    LaunchedEffect(tab) {
-        if (tab == ML_TAB_STORY) viewModel.refreshStoryMedia()
-    }
-
     val listState = rememberLazyListState()
     val scrolled by remember {
         derivedStateOf {
@@ -243,7 +228,7 @@ internal fun WechatMediaLibraryPage(
                     latest = media.sortedByDescending { it.createdAtMillis }.take(6),
                     totalImages = media.count { !it.isVideo },
                     totalVideos = media.count { it.isVideo },
-                    totalAvatars = album.entries.size,
+                    totalAvatars = avatars.size,
                 )
             }
             item(key = "ml-tabs") {
@@ -775,7 +760,7 @@ internal fun WechatMediaLibraryPage(
                     confirmingDelete = null
                     selecting = false
                     selection = emptySet()
-                    viewModel.deleteMediaEntries(entries)
+                    deleteMedia(entries)
                 },
                 dismissText = stringResource(R.string.wx_cancel),
             )

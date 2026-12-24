@@ -1,5 +1,15 @@
 package app.tellev.feature.settings
 
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.capabilities.RoutedMediaGenerator
+import app.tellev.core.plugin.PluginException
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPlatformConstants.Events
+import app.tellev.core.media.MEDIA_TYPE_IMAGE
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -108,8 +118,13 @@ class SettingsViewModel(
     private val chatFontSizeSpFlow: MutableStateFlow<Int>,
     private val chatImmersiveFlow: MutableStateFlow<Boolean>,
     private val interfaceStyleFlow: MutableStateFlow<InterfaceStyle> = MutableStateFlow(parseInterfaceStyle(appPreferences.interfaceStyleName)),
+    private val pluginHub: PluginHub? = null,
+    private val actingPluginId: String = SettingsPlugin.ID,
+    private val actingChain: List<String> = emptyList(),
 ) : ViewModel() {
 
+    internal val mediaDirectory = MediaDirectory(pluginHub, actingPluginId, actingChain)
+    internal val access = SettingsAccess(pluginHub, actingPluginId, actingChain)
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     // Media-backed ComfyUI preset store (shared storage layout with the chat coordinators).
@@ -125,9 +140,11 @@ class SettingsViewModel(
         json = json,
         scope = viewModelScope,
         stateFlow = _uiState,
+        directory = { app.tellev.core.plugin.builtin.ModelDirectory(pluginHub, actingPluginId, actingChain) },
     )
 
     private val imageGenController = ImageGenSettingsController(
+        directory = mediaDirectory,
         secretStore = secretStore,
         providerRegistry = providerRegistry,
         scope = viewModelScope,
@@ -166,7 +183,7 @@ class SettingsViewModel(
     )
 
     init {
-        observePresetChanges()
+        if (access.presets) observePresetChanges()
         loadInitialData()
         observeChatImmersive()
     }
@@ -186,8 +203,9 @@ class SettingsViewModel(
     private fun observePresetChanges() {
         viewModelScope.launch {
             dataStore.presetChanges.collect {
+                if (!access.presets) return@collect
                 runCatching {
-                    val presets = dataStore.listPresets()
+                    val presets = if (access.presets) dataStore.listPresets() else emptyList()
                     val selected = PresetCategory.entries.mapNotNull { category ->
                         dataStore.readSelectedPresetName(category)?.let { category to it }
                     }.toMap()
@@ -203,17 +221,17 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
-                ProviderConfigPersistence.migrateLegacyOpenAiCompatible(secretStore)
-                val customConfigs = ProviderConfigPersistence.listCustomConfigs(secretStore)
+                if (access.providers) ProviderConfigPersistence.migrateLegacyOpenAiCompatible(secretStore)
+                val customConfigs = if (access.providers) ProviderConfigPersistence.listCustomConfigs(secretStore) else emptyList()
 
                 val providers = providerRegistry.chatAdapters()
-                val presets = dataStore.listPresets()
-                val selectedPresetNames = PresetCategory.entries.mapNotNull { category ->
+                val presets = if (access.presets) dataStore.listPresets() else emptyList()
+                val selectedPresetNames = if (!access.presets) emptyMap() else PresetCategory.entries.mapNotNull { category ->
                     dataStore.readSelectedPresetName(category)?.let { category to it }
                 }.toMap()
-                val personas = dataStore.listPersonas()
-                val secretIds = secretStore.listSecretIds()
-                val storedSelectedId = secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
+                val personas = if (access.personas) dataStore.listPersonas() else emptyList()
+                val secretIds = if (access.secrets) secretStore.listSecretIds() else emptyList()
+                val storedSelectedId = if (!access.providers) _uiState.value.selectedProviderId else secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
                     ?: _uiState.value.selectedProviderId
                 val selectedId = if (
                     providerRegistry.find(ProviderConfigPersistence.adapterIdFor(storedSelectedId))
@@ -222,18 +240,19 @@ class SettingsViewModel(
                     storedSelectedId
                 } else {
                     ProviderCatalog.OPENAI_COMPATIBLE.also {
-                        secretStore.putSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID, it)
+                        if (access.providers) secretStore.putSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID, it)
                     }
                 }
 
-                val fields = providerController.loadConfigFields(selectedId, customConfigs)
+                val fields = if (access.providers) providerController.loadConfigFields(selectedId, customConfigs)
+                    else app.tellev.feature.settings.controller.ConfigFields("", "", "", "", OpenAiCompatibilitySettings())
 
-                val mediaConfigured = mediaSettingsStore.load().comfyGenerationReady()
-                val imageEngine = ProviderConfigPersistence.loadImageEngine(secretStore)
-                val novelAiSettings = ProviderConfigPersistence.loadNovelAiImageSettings(secretStore)
-                val novelAiToken =
+                val mediaConfigured = access.media && mediaTestReady(MEDIA_TYPE_IMAGE, mediaSettingsStore.load().comfyGenerationReady())
+                val imageEngine = if (access.media) ProviderConfigPersistence.loadImageEngine(secretStore) else ProviderCatalog.COMFYUI
+                val novelAiSettings = if (access.media) ProviderConfigPersistence.loadNovelAiImageSettings(secretStore) else NovelAiImageSettings()
+                val novelAiToken = if (!access.media) "" else
                     secretStore.readSecret("provider-${ProviderCatalog.NOVELAI_IMAGE}-apikey") ?: ""
-                val novelAiRelayToken = secretStore.readSecret(NovelAiImageSettings.RELAY_TOKEN_SECRET_ID).orEmpty()
+                val novelAiRelayToken = if (!access.media) "" else secretStore.readSecret(NovelAiImageSettings.RELAY_TOKEN_SECRET_ID).orEmpty()
 
                 _uiState.update {
                     it.copy(
@@ -279,57 +298,64 @@ class SettingsViewModel(
 
     // ── Provider Actions ──
 
-    fun selectProvider(id: String) = providerController.selectProvider(id)
-    fun activateProvider(id: String) = providerController.activateProvider(id)
-    fun updateBaseUrl(url: String) = providerController.updateBaseUrl(url)
-    fun updateApiKey(key: String) = providerController.updateApiKey(key)
-    fun updateModel(model: String) = providerController.updateModel(model)
-    fun updateModelsPath(value: String) = providerController.updateModelsPath(value)
-    fun updateChatCompletionsPath(value: String) = providerController.updateChatCompletionsPath(value)
-    fun updateAuthHeader(value: String) = providerController.updateAuthHeader(value)
-    fun updateAuthScheme(value: String) = providerController.updateAuthScheme(value)
-    fun updateIncludeUsage(value: Boolean) = providerController.updateIncludeUsage(value)
-    fun updateSupportsModelListing(value: Boolean) = providerController.updateSupportsModelListing(value)
-    fun updateSupportsTopK(value: Boolean) = providerController.updateSupportsTopK(value)
-    fun updateSupportsTools(value: Boolean) = providerController.updateSupportsTools(value)
-    fun updateSupportsReasoning(value: Boolean) = providerController.updateSupportsReasoning(value)
-    fun updateSupportsVision(value: Boolean) = providerController.updateSupportsVision(value)
-    fun updateMaxTokensField(value: String) = providerController.updateMaxTokensField(value)
-    fun updateExtraHeadersJson(value: String) = providerController.updateExtraHeadersJson(value)
-    fun updateExtraBodyJson(value: String) = providerController.updateExtraBodyJson(value)
-    fun updateCustomConfigName(name: String) = providerController.updateCustomConfigName(name)
-    fun createCustomConfig() = providerController.createCustomConfig()
-    fun deleteCustomConfig(rawId: String) = providerController.deleteCustomConfig(rawId)
-    fun testConnection() = providerController.testConnection()
-    fun saveProviderConfig() = providerController.saveProviderConfig()
+    fun selectProvider(id: String) { if (access.providers) providerController.selectProvider(id) }
+    fun activateProvider(id: String) { if (access.providers) providerController.activateProvider(id) }
+    fun updateBaseUrl(url: String) { if (access.providers) providerController.updateBaseUrl(url) }
+    fun updateApiKey(key: String) { if (access.providers) providerController.updateApiKey(key) }
+    fun updateModel(model: String) { if (access.providers) providerController.updateModel(model) }
+    fun updateModelsPath(value: String) { if (access.providers) providerController.updateModelsPath(value) }
+    fun updateChatCompletionsPath(value: String) { if (access.providers) providerController.updateChatCompletionsPath(value) }
+    fun updateAuthHeader(value: String) { if (access.providers) providerController.updateAuthHeader(value) }
+    fun updateAuthScheme(value: String) { if (access.providers) providerController.updateAuthScheme(value) }
+    fun updateIncludeUsage(value: Boolean) { if (access.providers) providerController.updateIncludeUsage(value) }
+    fun updateSupportsModelListing(value: Boolean) { if (access.providers) providerController.updateSupportsModelListing(value) }
+    fun updateSupportsTopK(value: Boolean) { if (access.providers) providerController.updateSupportsTopK(value) }
+    fun updateSupportsTools(value: Boolean) { if (access.providers) providerController.updateSupportsTools(value) }
+    fun updateSupportsReasoning(value: Boolean) { if (access.providers) providerController.updateSupportsReasoning(value) }
+    fun updateSupportsVision(value: Boolean) { if (access.providers) providerController.updateSupportsVision(value) }
+    fun updateMaxTokensField(value: String) { if (access.providers) providerController.updateMaxTokensField(value) }
+    fun updateExtraHeadersJson(value: String) { if (access.providers) providerController.updateExtraHeadersJson(value) }
+    fun updateExtraBodyJson(value: String) { if (access.providers) providerController.updateExtraBodyJson(value) }
+    fun updateCustomConfigName(name: String) { if (access.providers) providerController.updateCustomConfigName(name) }
+    fun createCustomConfig() { if (access.providers) providerController.createCustomConfig() }
+    fun deleteCustomConfig(rawId: String) { if (access.providers) providerController.deleteCustomConfig(rawId) }
+    fun testConnection() { if (access.providers) providerController.testConnection() }
+    fun saveProviderConfig() { if (access.providers && access.network) providerController.saveProviderConfig() }
 
     // ── Image Generation Actions ──
 
     /** Re-read the media preset store into [SettingsUiState.mediaConfigured] for the entry summary. */
     fun refreshMediaConfigured() {
+        if (!access.media) return
         viewModelScope.launch {
             val configured = runCatching { mediaSettingsStore.load().comfyGenerationReady() }.getOrDefault(false)
-            _uiState.update { it.copy(mediaConfigured = configured) }
+            _uiState.update { it.copy(mediaConfigured = mediaTestReady(MEDIA_TYPE_IMAGE, configured)) }
         }
     }
 
-    fun selectImageEngine(engine: String) = imageGenController.selectImageEngine(engine)
-    fun updateNovelAiToken(value: String) = imageGenController.updateNovelAiToken(value)
-    fun updateNovelAiRelayToken(value: String) = imageGenController.updateNovelAiRelayToken(value)
-    fun updateNovelAiSettings(transform: (NovelAiImageSettings) -> NovelAiImageSettings) = imageGenController.updateNovelAiSettings(transform)
-    fun testNovelAiImage() = imageGenController.testNovelAiImage()
-    fun saveNovelAiImageConfig() = imageGenController.saveNovelAiImageConfig()
+    fun selectImageEngine(engine: String) { if (access.media) imageGenController.selectImageEngine(engine) }
+    fun updateNovelAiToken(value: String) { if (access.media) imageGenController.updateNovelAiToken(value) }
+    fun updateNovelAiRelayToken(value: String) { if (access.media) imageGenController.updateNovelAiRelayToken(value) }
+    fun updateNovelAiSettings(transform: (NovelAiImageSettings) -> NovelAiImageSettings) { if (access.media) imageGenController.updateNovelAiSettings(transform) }
+    fun testNovelAiImage() { if (access.media) imageGenController.testNovelAiImage() }
+    fun saveNovelAiImageConfig() { if (access.media) imageGenController.saveNovelAiImageConfig() }
 
     // ── Media test generation (plugin「测试生成」tab) ──
 
     /** Shared one-shot engine; poster extraction uses the Android first-frame decoder. */
     private val mediaRunner by lazy {
-        MediaGenerationRunner(
-            dataStore = dataStore,
-            providerRegistry = providerRegistry,
-            secretStore = secretStore,
-            settingsStore = mediaSettingsStore,
-            posterExtractor = AndroidMediaPosterExtractor,
+        val native =
+            MediaGenerationRunner(
+                dataStore = dataStore,
+                providerRegistry = providerRegistry,
+                secretStore = secretStore,
+                settingsStore = mediaSettingsStore,
+                posterExtractor = AndroidMediaPosterExtractor,
+            )
+        RoutedMediaGenerator(
+            pluginHub, actingPluginId, dataStore.layout, native,
+            upstream = PluginCallContext(actingPluginId, Services.SETTINGS_UI, callerChain = actingChain, timeoutMs = 300_000L),
+            poster = AndroidMediaPosterExtractor,
         )
     }
     private val mediaStore by lazy { MediaGenerationStore(dataStore.layout) }
@@ -354,9 +380,14 @@ class SettingsViewModel(
      * tags and no cooldown bookkeeping (plugin runTestGenerate). The record lands in a
      * per-preset media store so the chat gallery picks it up via readAll.
      */
+    internal fun mediaTestReady(mediaType: String, configured: Boolean) =
+        access.media && mediaRunner.ready(mediaType, configured)
+
     fun runMediaTest(prompt: String, mediaType: String) {
+        if (!access.media) return
         val trimmed = prompt.trim()
         if (trimmed.isBlank() || _mediaTestRun.value?.running == true) return
+        val route = mediaRunner.selection(mediaType)
         _mediaTestRun.value = MediaTestRun(mediaType, running = true, startedAtMillis = System.currentTimeMillis(), record = null)
         viewModelScope.launch {
             val settings = runCatching { mediaSettingsStore.load() }.getOrNull()
@@ -379,7 +410,7 @@ class SettingsViewModel(
                 createdAtMillis = System.currentTimeMillis(),
             )
             try {
-                val output = mediaRunner.generate(trimmed, mediaType)
+                val output = mediaRunner.generate("media-test", trimmed, mediaType, route = route)
                 val done = record.copy(
                     status = MediaGenStatus.DONE,
                     finalPrompt = output.finalPrompt,
@@ -390,6 +421,7 @@ class SettingsViewModel(
                     posterPath = output.posterPath,
                 )
                 withContext(Dispatchers.IO) { mediaStore.upsert(done) }
+                pluginHub?.postHostEvent(Events.MEDIA_LIBRARY_CHANGED, buildJsonObject { put("source", "media-test") })
                 _mediaTestRun.value = MediaTestRun(mediaType, false, 0L, done)
             } catch (e: CancellationException) {
                 throw e
@@ -403,37 +435,53 @@ class SettingsViewModel(
 
     // ── Preset Actions ──
 
-    fun loadPresets() = presetController.loadPresets()
-    fun savePreset(preset: GenerationPreset) = presetController.savePreset(preset)
-    fun selectPreset(preset: GenerationPreset) = presetController.selectPreset(preset)
-    fun copyPreset(preset: GenerationPreset, requestedName: String) = presetController.copyPreset(preset, requestedName)
-    fun renamePreset(preset: GenerationPreset, requestedName: String) = presetController.renamePreset(preset, requestedName)
-    fun exportPreset(context: Context, uri: Uri, preset: GenerationPreset) = presetController.exportPreset(context, uri, preset)
-    fun deletePreset(id: String, providerType: String? = null) = presetController.deletePreset(id, providerType)
-    fun importPreset(context: Context, uri: Uri, providerCategory: String) = presetController.importPreset(context, uri, providerCategory)
+    fun loadPresets() { if (access.presets) presetController.loadPresets() }
+    fun savePreset(preset: GenerationPreset) { if (access.presets) presetController.savePreset(preset) }
+    fun selectPreset(preset: GenerationPreset) { if (access.presets) presetController.selectPreset(preset) }
+    fun copyPreset(preset: GenerationPreset, requestedName: String) { if (access.presets) presetController.copyPreset(preset, requestedName) }
+    fun renamePreset(preset: GenerationPreset, requestedName: String) { if (access.presets) presetController.renamePreset(preset, requestedName) }
+    fun exportPreset(context: Context, uri: Uri, preset: GenerationPreset) { if (access.presets && access.files) presetController.exportPreset(context, uri, preset) }
+    fun deletePreset(id: String, providerType: String? = null) { if (access.presets) presetController.deletePreset(id, providerType) }
+    fun importPreset(context: Context, uri: Uri, providerCategory: String) { if (access.presets && access.files) presetController.importPreset(context, uri, providerCategory) }
 
     // ── Persona & Secret Actions ──
 
-    fun addPersona(name: String, description: String) = personaSecretController.addPersona(name, description)
-    fun updatePersona(id: String, name: String, description: String) = personaSecretController.updatePersona(id, name, description)
-    fun deletePersona(id: String) = personaSecretController.deletePersona(id)
-    fun addSecret(key: String, value: String) = personaSecretController.addSecret(key, value)
-    fun deleteSecret(key: String) = personaSecretController.deleteSecret(key)
+    fun addPersona(name: String, description: String) { if (access.personas) personaSecretController.addPersona(name, description) }
+    fun updatePersona(id: String, name: String, description: String) { if (access.personas) personaSecretController.updatePersona(id, name, description) }
+    fun deletePersona(id: String) { if (access.personas) personaSecretController.deletePersona(id) }
+    fun addSecret(key: String, value: String) { if (access.secrets) personaSecretController.addSecret(key, value) }
+    fun deleteSecret(key: String) { if (access.secrets) personaSecretController.deleteSecret(key) }
 
     // ── Appearance Actions ──
 
-    fun setInterfaceStyle(style: InterfaceStyle) = appearanceController.setInterfaceStyle(style)
-    fun setThemeMode(mode: ThemeMode) = appearanceController.setThemeMode(mode)
-    fun setThemeAccent(accent: ThemeAccent) = appearanceController.setThemeAccent(accent)
-    fun setChatBubbleAlpha(alpha: Float) = appearanceController.setChatBubbleAlpha(alpha)
-    fun setChatFontSizeSp(size: Int) = appearanceController.setChatFontSizeSp(size)
-    fun setChatImmersive(enabled: Boolean) = appearanceController.setChatImmersive(enabled)
-    fun setLanguage(tag: String) = appearanceController.setLanguage(tag)
+    private fun change(key: String, value: JsonPrimitive, standalone: () -> Unit) {
+        val hub = pluginHub ?: return standalone()
+        viewModelScope.launch {
+            try {
+                val direct = actingPluginId != SettingsPlugin.ID && hub.resolveProviderId(Services.SETTINGS_WRITE, actingPluginId) == null
+                hub.call(actingPluginId, if (direct) SettingsActions.SERVICE else Services.SETTINGS_WRITE, buildJsonObject {
+                    if (direct) put("action", "appearance.write")
+                    put("key", key)
+                    put("value", value)
+                }, callerChain = actingChain)
+            } catch (failure: PluginException) {
+                _uiState.update { it.copy(error = failure.message) }
+            }
+        }
+    }
+
+    fun setInterfaceStyle(style: InterfaceStyle) = change("interfaceStyle", JsonPrimitive(style.name)) { appearanceController.setInterfaceStyle(style) }
+    fun setThemeMode(mode: ThemeMode) = change("themeMode", JsonPrimitive(mode.name)) { appearanceController.setThemeMode(mode) }
+    fun setThemeAccent(accent: ThemeAccent) = change("themeAccent", JsonPrimitive(accent.name)) { appearanceController.setThemeAccent(accent) }
+    fun setChatBubbleAlpha(alpha: Float) = change("chatBubbleAlpha", JsonPrimitive(alpha)) { appearanceController.setChatBubbleAlpha(alpha) }
+    fun setChatFontSizeSp(size: Int) = change("chatFontSizeSp", JsonPrimitive(size)) { appearanceController.setChatFontSizeSp(size) }
+    fun setChatImmersive(enabled: Boolean) = change("chatImmersive", JsonPrimitive(enabled)) { appearanceController.setChatImmersive(enabled) }
+    fun setLanguage(tag: String) { if (access.preferences) appearanceController.setLanguage(tag) }
 
     // ── Backup Actions ──
 
-    fun exportBackup(context: Context, targetUri: Uri) = backupController.exportBackup(context, targetUri)
-    fun importBackup(context: Context, uri: Uri) = backupController.importBackup(context, uri)
+    fun exportBackup(context: Context, targetUri: Uri) { if (access.backup) backupController.exportBackup(context, targetUri) }
+    fun importBackup(context: Context, uri: Uri) { if (access.backup) backupController.importBackup(context, uri) }
 
     // ── Notice Actions ──
 
@@ -457,6 +505,9 @@ class SettingsViewModelFactory(
     private val chatFontSizeSpFlow: MutableStateFlow<Int>,
     private val chatImmersiveFlow: MutableStateFlow<Boolean>,
     private val interfaceStyleFlow: MutableStateFlow<InterfaceStyle> = MutableStateFlow(parseInterfaceStyle(appPreferences.interfaceStyleName)),
+    private val pluginHub: PluginHub? = null,
+    private val actingPluginId: String = SettingsPlugin.ID,
+    private val actingChain: List<String> = emptyList(),
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -471,7 +522,10 @@ class SettingsViewModelFactory(
                 chatBubbleAlphaFlow = chatBubbleAlphaFlow,
                 chatFontSizeSpFlow = chatFontSizeSpFlow,
                 chatImmersiveFlow = chatImmersiveFlow,
-        interfaceStyleFlow = interfaceStyleFlow,
+                interfaceStyleFlow = interfaceStyleFlow,
+                pluginHub = pluginHub,
+                actingPluginId = actingPluginId,
+                actingChain = actingChain,
             ) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")

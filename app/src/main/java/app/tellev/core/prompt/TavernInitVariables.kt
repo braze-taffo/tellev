@@ -20,12 +20,14 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
 object TavernInitVariables {
     private val initVarPrefix = Regex("""^\s*\[initvar]""", RegexOption.IGNORE_CASE)
 
-    fun extractMessageVariables(worldBooks: List<WorldBook>): JsonObject? {
-        val entry = worldBooks.asSequence()
-            .flatMap { it.entries.asSequence() }
-            .firstOrNull { initVarPrefix.containsMatchIn(it.comment) && it.content.isNotBlank() }
-            ?: return null
-        val statData = parseYaml(entry.content) as? JsonObject ?: return null
+    internal fun source(worldBooks: List<WorldBook>): String? = worldBooks.asSequence()
+        .flatMap { it.entries.asSequence() }
+        .firstOrNull { initVarPrefix.containsMatchIn(it.comment) && it.content.isNotBlank() }?.content
+
+    fun extractMessageVariables(worldBooks: List<WorldBook>): JsonObject? = source(worldBooks)?.let(::fromSource)
+
+    internal fun fromSource(source: String): JsonObject? {
+        val statData = parseYaml(source) as? JsonObject ?: return null
         return buildJsonObject { put("stat_data", statData) }
     }
 

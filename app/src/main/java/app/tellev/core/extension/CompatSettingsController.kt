@@ -42,8 +42,9 @@ internal class CompatSettingsController(private val store: ExtensionSettingsStor
     suspend fun save(ejs: EjsTemplateSettings? = null, helper: TavernHelperSettings? = null) =
         lock.withLock { persist(ejs, helper) }
 
-    suspend fun patch(body: JsonObject) = lock.withLock {
+    suspend fun patch(body: JsonObject, beforeWrite: (CompatSettings) -> Unit = {}) = lock.withLock {
         val before = read()
+        beforeWrite(before)
         // Merge nested fields before decoding. Validate both modules before the first write.
         val ejs = body["EjsTemplate"]?.let {
             val base = json.encodeToJsonElement(EjsTemplateSettings.serializer(), before.ejs)
