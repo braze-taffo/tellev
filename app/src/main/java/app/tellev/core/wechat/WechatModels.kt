@@ -305,7 +305,7 @@ data class WxVideoCall(
      */
     val framePaths: List<String> = emptyList(),
     /**
-     * 与 [framePaths] 平行的透视图路径（开启透视时每帧多生成一张脱衣版）：i 号帧的透视是
+     * 与 [framePaths] 平行的透视图路径（开启透视时每帧多生成一张性感内衣版）：i 号帧的透视是
      * [xrayFramePaths] 的 i 号元素，没生成的帧占位空串。放大镜透视态与媒体库按它取图。
      */
     val xrayFramePaths: List<String> = emptyList(),
