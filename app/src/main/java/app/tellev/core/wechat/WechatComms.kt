@@ -561,7 +561,7 @@ class WechatComms(
             if (framePrompt != null) {
                 val prompt = framePrompt ?: return CallRoundResult.fail(UiStrings.get(S.wx_error_generation_failed))
                 // 透视兜底（2026-12-21）：本轮点亮透视但 AI 没写合法的 [image_xray]（或解析没接住）
-                // 时，取本轮主帧提示词作为透视原文；全裸前后缀包装统一在生成时套（[generateCallFrame]），
+                // 时，取本轮主帧提示词作为透视原文；定制前后缀包装统一在生成时套（[generateCallFrame]），
                 // 这里保留未包装的原文，历史回灌给模型不会越套越长。
                 val xrayPrompt = if (xrayEnabled && frameXrayPrompt.isNullOrBlank()) {
                     prompt
@@ -1801,7 +1801,7 @@ class WechatComms(
             onXrayStarted()
             try {
                 // AI 成功写出 [image_xray] 也照样套统一前后缀（2026-12-22）：AI 写的透视提示词
-                // 有时漏掉服装替换或写得偏离，兜底保证生成的始终是全裸透视画面。
+                // 有时漏掉服装替换或写得偏离，兜底保证生成的始终是性感内衣版透视画面。
                 val guardedXray = WechatPromptKit.wrapXrayPrompt(xray)
                 val xrayModified = MediaPromptPipeline.injectCharacterTags(guardedXray, mediaSettings.characterTags).modifiedPrompt
                 val xrayOutput = mediaRunner.generate(xrayModified, MEDIA_TYPE_IMAGE)

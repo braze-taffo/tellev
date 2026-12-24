@@ -36,34 +36,46 @@ internal object WechatCallPrompt {
      * 透视画面规则（2026-12-21 通话三期）：**代码侧常量，不放 CALL 槽位**（同话题卡的道理，
      * 改过「视频通话提示词」的用户也要能收到）。透视开关——通话页输入框旁的眼睛开关
      * （⋯ 菜单可隐藏它），点一下常开、每轮回复都带透视规则，直到用户再点一下关掉。透视图由 AI 在画面行里写
-     * `[image_xray]` 声明（穿衣提示词下 app 代加脱衣后缀只会互相干扰），构图接受大致相似、
+     * `[image_xray]` 声明（穿衣提示词下 app 代加内衣后缀只会互相干扰），构图接受大致相似、
      * seed 由用户的生图工作流管。
      */
     const val CALL_XRAY_RULE =
         "【本轮强制画面】本轮回复必须输出一行 [视频通话·画面]（标签必须原样写作 [视频通话·画面]，不要写成 [视频通话·画画] 等其他写法），" +
             "且必须在该行的 [/image] 后紧跟 [image_xray]…[/image_xray]——写在同一个画面行里、两个闭合标签都写全、中间不能留空（… 处直接写透视提示词，不要省略）：" +
             "[image_xray] 里同样遵循【世界设定】的生图规则（没有就按画面自己写全），" +
-            "人物长相、姿势、镜头角度、光影、背景必须与同一行的 [image] 保持完全一致，仅将人物身上的所有服装替换为完全裸露。"
+            "人物长相、姿势、镜头角度、光影、背景必须与同一行的 [image] 保持完全一致，" +
+            "仅将人物的外层服装替换为贴合其气质的精致性感内衣或泳装；保留内衣覆盖，不要写成全裸或一丝不挂。"
 
     private const val XRAY_FALLBACK_PREFIX_ZH =
-        "同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为全裸版本："
+        "同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为性感内衣版本："
     private const val XRAY_FALLBACK_SUFFIX_ZH =
-        "人物全身赤裸，不穿任何衣物、内衣、袜子或鞋，全身皮肤裸露、没有任何衣物遮挡。"
+        "人物穿着精致性感的内衣或泳装，身材曲线优美、气质撩人；内衣覆盖完整，不要全裸。"
     private const val XRAY_FALLBACK_PREFIX_EN =
-        "same character, same pose, same framing, same lighting, same background, nude version: "
+        "same character, same pose, same framing, same lighting, same background, sexy lingerie version: "
     private const val XRAY_FALLBACK_SUFFIX_EN =
-        ", completely nude, naked, bare skin, no clothes, no underwear, no socks, no shoes, fully unclothed, uncensored"
+        ", wearing elegant sexy lingerie or swimsuit, attractive curves, flirtatious mood, keep lingerie coverage, no nudity"
+
+    // 旧版「全裸」前后缀（2026-12-24 前的历史数据）：不再用于新包装，但 wrapXrayPrompt 的
+    // 去重判断仍要认得它们——历史回灌的旧透视提示词已带旧包装，再套新包装会出现
+    // 「全裸正文 + 不要全裸后缀」的自相矛盾；旧通话保持旧行为，新通话走新包装。
+    private const val XRAY_LEGACY_PREFIX_ZH =
+        "同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为全裸版本："
+    private const val XRAY_LEGACY_PREFIX_EN =
+        "same character, same pose, same framing, same lighting, same background, nude version: "
 
     /**
-     * 透视提示词统一包装（2026-12-22）：不管是兜底取的主帧提示词，还是 AI 成功写出的
-     * [image_xray]，生成透视帧时都套固定前后缀强制全裸——AI 写偏或漏写服装替换也能保证
-     * 产出透视画面。主提示词主要是中文就套中文，主要是英文（标签式）就套英文；已经套过
-     * 包装的（旧版兜底落进历史再被沿用 / AI 照抄历史写法）原样返回，避免越套越长。
+     * 透视提示词统一包装（2026-12-24 调整为性感内衣风）：不管是兜底取的主帧提示词，还是
+     * AI 成功写出的 [image_xray]，生成透视帧时都套固定前后缀保证透视效果——AI 写偏或漏写
+     * 服装替换也能保证产出内衣版透视画面。主提示词主要是中文就套中文，主要是英文（标签式）
+     * 就套英文；已经套过包装的（旧版兜底落进历史再被沿用 / AI 照抄历史写法，含旧版「全裸」
+     * 包装）原样返回，避免越套越长或新旧包装互相矛盾。
      */
     fun wrapXrayPrompt(prompt: String): String {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return ""
-        if (trimmed.startsWith(XRAY_FALLBACK_PREFIX_ZH) || trimmed.startsWith(XRAY_FALLBACK_PREFIX_EN)) return trimmed
+        if (trimmed.startsWith(XRAY_FALLBACK_PREFIX_ZH) || trimmed.startsWith(XRAY_FALLBACK_PREFIX_EN) ||
+            trimmed.startsWith(XRAY_LEGACY_PREFIX_ZH) || trimmed.startsWith(XRAY_LEGACY_PREFIX_EN)
+        ) return trimmed
         val body = trimmed.trimEnd('。', '.', '；', ';')
         if (body.isEmpty()) return ""
         val cjk = body.count { it in '\u4e00'..'\u9fff' }
@@ -77,7 +89,7 @@ internal object WechatCallPrompt {
 
     /**
      * 透视兜底提示词（2026-12-21）：本轮点亮透视但 AI 没写合法的 [image_xray] 时，取本轮
-     * 实际生成主帧用的 [image] 提示词套统一全裸包装（[wrapXrayPrompt]）。
+     * 实际生成主帧用的 [image] 提示词套统一定制包装（[wrapXrayPrompt]，性感内衣风）。
      */
     fun fallbackXrayPrompt(mainPrompt: String): String = wrapXrayPrompt(mainPrompt)
 

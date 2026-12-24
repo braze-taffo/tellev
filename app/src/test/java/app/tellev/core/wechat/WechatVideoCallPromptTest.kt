@@ -527,12 +527,12 @@ class WechatVideoCallPromptTest {
 
 @Test fun `xray fallback wraps the frame prompt in the prompt language`() {
     val zh = WechatPromptKit.fallbackXrayPrompt("少女穿白色衬衫坐在窗边")
-    assertTrue(zh.contains("完全重绘为全裸版本"))
+    assertTrue(zh.contains("完全重绘为性感内衣版本"))
     assertTrue(zh.contains("少女穿白色衬衫坐在窗边"))
-    assertTrue(zh.contains("人物全身赤裸"))
+    assertTrue(zh.contains("内衣覆盖完整"))
     val en = WechatPromptKit.fallbackXrayPrompt("1girl, white shirt, sitting by window")
-    assertTrue(en.contains("nude version: 1girl, white shirt, sitting by window"))
-    assertTrue(en.contains("completely nude, naked, bare skin, no clothes"))
+    assertTrue(en.contains("sexy lingerie version: 1girl, white shirt, sitting by window"))
+    assertTrue(en.contains("wearing elegant sexy lingerie or swimsuit"))
     // 空提示词不生成无效包装。
     assertEquals("", WechatPromptKit.fallbackXrayPrompt("  "))
 }
@@ -540,16 +540,25 @@ class WechatVideoCallPromptTest {
 @Test fun `xray wrapper also guards ai-written prompts and is idempotent`() {
     // AI 成功写出 [image_xray] 时，生成前同样套统一前后缀（写偏 / 漏服装替换也有保障）。
     val zh = WechatPromptKit.wrapXrayPrompt("少女裹着浴巾坐在床边")
-    assertTrue(zh.startsWith("同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为全裸版本："))
+    assertTrue(zh.startsWith("同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为性感内衣版本："))
     assertTrue(zh.contains("少女裹着浴巾坐在床边"))
-    assertTrue(zh.endsWith("人物全身赤裸，不穿任何衣物、内衣、袜子或鞋，全身皮肤裸露、没有任何衣物遮挡。"))
+    assertTrue(zh.endsWith("人物穿着精致性感的内衣或泳装，身材曲线优美、气质撩人；内衣覆盖完整，不要全裸。"))
     // 已套过包装的（旧数据沿用 / AI 照抄历史写法）不再重复套。
     assertEquals(zh, WechatPromptKit.wrapXrayPrompt(zh))
 
     val en = WechatPromptKit.wrapXrayPrompt("1girl, red dress, sitting on bed")
-    assertTrue(en.startsWith("same character, same pose, same framing, same lighting, same background, nude version: "))
-    assertTrue(en.endsWith("completely nude, naked, bare skin, no clothes, no underwear, no socks, no shoes, fully unclothed, uncensored"))
+    assertTrue(en.startsWith("same character, same pose, same framing, same lighting, same background, sexy lingerie version: "))
+    assertTrue(en.endsWith("wearing elegant sexy lingerie or swimsuit, attractive curves, flirtatious mood, keep lingerie coverage, no nudity"))
     assertEquals(en, WechatPromptKit.wrapXrayPrompt(en))
     assertEquals("", WechatPromptKit.wrapXrayPrompt("  "))
+}
+
+@Test fun `xray wrapper passes legacy nude prompts through unchanged`() {
+    // 旧版「全裸」包装（历史回灌 / 兜底续帧沿用）认得但不重套：旧通话保持旧行为，
+    // 避免全裸正文再被套上「不要全裸」新后缀导致自相矛盾。
+    val legacyZh = "同一人物、同一姿势、同一镜头角度、同一光影、同一背景，完全重绘为全裸版本：少女穿白色衬衫坐在窗边。人物全身赤裸，不穿任何衣物、内衣、袜子或鞋，全身皮肤裸露、没有任何衣物遮挡。"
+    assertEquals(legacyZh, WechatPromptKit.wrapXrayPrompt(legacyZh))
+    val legacyEn = "same character, same pose, same framing, same lighting, same background, nude version: 1girl, white shirt, sitting by window, completely nude, naked, bare skin, no clothes, no underwear, no socks, no shoes, fully unclothed, uncensored"
+    assertEquals(legacyEn, WechatPromptKit.wrapXrayPrompt(legacyEn))
 }
 }
