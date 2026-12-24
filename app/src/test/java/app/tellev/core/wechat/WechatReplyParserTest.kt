@@ -1,6 +1,7 @@
 package app.tellev.core.wechat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -272,6 +273,35 @@ class WechatReplyParserTest {
         assertEquals(WX_MSG_QUOTE, one("[quote]Amy: Dan: really?|yes").type)
     }
 
+    @Test fun `red packet count reads the second field only when it carries a unit`() {
+        fun one(line: String) = WechatReplyParser.parseLines("<wechat>$line</wechat>").single()
+        // `金额元|份数|留言`：带「份 / 个」才是份数，留言从第三段起。
+        val withCount = one("[红包]陈阳: 8.88元|3份|沾沾喜气")
+        assertEquals(WX_MSG_REDPACKET, withCount.type)
+        assertEquals("8.88", withCount.amount)
+        assertEquals(3, withCount.count)
+        assertEquals("沾沾喜气", withCount.note)
+
+        val withGe = one("[红包]陈阳: 20元|4个|周五聚餐快乐")
+        assertEquals(4, withGe.count)
+        assertEquals("周五聚餐快乐", withGe.note)
+
+        // 裸数字与普通留言都不算份数（留言「520」是常见彩蛋）。
+        assertEquals(0, one("[红包]Amy: 8.88元|520").count)
+        assertEquals("520", one("[红包]Amy: 8.88元|520").note)
+        assertEquals(0, one("[红包]Amy: 66.66元|恭喜发财").count)
+        assertEquals("恭喜发财", one("[红包]Amy: 66.66元|恭喜发财").note)
+
+        // 没写份数 / 没写金额的老写法照旧。
+        val plain = one("[红包]Amy: 66.66元|拿去买点好吃的")
+        assertEquals(0, plain.count)
+        assertEquals("拿去买点好吃的", plain.note)
+        val greetingOnly = one("[红包]Amy: 恭喜发财")
+        assertEquals("", greetingOnly.amount)
+        assertEquals(0, greetingOnly.count)
+        assertEquals("恭喜发财", greetingOnly.note)
+    }
+
     // ----------------------------------------------------------------------
     // parseContacts
     // ----------------------------------------------------------------------
@@ -528,6 +558,48 @@ class WechatReplyParserTest {
     }
 
     // ----------------------------------------------------------------------
+    // 时间写回与标签豁免（手动设置时间 / AI 生成时间）
+    // ----------------------------------------------------------------------
+
+    @Test fun `removeAllTimeTags clears every spelling and collapses the gaps`() {
+        // 独立成行的标签留下一个空行；行内标签直接消失；三连换行压成两连。
+        val floor = "正文。<CurrentDateTime>2026-12-05 23:20</CurrentDateTime>\n" +
+            "中段。<current_time>2026-12-05 23:25</current_time>\n\n\n结尾。"
+        assertEquals("正文。\n中段。\n\n结尾。", WechatReplyParser.removeAllTimeTags(floor))
+        // 本来就没有的，原样返回。
+        assertEquals("干净的正文。", WechatReplyParser.removeAllTimeTags("干净的正文。"))
+    }
+
+    @Test fun `floorWithTimeTag replaces old tags with the new one at the end`() {
+        val floor = "正文。<CurrentDateTime>2026-12-01 08:00</CurrentDateTime>"
+        val rewritten = WechatReplyParser.floorWithTimeTag(floor, 1765000000000L)
+        assertTrue(rewritten.startsWith("正文。"))
+        // 旧标签没了：再解析只剩新时间（标签只到分钟，按分钟比对）。
+        assertEquals(1765000000000L / 60000L, WechatReplyParser.extractCurrentTime(rewritten)!! / 60000L)
+        assertEquals(rewritten, WechatReplyParser.floorWithTimeTag(rewritten, 1765000000000L))
+        // 空楼层就是一行标签。
+        val tag = WechatReplyParser.floorWithTimeTag("", 1765000000000L)
+        assertEquals(WechatReplyParser.timeTagText(1765000000000L), tag)
+        assertTrue(tag.startsWith("<CurrentDateTime>") && tag.endsWith("</CurrentDateTime>"))
+    }
+
+    @Test fun `timeTagText round trips through extractCurrentTime`() {
+        // 写回的标签必须被读取端原样认出（ASCII 数字，不受设备 locale 影响）。
+        val millis = 1765000000000L // 2026-12-06 13:46 UTC；本地时区下的年月日时分
+        val tag = WechatReplyParser.timeTagText(millis)
+        assertTrue(tag.contains("<CurrentDateTime>"))
+        assertEquals(millis / 60000L, WechatReplyParser.extractCurrentTime(tag)!! / 60000L)
+    }
+
+    @Test fun `stripWechat keeps time tags only on request`() {
+        val text = "<CurrentDateTime>2026-12-05 23:20</CurrentDateTime>\n正文一段。\n<wechat><post>无关</post></wechat>"
+        assertNull(WechatReplyParser.extractCurrentTime(WechatReplyParser.stripWechat(text)))
+        val kept = WechatReplyParser.stripWechat(text, keepTimeTags = true)
+        assertEquals(WechatReplyParser.extractCurrentTime(text), WechatReplyParser.extractCurrentTime(kept))
+        assertTrue(!kept.contains("<wechat"))
+    }
+
+    // ----------------------------------------------------------------------
     // 内心描写：说出口的话 [内心] 没说出口的话
     // ----------------------------------------------------------------------
 
@@ -592,20 +664,438 @@ class WechatReplyParserTest {
         assertEquals("", parsed[2].inner)
     }
 
-    @Test fun `voice and quote lines keep an inner marker as written`() {
+    @Test fun `voice lines split an inner thought while quote lines keep it as written`() {
         val parsed = WechatReplyParser.parseLines(
-            "[语音]林雨: 今晚吃啥[内心]想吃火锅\n[引用]林雨: 甲: 在吗|在的[内心]不想理你"
+            "[语音]林雨: (轻笑，语速快)今晚吃啥[内心]想吃火锅\n[引用]林雨: 甲: 在吗|在的[内心]不想理你"
         )
         assertEquals(WX_MSG_VOICE, parsed[0].type)
-        assertEquals("今晚吃啥[内心]想吃火锅", parsed[0].text)
-        assertEquals("", parsed[0].inner)
+        assertEquals("(轻笑，语速快)今晚吃啥", parsed[0].text)
+        assertEquals("想吃火锅", parsed[0].inner)
         assertEquals(WX_MSG_QUOTE, parsed[1].type)
         assertEquals("在的[内心]不想理你", parsed[1].text)
         assertEquals("", parsed[1].inner)
+    }
+
+    @Test fun `voice lines share the inner cap and take a following standalone thought line`() {
+        val parsed = WechatReplyParser.parseLines(
+            "[语音]A: 一[内心]甲\n[语音]A: 二[内心]乙\n[内心]补一句\n[语音]A: 三[内心]丙"
+        )
+        assertEquals(3, parsed.size)
+        assertEquals("甲", parsed[0].inner)
+        // A standalone thought line continues the previous voice message of the same speaker;
+        // the per-reply cap counts voice thoughts too, so the third one is dropped.
+        assertEquals("乙\n补一句", parsed[1].inner)
+        assertEquals("三", parsed[2].text)
+        assertEquals("", parsed[2].inner)
     }
 
     @Test fun `splitInnerThought leaves a text without any marker untouched`() {
         assertEquals("就是心里想的", WechatReplyParser.splitInnerThought("就是心里想的").first)
         assertEquals("", WechatReplyParser.splitInnerThought("就是心里想的").second)
     }
+
+    // ----------------------------------------------------------------------
+    // 视频通话行类型：[视频通话] 台词（支持 [内心]）、[视频通话·画面] 画面行
+    // ----------------------------------------------------------------------
+
+    @Test fun `video call text and frame lines parse with inner thoughts and legacy tags`() {
+        val parsed = WechatReplyParser.parseLines(
+            "<wechat date=\"2026-10-15\" chatType=\"私聊\" chatName=\"江棠\">\n" +
+                "[21:06] [视频通话]江棠: （忍不住笑出声）夸你两句就翘尾巴[内心]其实挺受用的\n" +
+                "[21:08] [视频通话·画面]江棠: [img_Declare]江棠趴在沙发上笑[/img_Declare][image]a woman smiling on a sofa[/image]\n" +
+                "[21:09] [视频通话]江棠: [img_Declare]她抬手挥了挥[/img_Declare][image]a woman waving[/image]\n" +
+                "[21:10] [文本]江棠: 旧格式仍认\n" +
+                "[21:11] [图片]江棠: [img_Declare]旧图片行[/img_Declare][image]old prompt[/image]\n" +
+                "</wechat>",
+        )
+        assertEquals(5, parsed.size)
+        // 台词行：文本类型，发送人与内心都正确切分。
+        assertEquals(WX_MSG_TEXT, parsed[0].type)
+        assertEquals("江棠", parsed[0].sender)
+        assertEquals("（忍不住笑出声）夸你两句就翘尾巴", parsed[0].text)
+        assertEquals("其实挺受用的", parsed[0].inner)
+        // [视频通话·画面] 画面行。
+        assertEquals(WX_MSG_IMAGE, parsed[1].type)
+        assertEquals("江棠", parsed[1].sender)
+        assertEquals("江棠趴在沙发上笑", parsed[1].declare)
+        assertEquals("[image]a woman smiling on a sofa[/image]", parsed[1].text)
+        // 模型把画面行也写成 [视频通话]：按内容识别为画面行。
+        assertEquals(WX_MSG_IMAGE, parsed[2].type)
+        assertEquals("她抬手挥了挥", parsed[2].declare)
+        assertEquals("[image]a woman waving[/image]", parsed[2].text)
+        // 旧格式兼容。
+        assertEquals(WX_MSG_TEXT, parsed[3].type)
+        assertEquals("旧格式仍认", parsed[3].text)
+        assertEquals(WX_MSG_IMAGE, parsed[4].type)
+        assertEquals("old prompt", parsed[4].text.replace("[image]", "").replace("[/image]", ""))
+    }
+
+    @Test fun `video call speech tag is voice and legacy text tag stays compatible`() {
+        val parsed = WechatReplyParser.parseLines(
+            "<wechat date=\"2026-10-15\" chatType=\"私聊\" chatName=\"江棠\">\n" +
+                "[21:06] [视频通话·语音]江棠: (轻快)在吗[内心]想你了\n" +
+                "[21:07] [视频通话·语音]江棠: [img_Declare]她挥手[/img_Declare][image]a woman waving[/image]\n" +
+                "[21:08] [视频通话·文本]江棠: 旧台词标签仍认\n" +
+                "</wechat>",
+        )
+        assertEquals(3, parsed.size)
+        // 新台词标签：文本类型，支持 [内心]，不归到聊天语音条。
+        assertEquals(WX_MSG_TEXT, parsed[0].type)
+        assertEquals("江棠", parsed[0].sender)
+        assertEquals("(轻快)在吗", parsed[0].text)
+        assertEquals("想你了", parsed[0].inner)
+        // 画面行误写成台词标签时仍识别为画面行。
+        assertEquals(WX_MSG_IMAGE, parsed[1].type)
+        assertEquals("她挥手", parsed[1].declare)
+        // 旧标签 [视频通话·文本] 仍按台词解析。
+        assertEquals(WX_MSG_TEXT, parsed[2].type)
+        assertEquals("旧台词标签仍认", parsed[2].text)
+    }
+
+    // ----------------------------------------------------------------------
+    // A picture / video message written across several lines
+    // ----------------------------------------------------------------------
+
+    @Test fun `a picture message broken across lines folds back into one message`() {
+        // An image-prompt world book's example layout: every tag on its own line.
+        val parsed = WechatReplyParser.parseLines(
+            "<wechat>\n" +
+                "[21:05] [文本]林雨: 刚到家\n" +
+                "[21:06] [图片]林雨: [img_Declare]\n" +
+                "[无] 深夜卧室内，林微坐在床沿对镜自拍\n" +
+                "[/img_Declare]\n" +
+                "[image][%style%] 全页1格满版竖屏手机穿衣镜自拍，暖黄床头灯[/image]\n" +
+                "[21:08] [文本]林雨: 好看吗\n" +
+                "</wechat>",
+        )
+        assertEquals(listOf(WX_MSG_TEXT, WX_MSG_IMAGE, WX_MSG_TEXT), parsed.map { it.type })
+        assertEquals("刚到家", parsed[0].text)
+        assertEquals("林雨", parsed[1].sender)
+        assertEquals("[image][%style%] 全页1格满版竖屏手机穿衣镜自拍，暖黄床头灯[/image]", parsed[1].text)
+        assertEquals("[无] 深夜卧室内，林微坐在床沿对镜自拍", parsed[1].declare)
+        assertEquals("好看吗", parsed[2].text)
+    }
+
+    @Test fun `a whole picture message is left alone and later lines stay their own`() {
+        val parsed = WechatReplyParser.parseLines(
+            "<wechat>\n" +
+                "[21:04] [文本]林雨: 看这个\n" +
+                "[image]a bird[/image]\n" +
+                "[21:05] [图片]林雨: [img_Declare]一只猫[/img_Declare][image]a cat\n" +
+                "[/image]\n" +
+                "[21:06] [红包]林雨: 8.88元|沾沾喜气\n" +
+                "[image]a dog[/image]\n" +
+                "</wechat>",
+        )
+        // The text line before, the red packet after and the senderless lines around are not
+        // pieces of the picture: each is a message of its own, as before.
+        assertEquals(listOf(WX_MSG_TEXT, WX_MSG_IMAGE, WX_MSG_IMAGE, WX_MSG_REDPACKET, WX_MSG_IMAGE), parsed.map { it.type })
+        assertEquals("看这个", parsed[0].text)
+        assertEquals("[image]a cat[/image]", parsed[2].text)
+        assertEquals("林雨", parsed[2].sender)
+        assertNull(parsed[4].sender)
+        assertEquals("[image]a dog[/image]", parsed[4].text)
+    }
+
+    @Test fun `an unclosed tag never takes the next message with it`() {
+        val parsed = WechatReplyParser.parseLines(
+            "<wechat>\n[21:05] [图片]林雨: [img_Declare]一只猫\n[21:06] [文本]林雨: 在吗\n</wechat>",
+        )
+        assertEquals(2, parsed.size)
+        // Left as it always read: a picture whose prompt is what was written on that line.
+        assertEquals(WX_MSG_IMAGE, parsed[0].type)
+        assertEquals("[image][img_Declare]一只猫[/image]", parsed[0].text)
+        assertEquals("在吗", parsed[1].text)
+    }
+
+    @Test fun `a picture line takes a bounded number of continuation lines`() {
+        val body = "[21:05] [图片]林雨: [img_Declare]一只猫\n" + (1..30).joinToString("\n") { "第${it}行" }
+        val lines = WechatReplyParser.foldMediaLineBreaks(body)
+        // The picture line with its 12 continuation lines, then the 18 that did not fit.
+        assertEquals(19, lines.size)
+        assertTrue(lines[0].endsWith("第12行"))
+        assertEquals("第13行", lines[1])
+    }
+
+    @Test fun `a post picture whose prompt starts on the next line still reads`() {
+        val (media, text) = WechatReplyParser.parseInlineMedia(
+            "下班了\n[img_Declare]\n吧台上的一杯威士忌\n[/img_Declare]\n[image]\n[%style%] 全页1格，暖黄灯光\n[/image]",
+        )
+        assertEquals(1, media.size)
+        assertEquals("[%style%] 全页1格，暖黄灯光", media[0].prompt)
+        assertEquals("吧台上的一杯威士忌", media[0].declare)
+        assertEquals("下班了", text)
+    }
+
+    @Test fun `a post prompt unclosed on its line still ends with that line`() {
+        assertEquals("a cat", WechatReplyParser.parseInlineMedia("下班了\n[image]a cat\n<like post=\"1\"/>").first.single().prompt)
+        // A line break right after the tag and no closing tag anywhere: nothing to read.
+        assertTrue(WechatReplyParser.parseInlineMedia("下班了\n[image]\na cat").first.isEmpty())
+        // …or the closing tag belongs to a later picture: that one is read on its own.
+        val later = WechatReplyParser.parseInlineMedia("[image]\na cat [image]a dog[/image]")
+        assertEquals(listOf("a dog"), later.first.map { it.prompt })
+    }
+
+    @Test fun `a placeholder copied from a format example is no prompt`() {
+        // The blank of an example, written out instead of filled.
+        assertNull(WechatReplyParser.parseMedia("[img_Declare]一只猫[/img_Declare][image]${'$'}{GLOBAL_PROMPT}[/image]", WX_MSG_IMAGE))
+        assertNull(WechatReplyParser.parseMedia("[image]{{提示词}}[/image]", WX_MSG_IMAGE))
+        assertTrue(
+            WechatReplyParser.parseLines("<wechat>\n[21:05] [图片]林雨: [img_Declare]一只猫[/img_Declare][image]${'$'}{GLOBAL_PROMPT}[/image]\n</wechat>").isEmpty(),
+        )
+        assertTrue(WechatReplyParser.parseInlineMedia("下班了[image]${'$'}{GLOBAL_PROMPT}[/image]").first.isEmpty())
+        // Braces inside a prompt are the prompt's own.
+        assertEquals("a cat", WechatReplyParser.parseMedia("[image]a cat[/image]", WX_MSG_IMAGE)?.prompt)
+        assertEquals("{a cat}, {best quality}", WechatReplyParser.parseMedia("[image]{a cat}, {best quality}[/image]", WX_MSG_IMAGE)?.prompt)
+    }
+
+    // ----------------------------------------------------------------------
+    // 动作行
+    // ----------------------------------------------------------------------
+
+    @Test fun `claim action lines parse without a sender or message`() {
+        val parsed = WechatReplyParser.parseLines("[领取红包]\n[收转账]\n[退转账]")
+        assertEquals(3, parsed.size)
+        assertEquals(WX_ACTION_CLAIMED, parsed[0].action)
+        assertEquals(WX_ACTION_ACCEPTED, parsed[1].action)
+        assertEquals(WX_ACTION_RETURNED, parsed[2].action)
+        assertNull(parsed[0].sender)
+        assertEquals("", parsed[0].text)
+    }
+
+    @Test fun `grab line carries the names payload and accepts alternate spellings`() {
+        val parsed = WechatReplyParser.parseLines("[抢红包]林雨、陈阳")
+        assertEquals(WX_ACTION_CLAIMED, parsed[0].action)
+        assertEquals("林雨、陈阳", parsed[0].text)
+        // 别的写法同样收（中英别名）
+        assertEquals(WX_ACTION_CLAIMED, WechatReplyParser.parseLines("[收红包]")[0].action)
+        assertEquals(WX_ACTION_ACCEPTED, WechatReplyParser.parseLines("[接受转账]")[0].action)
+        assertEquals(WX_ACTION_RETURNED, WechatReplyParser.parseLines("[退还转账]")[0].action)
+    }
+
+    @Test fun `action lines are not mistaken for message type tags`() {
+        // [领取红包] 不在消息类型表里，不能被当成未知类型吞掉内容
+        val parsed = WechatReplyParser.parseLines("[领取红包]")
+        assertEquals(WX_ACTION_CLAIMED, parsed[0].action)
+        assertEquals(WX_MSG_TEXT, parsed[0].type)
+    }
+
+    @Test fun `hangup and video call lines parse as call actions without a message`() {
+        val parsed = WechatReplyParser.parseLines(
+            "[23:15] [文本]林雨: （把手机支在桌上）你看这个\n" +
+                "[挂断]\n",
+        )
+        assertEquals(2, parsed.size)
+        assertEquals(WX_MSG_TEXT, parsed[0].type)
+        assertEquals("", parsed[0].action)
+        assertEquals(WX_ACTION_HANG_UP, parsed[1].action)
+        assertEquals("", parsed[1].text)
+        assertNull(parsed[1].sender)
+        assertEquals(WX_ACTION_VIDEO_CALL, WechatReplyParser.parseLines("[视频来电]")[0].action)
+        // 大小写/全半角不敏感同现有动作行协议；标签全文统一 [视频来电]，别名不扩。
+        assertEquals(
+            WX_ACTION_VIDEO_CALL,
+            WechatReplyParser.parseLines("[视频来电]").first { it.action == WX_ACTION_VIDEO_CALL }.action,
+        )
+    }
+
+    // ----------------------------------------------------------------------
+    // 通话里只有括号动作、没有台词的行
+    // ----------------------------------------------------------------------
+
+    @Test fun `action-only speech detection needs a bracket segment and no words outside`() {
+        assertTrue(WechatReplyParser.isActionOnlySpeech("（屏幕一晃，画面切过来，她嘴里还嚼着半片薯片）"))
+        assertTrue(WechatReplyParser.isActionOnlySpeech("（笑）(挥手)！"))
+        assertFalse(WechatReplyParser.isActionOnlySpeech("（笑）哟？怎么又弹过来了"))
+        assertFalse(WechatReplyParser.isActionOnlySpeech("……"))
+        assertFalse(WechatReplyParser.isActionOnlySpeech("😂😂"))
+        // 新格式：动作中括号 + 语气小括号但没有台词 = 纯动作行；后面带台词就不是。
+        assertTrue(WechatReplyParser.isActionOnlySpeech("[屏幕被大红唇印盖住，手忙脚乱地抬手抹了下屏幕](羞窘，语速急促，微颤)"))
+        assertFalse(WechatReplyParser.isActionOnlySpeech("[偏过脸躲开镜头](压低声，语速慢)啧，别乱晃手机……"))
+    }
+
+    @Test fun `leading square-bracket action parses as call speech without breaking tags`() {
+        val lines = WechatReplyParser.parseLines(
+            "[21:22] [视频通话·语音]江棠: [眼眶泛起一层薄薄的水汽，咬着下唇](委屈，压低声，音量低)小时候是小时候，你现在都多大了……[内心]别看他",
+        )
+        val line = lines.single()
+        assertEquals(WX_MSG_TEXT, line.type)
+        assertEquals(
+            "[眼眶泛起一层薄薄的水汽，咬着下唇](委屈，压低声，音量低)小时候是小时候，你现在都多大了……",
+            line.text,
+        )
+        assertEquals("别看他", line.inner)
+        // 动作里的方括号文字不参与 [内心] 判定——即使动作里出现 [内心] 字样也不切开台词。
+        val (spoken, inner) = WechatReplyParser.splitInnerThought("[动作里写着[内心]两字](轻快)没事[内心]真没事")
+        assertEquals("[动作里写着[内心]两字](轻快)没事", spoken)
+        assertEquals("真没事", inner)
+        // 动作括号后面的台词里若有媒体标签，不被当成画面行前的 declare/标签前缀。
+        val speech = WechatReplyParser.parseLines(
+            "[21:22] [视频通话·语音]江棠: [愣了下](轻快)我[image]标签只是字",
+        ).single()
+        assertEquals(WX_MSG_TEXT, speech.type)
+        assertEquals("[愣了下](轻快)我[image]标签只是字", speech.text)
+    }
+
+    @Test fun `interleaved action brackets do not break inner thoughts or segment parsing`() {
+        val parsed = WechatReplyParser.parseLines(
+            "[21:22] [视频通话·语音]江棠: [吓了一跳[内心]往后缩](惊魂未定，语速快)你干嘛！[凑近镜头皱着眉](疑惑，语速慢)怎么了？[内心]真吓到了",
+        ).single()
+        assertEquals(WX_MSG_TEXT, parsed.type)
+        assertEquals(
+            "[吓了一跳[内心]往后缩](惊魂未定，语速快)你干嘛！[凑近镜头皱着眉](疑惑，语速慢)怎么了？",
+            parsed.text,
+        )
+        assertEquals("真吓到了", parsed.inner)
+        // 多个动作段夹在语气段之间：有台词就不是纯动作行；只有动作段 + 语气括号没台词才算。
+        assertFalse(WechatReplyParser.isActionOnlySpeech("[往后一缩](惊魂未定)你干嘛！[凑近镜头](疑惑)"))
+        assertTrue(WechatReplyParser.isActionOnlySpeech("[往后一缩][凑近镜头](疑惑)"))
+    }
+
+    @Test fun `action-only call lines merge into the adjacent speech line`() {
+        val lines = WechatReplyParser.parseLines(
+            "[21:22] [视频通话]江棠: （屏幕一晃，画面切过来）\n" +
+                "[21:23] [视频通话]江棠: 哟，怎么又弹过来了？\n" +
+                "[21:24] [视频通话]江棠: 说话呀\n" +
+                "[21:25] [视频通话]江棠: （凑近镜头笑）\n",
+        )
+        val merged = WechatReplyParser.mergeActionOnlyCallLines(lines)
+        assertEquals(
+            listOf("（屏幕一晃，画面切过来）哟，怎么又弹过来了？", "（凑近镜头笑）说话呀"),
+            merged.map { it.text },
+        )
+    }
+
+    @Test fun `a call reply made only of action lines is flagged for retry and merges to empty`() {
+        val lines = WechatReplyParser.parseLines(
+            "[21:22] [视频通话]江棠: （屏幕一晃，画面切过来）\n[21:22] [视频通话]江棠: （把手机举高了些）",
+        )
+        assertTrue(WechatReplyParser.isCallReplyWithoutSpeech(lines))
+        assertTrue(WechatReplyParser.mergeActionOnlyCallLines(lines).isEmpty())
+        // 整轮只有一张画面、没有台词也要重试。
+        val frameOnly = WechatReplyParser.parseLines(
+            "[21:22] [视频通话·画面]江棠: [img_Declare]她看镜头[/img_Declare][image]a girl[/image]",
+        )
+        assertTrue(WechatReplyParser.isCallReplyWithoutSpeech(frameOnly))
+        // 有台词的轮次不触发重试；只有 [挂断] 的纯动作轮次也不算。
+        val withSpeech = WechatReplyParser.parseLines("[21:22] [视频通话]江棠: （笑）怎么了？")
+        assertFalse(WechatReplyParser.isCallReplyWithoutSpeech(withSpeech))
+        assertFalse(WechatReplyParser.isCallReplyWithoutSpeech(WechatReplyParser.parseLines("[挂断]")))
+    }
+
+    // ----------------------------------------------------------------------
+    // 话题卡 <topics> 块（§8.6 通话互动增强）
+    // ----------------------------------------------------------------------
+
+    @Test fun `topic cards extract from a block after the wechat block`() {
+        val reply = "[21:08] [视频通话]江棠: 在呀\n" +
+            "[21:09] [视频通话]江棠: 你说\n" +
+            "</wechat>\n" +
+            "<topics>\n" +
+            "- 你那边现在几点了\n" +
+            "- 刚才说的那家店下次带我去\n" +
+            "- 你笑什么\n" +
+            "</topics>"
+        assertEquals(
+            listOf("你那边现在几点了", "刚才说的那家店下次带我去", "你笑什么"),
+            WechatReplyParser.extractTopicCards(reply),
+        )
+        // 块外的 topics 块不产生消息（parseLines 只读 <wechat> 块，但双保险仍在）。
+        assertEquals(2, WechatReplyParser.parseLines(reply).size)
+    }
+
+    @Test fun `a topics block inside the wechat block is stripped and not a bubble`() {
+        val reply = "<wechat date=\"2026-12-20\" chatType=\"私聊\" chatName=\"江棠\">\n" +
+            "[21:08] [视频通话]江棠: 嗯哼\n" +
+            "<topics>\n- 想问几点了\n- 那家店什么时候去\n- 你别笑\n</topics>\n" +
+            "[21:09] [视频通话]江棠: 睡了吗\n" +
+            "</wechat>"
+        val lines = WechatReplyParser.parseLines(reply)
+        // 双保险：块内的 topics 行不能静默变成文本气泡。
+        assertEquals(listOf("嗯哼", "睡了吗"), lines.map { it.text })
+        assertEquals(listOf("想问几点了", "那家店什么时候去", "你别笑"), WechatReplyParser.extractTopicCards(reply))
+    }
+
+    @Test fun `no topics block extracts nothing and over-three truncates`() {
+        assertEquals(emptyList<String>(), WechatReplyParser.extractTopicCards("[21:08] [视频通话]江棠: 嗯哼"))
+        assertEquals(
+            emptyList<String>(),
+            WechatReplyParser.extractTopicCards("<topics></topics>"),
+        )
+        val four = "<topics>\n- 一\n- 二\n- 三\n- 四\n</topics>"
+        assertEquals(listOf("一", "二", "三"), WechatReplyParser.extractTopicCards(four))
+        // 空行忽略、单条截到 40 字。
+        val long = "<topics>\n- " + "长".repeat(45) + "\n\n- 短\n</topics>"
+        val cards = WechatReplyParser.extractTopicCards(long)
+        assertEquals(2, cards.size)
+        assertEquals(40, cards[0].length)
+        assertEquals("短", cards[1])
+    }
+
+// ----------------------------------------------------------------------
+// 通话三期（2026-12-21）：道具行带次数 / 画面行的透视提示词透传
+// ----------------------------------------------------------------------
+
+@Test fun `prop lines parse with optional count`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·道具]江棠: [prop:大锤]\n" +
+            "[23:17] [视频通话·道具]江棠: [prop:戳一戳:3]",
+    )
+    assertEquals(2, parsed.size)
+    assertEquals("prop:大锤", parsed[0].act)
+    assertEquals("[prop:大锤]", parsed[0].text)
+    // 次数挂在 act 上，文本保持原样。
+    assertEquals("prop:戳一戳:3", parsed[1].act)
+    assertEquals("[prop:戳一戳:3]", parsed[1].text)
+}
+@Test fun `prop lines tolerate fullwidth colon and spaces`() {
+    val parsed = WechatReplyParser.parseLines("[23:16] [视频通话·道具]江棠: [prop：水枪：2]")
+    assertEquals("prop:水枪:2", parsed.single().act)
+}
+@Test fun `frame line carries the xray prompt verbatim`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·画面]江棠: [img_Declare]托腮看镜头[/img_Declare]" +
+            "[image]主提示词[/image][image_xray]透视提示词[/image_xray]",
+    )
+    val line = parsed.single()
+    assertEquals(WX_MSG_IMAGE, line.type)
+    // text 仍是重建后的主标签（不含 xray 段），透视提示词走独立字段透传。
+    assertEquals("[image]主提示词[/image]", line.text)
+    assertEquals("透视提示词", line.xrayPrompt)
+}
+@Test fun `frame line without xray leaves the field null and stays parseable`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·画面]江棠: [img_Declare]托腮看镜头[/img_Declare][image]主提示词[/image]",
+    )
+    assertNull(parsed.single().xrayPrompt)
+}
+@Test fun `frame tag alias 画画 is accepted as an image frame`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·画画]江棠: [img_Declare]托腮看镜头[/img_Declare]" +
+            "[image]主提示词[/image][image_xray]透视提示词[/image_xray]",
+    )
+    val line = parsed.single()
+    assertEquals(WX_MSG_IMAGE, line.type)
+    assertEquals("[image]主提示词[/image]", line.text)
+    assertEquals("透视提示词", line.xrayPrompt)
+}
+@Test fun `xray written on following lines folds into the frame line`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·画面]江棠: [img_Declare]托腮看镜头[/img_Declare][image]主提示词[/image]\n" +
+            "[image_xray]\n透视提示词\n[/image_xray]",
+    )
+    val line = parsed.single()
+    assertEquals(WX_MSG_IMAGE, line.type)
+    assertEquals("[image]主提示词[/image]", line.text)
+    assertEquals("透视提示词", line.xrayPrompt)
+}
+@Test fun `unclosed xray tag still yields the xray prompt`() {
+    val parsed = WechatReplyParser.parseLines(
+        "[23:16] [视频通话·画面]江棠: [img_Declare]托腮看镜头[/img_Declare][image]主提示词[/image][image_xray]透视提示词",
+    )
+    val line = parsed.single()
+    assertEquals(WX_MSG_IMAGE, line.type)
+    assertEquals("[image]主提示词[/image]", line.text)
+    assertEquals("透视提示词", line.xrayPrompt)
+}
 }

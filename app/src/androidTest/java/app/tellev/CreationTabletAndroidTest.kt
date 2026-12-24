@@ -41,6 +41,15 @@ import org.junit.Test
 class CreationTabletAndroidTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+    // Optional alternate test endpoint. Keep the original fixture assertion for default runs.
+    private val fixtureModel get() = InstrumentationRegistry.getArguments()
+        .getString("fixtureModel")?.takeIf { it.isNotBlank() } ?: "step-5-preview"
+
+    private suspend fun activeModel(graph: TellevGraph): String {
+        val id = requireNotNull(graph.secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID))
+        return requireNotNull(ProviderConfigPersistence.loadProviderConfig(graph.secretStore, id).model)
+    }
+
     private val evidence get() = context.cacheDir.resolve("tablet-creation-evidence").also { it.mkdirs() }
 
     private suspend fun installCastAndBookFixtures(graph: TellevGraph): List<WorldBook> {
@@ -160,7 +169,7 @@ class CreationTabletAndroidTest {
             withContext(Dispatchers.Main) { vm.open(factionId).join() }
             assertEquals(result.lore, vm.state.value.current!!.lore)
             report("live-faction", buildJsonObject {
-                put("model", "step-5-preview"); put("entry_count", result.lore.size); put("independent_draft", factionId != sourceId)
+                put("model", activeModel(graph)); put("entry_count", result.lore.size); put("independent_draft", factionId != sourceId)
                 put("sources_unchanged", true); put("reopen_preserves_result", true)
                 put("tool_events", JsonArray(events.map { buildJsonObject { put("name", it.name); put("ok", it.ok); put("detail", it.detail) } }))
             })
@@ -254,16 +263,18 @@ class CreationTabletAndroidTest {
             assertEquals(listOf("tablet-cast-zhou"), CharacterCastBinding.members(graph.dataStore.readCharacter(main.id)).map { it.id })
             screenshot("cast-detail-01-one-member-saved")
             stage = "reopen-load"
+            val reopened = CompletableDeferred<Unit>()
             vm = withContext(Dispatchers.Main) {
                 CharactersViewModel(graph.dataStore, MutableStateFlow(0L)).also {
                     models.put("tablet-details-reopened", it)
                     it.selectCharacter(main.id)
                     activity.setContent { androidx.compose.runtime.key("reopened") {
                         TellevTheme { CharacterDetailScreen(it, {}) }
+                        androidx.compose.runtime.SideEffect { reopened.complete(Unit) }
                     } }
                 }
             }
-            waitUntil { vm.uiState.value.selectedCharacter?.id == main.id && !vm.uiState.value.isLoading }
+            waitUntil { reopened.isCompleted && vm.uiState.value.selectedCharacter?.id == main.id && !vm.uiState.value.isLoading }
             stage = "open-picker-after-reopen"
             tapScrolled(activity.getString(R.string.cast_picker_title))
             stage = "clear-last-member"
@@ -310,7 +321,7 @@ class CreationTabletAndroidTest {
         val configFile = root.resolve("provider.json")
         val config = Json.parseToJsonElement(configFile.readText()).jsonObject
         val custom = CustomProviderConfig(
-            id = "tablet-test-20261007", name = "平板测试 · step-5-preview",
+            id = "tablet-test-20261007", name = "平板测试 · $fixtureModel",
             baseUrl = config["baseUrl"]!!.jsonPrimitive.content,
             apiKey = config["apiKey"]!!.jsonPrimitive.content,
             model = config["model"]!!.jsonPrimitive.content,
@@ -328,7 +339,7 @@ class CreationTabletAndroidTest {
         val saved = graph.dataStore.readCharacter(card.id)
         assertEquals("玄浑纪", saved.name)
         assertEquals(109, saved.characterBook!!.entries.size)
-        assertEquals("step-5-preview", ProviderConfigPersistence.loadProviderConfig(graph.secretStore,
+        assertEquals(fixtureModel, ProviderConfigPersistence.loadProviderConfig(graph.secretStore,
             ProviderConfigPersistence.selectedIdFor(custom.id)).model)
         report("fixture-import", buildJsonObject {
             put("card", saved.name); put("lore_count", saved.characterBook!!.entries.size)
@@ -444,7 +455,7 @@ class CreationTabletAndroidTest {
             assertTrue(events.any { it.name == "ask_user" && it.ok && it.detail.contains("轻松和悬疑都要") })
             screenshot("08-live-completed")
             report("live-provider", buildJsonObject {
-                put("model", "step-5-preview"); put("phase", vm.state.value.modelPhase)
+                put("model", activeModel(graph)); put("phase", vm.state.value.modelPhase)
                 put("tool_events", JsonArray(events.map { buildJsonObject { put("name", it.name); put("ok", it.ok); put("detail", it.detail) } }))
                 put("scenario", current.card.scenario); put("description", current.card.description)
                 put("embedded_entries", current.lore.size); put("delta_count", vm.state.value.deltaCount)
@@ -599,23 +610,25 @@ class CreationTabletAndroidTest {
     }
 
     private fun nodes(): List<AccessibilityNodeInfo> {
-        instrumentation.uiAutomation.waitForIdle(100, 1000)
+        val automation = instrumentation.uiAutomation
+        automation.waitForIdle(100, 1000)
+        // Refreshing only the window root leaves Compose descendants cached.
+        // After ACTION_SET_TEXT the visible send button can still read as disabled.
+        val cleared = android.os.Build.VERSION.SDK_INT >= 34 && automation.clearCache()
         val result = mutableListOf<AccessibilityNodeInfo>()
         fun collect(node: AccessibilityNodeInfo?) {
-            if (node == null) return
+            if (node == null || (!cleared && !node.refresh())) return
             result += node
             for (index in 0 until node.childCount) collect(node.getChild(index))
         }
-        val root = instrumentation.uiAutomation.rootInActiveWindow
-        root?.refresh()
-        collect(root)
+        collect(automation.rootInActiveWindow)
         return result
     }
 
     private suspend fun tap(label: String) = click { it.text?.toString() == label }
     private suspend fun tapScrolled(label: String) {
         scrollTo(label)
-        tap(label)
+        click(scrolled = true) { it.text?.toString() == label }
     }
 
     private suspend fun scrollTo(label: String) {
@@ -669,20 +682,35 @@ class CreationTabletAndroidTest {
         delay(400)
     }
     private suspend fun tapDescription(label: String) = click { it.contentDescription?.toString() == label }
-    private suspend fun click(matches: (AccessibilityNodeInfo) -> Boolean) {
-        fun clickable(): AccessibilityNodeInfo? = nodes().filter(matches).firstNotNullOfOrNull { candidate ->
+    private suspend fun click(scrolled: Boolean = false, matches: (AccessibilityNodeInfo) -> Boolean) {
+        fun clickable(): AccessibilityNodeInfo? = nodes().filter { it.isVisibleToUser && matches(it) }.firstNotNullOfOrNull { candidate ->
             var node = candidate
             while (!node.isClickable) node = node.parent ?: return@firstNotNullOfOrNull null
             // ACTION_SET_TEXT may leave the parent button cached as disabled even
             // after Compose enables it. Refresh the actual target, not just the root.
             node.takeIf { it.refresh() && it.isClickable && it.isEnabled && it.isVisibleToUser }
         }
-        waitUntil { clickable() != null }
-        val node = requireNotNull(clickable())
+        // Use a single accessibility snapshot. Re-querying after the usual
+        // post-wait delay could cross a layout pass and lose the target.
+        val node = withTimeout(30_000) {
+            var target = clickable()
+            while (target == null) {
+                delay(100)
+                target = clickable()
+            }
+            target
+        }
         assertTrue("Button is disabled: ${node.text}", node.isEnabled)
-        val target = nodes().first { matches(it) && it.isVisibleToUser }
-        val bounds = android.graphics.Rect().also { target.getBoundsInScreen(it) }
-        touch(bounds.exactCenterX(), bounds.exactCenterY())
+        // The merge dialog title and its confirmation action have identical text.
+        // Tap the actual enabled button we found, never the first matching label.
+        val bounds = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+        assertFalse("Empty tap target: ${node.text}", bounds.isEmpty)
+        if (scrolled) {
+            // A lazy layout can still be moving under the fixed app bar.
+            assertTrue("UI action rejected: ${node.text}", node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        } else {
+            touch(bounds.exactCenterX(), bounds.exactCenterY())
+        }
         delay(400)
     }
 

@@ -244,7 +244,11 @@ private fun WorldBookEntryItem(
     onDelete: () -> Unit,
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
-    val displayTitle = entry.keys.firstOrNull() ?: stringResource(R.string.wbdetail_unnamed_entry)
+    val displayTitle = entry.comment.ifBlank {
+        entry.keys.firstOrNull { it.isNotBlank() }
+    }?.ifBlank {
+        entry.content.lineSequence().firstOrNull().orEmpty()
+    } ?: stringResource(R.string.wbdetail_unnamed_entry)
 
     Card(
         modifier = Modifier.fillMaxWidth(),

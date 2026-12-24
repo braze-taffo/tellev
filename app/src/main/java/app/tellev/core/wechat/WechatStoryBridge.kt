@@ -29,8 +29,13 @@ class WechatStoryBridge(
     @Volatile
     var sessionId: String? = null
 
-    /** The world book to inject; null when there is no phone (yet) to tell the story about. */
-    suspend fun storyWorldBook(requestSessionId: String? = sessionId): WorldBook? {
+    /**
+     * The world book to inject; null when there is no phone (yet) to tell the story about.
+     * [worldBookImageRules] is whether the story's own world books carry image-prompt rules
+     * ([booksHaveImageRules]): the rules entry then leaves the wording of a picture's two tags
+     * to them instead of teaching the built-in English-prompt one.
+     */
+    suspend fun storyWorldBook(requestSessionId: String? = sessionId, worldBookImageRules: Boolean = false): WorldBook? {
         if (!enabled()) return null
         val id = requestSessionId ?: return null
         // 用户信息是微信自有存档（跟随正文身份拷贝一次），不实时读 App。
@@ -38,8 +43,10 @@ class WechatStoryBridge(
         val settings = runCatching { settingsStore.load() }.getOrNull() ?: return null
         // Null when the phone has nobody on it: nothing to tell the story then.
         val content = WechatPromptKit.storyEntryContent(
-            settings.promptText(WechatPromptSlot.STORY), data, settings.storyInjectMaxMessages, settings.storyInjectMaxMoments,
-            settings.slotTier(WechatPromptSlot.STORY),
+            settings.promptText(WechatPromptSlot.STORY, worldBookImageRules), data, settings.storyInjectMaxMessages, settings.storyInjectMaxMoments,
+            settings.slotTier(WechatPromptSlot.STORY), settings.storyInjectMaxGroupMessages,
+            settings.effectiveMediaPromptFullCount,
+            settings.storyInjectDays, settings.storyInjectHours,
         ) ?: return null
         // A routing or permission change may have happened while loading the phone.
         if (!enabled()) return null
@@ -72,6 +79,16 @@ class WechatStoryBridge(
         const val STORY_BOOK_ID = "__wechat_story"
         const val STORY_BOOK_NAME = "微信（正文）"
         const val STORY_ENTRY_ID = "rules"
+
+        /**
+         * Whether any enabled entry of the story's active world books has image-prompt rules
+         * ([WechatPromptKit.worldBookHasImageRules]). Read over every enabled entry and not
+         * only the ones a request fires: the phone's rules entry is built before the story's
+         * world info is activated, and a keyed rule book must not flip the picture wording
+         * from one turn to the next.
+         */
+        fun booksHaveImageRules(books: List<WorldBook>): Boolean =
+            books.any { book -> book.entries.any { it.enabled && WechatPromptKit.worldBookHasImageRules(it.content) } }
 
         /**
          * After the card's own entries: world info sorts ascending by order within one

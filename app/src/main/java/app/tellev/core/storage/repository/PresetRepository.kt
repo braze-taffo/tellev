@@ -169,13 +169,7 @@ internal class PresetRepository(
         val parent = resolvePresetDirectory(category)
         parent.createDirectories()
 
-        val baseStem = sourceFileName.substringBeforeLast('.')
-            .replace(Regex("""[\\/:*?"<>|]"""), "_")
-            .trim()
-            .ifBlank { "preset" }
-        var id = baseStem
-        var suffix = 2
-        while (safeStorageChild(parent, id, ".json").exists()) id = "$baseStem-${suffix++}"
+        val id = uniquePresetId(parent, sourceFileName)
         val destination = safeStorageChild(parent, id, ".json")
         destination.outputStream().use { it.write(jsonBytes) }
         destination.copyTo(parent.resolve("in_use.json"), overwrite = true)
@@ -199,6 +193,43 @@ internal class PresetRepository(
                 if (routing.isNotEmpty()) add(UiStrings.get(S.prrepo_warning_routing_preserved, routing.sorted().joinToString()))
             },
         ).also { presetChanges.tryEmit(category) }
+    }
+
+    /**
+     * Copy an ST preset JSON verbatim into the OpenAI Settings directory without changing the
+     * active/working preset (unlike [importPreset]). Used to surface a preset the WeChat side
+     * already holds in the main library. Returns the new preset id, or null when the text is
+     * not a JSON object or the library already holds a structurally identical preset.
+     */
+    suspend fun importPresetCopy(jsonBytes: ByteArray, sourceFileName: String): String? =
+        withContext(Dispatchers.IO) {
+            val rawObj = runCatching {
+                json.parseToJsonElement(jsonBytes.decodeToString())
+            }.getOrNull() as? JsonObject ?: return@withContext null
+            val directory = resolvePresetDirectory(PresetCategory.OpenAi)
+            directory.createDirectories()
+            val existing = directory.listDirectoryEntries("*.json")
+                .filter { it.nameWithoutExtension != "in_use" }
+            val duplicate = existing.any { path ->
+                runCatching { json.parseToJsonElement(path.readText()) }.getOrNull() == rawObj
+            }
+            if (duplicate) return@withContext null
+            val id = uniquePresetId(directory, sourceFileName)
+            val destination = safeStorageChild(directory, id, ".json")
+            destination.outputStream().use { it.write(jsonBytes) }
+            presetChanges.tryEmit(PresetCategory.OpenAi)
+            id
+        }
+
+    private fun uniquePresetId(parent: Path, sourceFileName: String): String {
+        val baseStem = sourceFileName.substringBeforeLast('.')
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .trim()
+            .ifBlank { "preset" }
+        var id = baseStem
+        var suffix = 2
+        while (safeStorageChild(parent, id, ".json").exists()) id = "$baseStem-${suffix++}"
+        return id
     }
 
     fun ensureDefaultPresets() {

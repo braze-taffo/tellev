@@ -37,6 +37,27 @@ class MediaGenerationStore(private val layout: StDirectoryLayout) {
         }
     }
 
+    /** The gallery's best-effort readAll is unsuitable for deletion. An unreadable
+     * sibling could still own a file being detached from the phone. */
+    internal fun unreferenced(candidates: Set<String>): Set<String> {
+        val unused = candidates.toMutableSet()
+        val dir = directory()
+        if (dir.exists()) java.nio.file.Files.newDirectoryStream(dir, "*.json").use { files ->
+            for (file in files) {
+                if (unused.isEmpty()) break
+                synchronized(locks.computeIfAbsent(file.toAbsolutePath().normalize().toString()) { Any() }) {
+                    if (file.exists()) {
+                        json.decodeFromString<List<MediaRecord>>(file.readText()).forEach {
+                            it.relativePath?.let(unused::remove)
+                            it.posterPath?.let(unused::remove)
+                        }
+                    }
+                }
+            }
+        }
+        return unused
+    }
+
     /** Insert or replace one record (matched by [MediaRecord.id]); persists immediately. */
     fun upsert(record: MediaRecord) = withSessionLock(record.sessionId) {
         val previous = read(record.sessionId)

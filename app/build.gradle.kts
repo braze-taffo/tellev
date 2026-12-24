@@ -30,6 +30,11 @@ val pluginTestExamples = tasks.register<Sync>("preparePluginTestExamples") {
 }
 tasks.matching { it.name == "mergeMvuValidationAndroidTestAssets" }.configureEach { dependsOn(pluginTestExamples) }
 
+// A version bump need not edit the protected build and signing logic.
+val releaseVersion = Properties().apply {
+    project.file("version.properties").inputStream().use { load(it) }
+}
+
 android {
     namespace = "app.tellev"
     compileSdk = 36
@@ -45,8 +50,8 @@ android {
         applicationId = "app.tellev"
         minSdk = 31
         targetSdk = 36
-        versionCode = 54
-        versionName = "1.7.2.1"
+        versionCode = releaseVersion.getProperty("versionCode").toInt()
+        versionName = releaseVersion.getProperty("versionName")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -120,6 +125,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 
@@ -177,6 +183,7 @@ dependencies {
     implementation(libs.snakeyaml)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
+    implementation(libs.lottie.compose)
     implementation(libs.androidx.window)
     implementation(libs.quickjs.android)
 

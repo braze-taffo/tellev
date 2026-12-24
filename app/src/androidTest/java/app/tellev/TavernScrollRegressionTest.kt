@@ -43,6 +43,53 @@ class TavernScrollRegressionTest {
         { _, _, callback -> effects.incrementAndGet(); callback(true, "{}") }, messageId = id,
     )
 
+    private fun largeFrontendInputs(): RenderInputs {
+        // Larger than the renderer's 4 MiB UTF-16 environment cache.
+        val padding = "x".repeat(2 * 1024 * 1024)
+        val card = CharacterImporter().importFromJson("""{"name":"fixture","extensions":{"regex_scripts":[
+            {"findRegex":"<start/>","placement":[2],"markdownOnly":true,
+             "replaceString":"~~~\n<head></head><body><main></main><script>/*$padding*/const root = document.querySelector('main'); if (root &amp;&amp; (3 &amp; 1)) root.appendChild(document.createElement('input'));</script></body>\n~~~"}
+        ]}}""")
+        return RenderInputs(MessageReasoning.Parts("<start/>"), MessageRole.Character, card, null, "U", 0, false)
+    }
+
+    @Test fun cancelledLargeFrontendReleasesPreparedEnvironment() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".mvuvalidation"))
+        MessageRenderProcess.configure(context)
+        val input = largeFrontendInputs()
+        val token = RenderCancellation()
+        val directory = context.cacheDir.resolve("message-render")
+        fun largeFiles() = directory.listFiles().orEmpty().filter { it.extension == "env" && it.length() > 4L * 1024 * 1024 }
+        assertThrows(InterruptedException::class.java) {
+            MessageRenderProcess.withPrepared(input, token) {
+                assertEquals(1, largeFiles().size)
+                token.cancel()
+                MessageRenderProcess.render(input)
+            }
+        }
+        assertTrue(largeFiles().isEmpty())
+    }
+
+    @Test fun largeFencedRegexFrontendMountsInteractiveControls() = runBlocking {
+        val activity = activity()
+        val id = UUID.randomUUID().toString()
+        val inputs = largeFrontendInputs()
+        try {
+            val state = ChatMessageRenderCache.computeStateAndAwait(inputs, id) {
+                renderMessageParts(inputs.parts, inputs.role, inputs.character, null, "U", 0, false)
+            }
+            assertEquals(MessageRenderPhase.Ready, state.phase)
+            withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
+                TavernMessageContent(state.segments, 400.dp, false, false, .6f, 16,
+                    tavernRuntime = runtime(id), onHtmlBoundaryDrag = {})
+            } } }
+            val view = frame(activity)
+            waitUntil { evaluate(view, "!!window.__tellevResizeInstalled") == "true" }
+            assertEquals("true", evaluate(view, "!!document.querySelector('main input')"))
+        } finally { withContext(Dispatchers.Main) { activity.finish() } }
+    }
+
     @Test fun pendingHtmlIsNotLoadedAndFinalRegexFrontendRunsExactlyOnce() = runBlocking {
         val activity = activity()
         val release = CountDownLatch(1)
@@ -86,6 +133,8 @@ class TavernScrollRegressionTest {
 
     @Test fun viewportUnitsUseTheMeasuredChatPanelHeight() = runBlocking {
         val activity = activity()
+        val available = mutableStateOf(360.dp)
+        val page = runtime("viewport").copy(sizes = ChatPanelSizes())
         val html = """
             <style>
               body { min-height: 100vh; display: flex; align-items: center; }
@@ -97,13 +146,23 @@ class TavernScrollRegressionTest {
         """.trimIndent()
         try {
             withContext(Dispatchers.Main) { activity.setContent { TellevTheme {
-                TavernHtmlPanel(html, 360.dp, tavernRuntime = runtime("viewport"), onBoundaryDrag = {})
+                TavernHtmlPanel(html, available.value, tavernRuntime = page, onBoundaryDrag = {})
             } } }
             val view = frame(activity)
             waitUntil { evaluate(view, "!!window.__tellevResizeInstalled") == "true" }
             // A correctly measured native view alone doesn't guarantee nonzero CSS vh units.
             val mainHeight = evaluate(view, "document.querySelector('main').getBoundingClientRect().height")
             assertEquals(324.0, mainHeight.toDouble(), 2.0)
+            // Let the keyboard-sized viewport report its own height, then
+            // restore the chat area without reloading the form.
+            evaluate(view, "window.formState = 1")
+            withContext(Dispatchers.Main) { available.value = 180.dp }
+            waitUntil { evaluate(view, "innerHeight") == "180" }
+            evaluate(view, "window.__tellevPostHeightNow()")
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            withContext(Dispatchers.Main) { available.value = 360.dp }
+            waitUntil { evaluate(view, "innerHeight") == "360" }
+            assertEquals("1", evaluate(view, "window.formState"))
             assertEquals("true", evaluate(view, """
                 (() => {
                     const list = document.querySelector('section');

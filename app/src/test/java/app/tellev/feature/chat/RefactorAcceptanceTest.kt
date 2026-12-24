@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.*
 import app.tellev.core.model.*
 import app.tellev.core.prompt.*
@@ -189,7 +190,7 @@ class RefactorAcceptanceTest {
             block(f)
         } finally {
             f.imageGate.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             delay(150)
             Dispatchers.resetMain()
             main.close()

@@ -97,6 +97,71 @@ class MessageReasoningTest {
         assertEquals("", next.reasoningParts().reasoning)
     }
 
+    @Test fun `reasoning opener behind own-line wrapper tags is parsed`() {
+        // Meowssiah's real shape: the whole reply wrapped in <soliumbra_reply>.
+        assertEquals(
+            MessageReasoning.Parts("body", "thought", "parsed"),
+            MessageReasoning.split("<soliumbra_reply>\r\n<think_nya>thought</think_nya>\r\nbody"),
+        )
+        assertEquals(
+            MessageReasoning.Parts("body", "thought", "parsed"),
+            MessageReasoning.split("<wrap_a>\n<wrap_b>\n<thinking_v2>thought</thinking_v2>\nbody"),
+        )
+        // Unclosed behind a wrapper stays ambiguous (all body), matching ST.
+        val unclosed = "<soliumbra_reply>\r\n<think_nya>thought and body"
+        assertEquals(
+            MessageReasoning.Parts(unclosed, "", "ambiguous"),
+            MessageReasoning.split(unclosed),
+        )
+        assertEquals("ambiguous", MessageReasoning.split("<wrap>\n<think_nya>t</think>body").status)
+        // Wrapper tags glued on one line are document markup, not a reply wrapper.
+        val doc = MessageReasoning.split("<html><body><think>n</think>rest")
+        assertEquals("<html><body><think>n</think>rest", doc.body)
+        assertEquals("none", doc.status)
+    }
+
+    @Test fun `editing the body to close a wrapper-hidden block re-splits`() {
+        val edited = message("<soliumbra_reply>\n<think_nya>thought and body")
+        assertEquals("<soliumbra_reply>\n<think_nya>thought and body", edited.reasoningParts().body)
+        assertEquals("", edited.reasoningParts().reasoning)
+        assertEquals("ambiguous", edited.reasoningParts().status)
+        val closed = edited.copy(content = "<soliumbra_reply>\n<think_nya>thought</think_nya>\nbody")
+        val parts = closed.reasoningParts()
+        assertEquals("body", parts.body)
+        assertEquals("thought", parts.reasoning)
+        assertEquals("parsed", parts.status)
+    }
+
+    @Test fun `preset-specific reasoning tag suffixes are parsed`() {
+        assertEquals(MessageReasoning.Parts("body", "thought", "parsed"), MessageReasoning.split("<think_nya>thought</think_nya>\nbody"))
+        assertEquals(MessageReasoning.Parts("body", "thought", "parsed"), MessageReasoning.split(" \n<Thinking_v2>thought</THINKING_V2>\nbody"))
+        assertEquals(
+            MessageReasoning.Parts("", "api\n\nthought", "unclosed"),
+            MessageReasoning.fromResponse(" \n<think_nya> thought ", "api"),
+        )
+        assertEquals(
+            MessageReasoning.Parts("answer", "api\n\nthought", "parsed"),
+            MessageReasoning.fromResponse(" \n<think_nya> thought </think_nya>\nanswer", "api"),
+        )
+        // A differing suffix on the closing tag stays ambiguous, like mismatched base names.
+        assertEquals("ambiguous", MessageReasoning.split("<think_nya>thought</think>body").status)
+    }
+
+    @Test fun `inline tag block wins over a stale stored record`() {
+        val edited = message("<think_nya>real</think_nya>\nbody").copy(
+            metadata = buildJsonObject {
+                put("reasoning", "old record")
+                put("tellev_reasoning_separated", true)
+            },
+        )
+        val parts = edited.reasoningParts()
+        assertEquals("body", parts.body)
+        assertEquals("real\n\nold record", parts.reasoning)
+        assertEquals("parsed", parts.status)
+        // Without an inline block the stored record is still used as-is.
+        assertEquals("old record", edited.copy(content = "plain body").reasoningParts().reasoning)
+    }
+
     @Test fun `user tags are never removed`() {
         val user = message("<think>literal</think>question").copy(role = MessageRole.User)
         assertEquals(user.content, user.reasoningParts().body)

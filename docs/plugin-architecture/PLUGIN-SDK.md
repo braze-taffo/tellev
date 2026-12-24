@@ -49,7 +49,7 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 | --- | --- | --- |
 | `send` | `text`，原生界面还可传 `role`、`attachments` 和被编辑的 `editMessageId` | `{ accepted: true }` |
 | `stop` | 无 | `{ stopped: true }` |
-| `regenerate` | `messageId`，缺省取最后一条回复 | `{ started: true, messageId }` |
+| `regenerate` | `messageId`，缺省取最后一条回复。长按发送键时，如果最后一条是可见的用户输入，则传入它的 ID，仅补一条回复 | `{ started: true, messageId }` |
 | `selectCharacter` | `characterId` | `{ selected: characterId }` |
 | `switchSession` | 目标 `sessionId` | `{ switched: sessionId }` |
 | `createSession` | 无 | `{ created: true }` |
@@ -77,7 +77,7 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 
 第三方页面在清单的 `ui` 指定 HTML，在 `provides` 声明 `settings.ui` 或 `creation.ui`，申请 `ui.register` 和 `service.replace`。用户可为设置与创作分别选择页面提供者。页面从 `window.tellev.plugin.params.route` 取得入口名称。
 
-设置入口为 `settings`、`settings/providers`、`settings/imagegen`。页面替换权限不包含凭据读取、模型连接管理或导出备份。第四轮外观接口继续兼容。接入以下服务时需 `service.call` 和所选实现，独立操作共享偏好可改用 `host.settings`。
+设置入口为 `settings`、`settings/providers`、`settings/imagegen`、`settings/tts`。页面替换权限不包含凭据读取、模型连接管理或导出备份。第四轮外观接口继续兼容。接入以下服务时需 `service.call` 和所选实现，独立操作共享偏好可改用 `host.settings`。
 
 - `settings.read` 需要同名权限，返回允许共享的六项外观偏好。
 - `settings.write` 需要同名权限，每次提交一个 `{key, value}`，只返回已修改的字段。允许的键包括 `themeMode`、`themeAccent`、`interfaceStyle`（枚举名称）、`chatBubbleAlpha`（0 到 1）、`chatFontSizeSp`（整数 14 到 20）和 `chatImmersive`（布尔值）。其他键与非法类型会被拒绝。
@@ -101,7 +101,7 @@ node skills/tellev-plugin-developer/scripts/generate-service-catalog.mjs
 
 ## 9. 第七轮的聊天插件
 
-本版对应插件架构分支第七轮。主程序版本号沿用现有工程，无法单靠版本号区分旧的试验包。详见 [11 个界面插槽和跳转条件](../../skills/tellev-plugin-developer/references/ui.md)、[15 个事件与 9 个管线阶段](../../skills/tellev-plugin-developer/references/events.md) 和 [权限组合](../../skills/tellev-plugin-developer/references/permissions.md)。
+本版已合入主线 1.7.3。安装器用应用版本的前三段判断 `minHostVersion`，例如 1.7.3-debug 和 1.7.3.1 都按 1.7.3 检查。需要 `settings/tts` 的插件请声明最低版本 1.7.3。旧试验包的版本号可能相同，使用可选服务前仍须检查它是否可用。详见 [11 个界面插槽和跳转条件](../../skills/tellev-plugin-developer/references/ui.md)、[15 个事件与 9 个管线阶段](../../skills/tellev-plugin-developer/references/events.md) 和 [权限组合](../../skills/tellev-plugin-developer/references/permissions.md)。
 
 ```bash
 node plugin-sdk/tools/validate-plugin.mjs examples/plugins/community-story-markers

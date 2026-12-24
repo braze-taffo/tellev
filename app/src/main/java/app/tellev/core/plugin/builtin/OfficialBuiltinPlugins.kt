@@ -1035,6 +1035,7 @@ object OfficialBuiltinPlugins {
                     ),
                     permissions = listOf(
                         PluginPermission.WECHAT_READ, PluginPermission.WECHAT_WRITE,
+                        PluginPermission.CHAT_WRITE, PluginPermission.PRESET_READ, PluginPermission.PRESET_WRITE,
                         PluginPermission.NETWORK, PluginPermission.PROVIDER_MANAGE,
                         PluginPermission.SETTINGS_MANAGE, PluginPermission.SECRETS_MANAGE,
                         PluginPermission.WORLDBOOK_READ,

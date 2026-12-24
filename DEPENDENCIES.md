@@ -17,6 +17,7 @@ See [Font Awesome Free licenses](app/src/main/assets/fontawesome/LICENSE.txt).
 - androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7
 - androidx.navigation:navigation-compose:2.8.7
 - androidx.window:window:1.3.0
+- com.airbnb.android:lottie-compose:6.6.0 (includes com.airbnb.android:lottie:6.6.0)
 - com.squareup.okhttp3:okhttp:4.12.0
 - io.coil-kt:coil-compose:2.7.0
 - wang.harlon.quickjs:wrapper-android:3.2.3 (MIT; QuickJS MIT — 16KB 页对齐独立轻量 QuickJS 逻辑运行环境，避免无界面插件占用 WebView)
@@ -29,3 +30,14 @@ See [Font Awesome Free licenses](app/src/main/assets/fontawesome/LICENSE.txt).
 - org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1
 - org.yaml:snakeyaml:2.3
 - tellev:app:unspecified
+
+## WeChat call effects
+
+[Lottie Compose 6.6.0](https://github.com/airbnb/lottie-android/tree/v6.6.0)
+plays the three bundled [call animations](app/src/main/assets/guide/wechat/call/README.md)
+offline. The Android player and Compose adapter use Apache-2.0. Their two AARs
+total 557,633 bytes before dexing and packaging. The three animation JSON files
+total 769,253 bytes before compression. Only the effect currently playing needs
+a composition. The simpler poke and heart effects use native Compose drawing.
+Hand-drawing the remaining three effects would remove the Lottie dependency
+and require recreating their vector paths and timing.

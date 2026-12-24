@@ -1,5 +1,6 @@
 package app.tellev.core.plugin
 
+import app.tellev.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -9,7 +10,8 @@ import kotlinx.serialization.json.JsonObject
  * 注意：这些常量仅作为公共约定，PluginHub 绝不限制第三方插件声明自定义服务、事件、插槽或管线阶段。
  */
 object PluginPlatformConstants {
-    const val HOST_VERSION = "1.7.2"
+    // Plugin manifests use three components, even for a debug build or a four-part hotfix.
+    @JvmField val HOST_VERSION = BuildConfig.VERSION_NAME.substringBefore('-').split('.').take(3).joinToString(".")
     const val PROTOCOL_VERSION = 1
 
     /** 标准核心服务名约定 */

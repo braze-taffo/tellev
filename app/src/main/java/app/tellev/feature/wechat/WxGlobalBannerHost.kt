@@ -77,7 +77,7 @@ internal fun WxGlobalBannerHost(
                 onClick = {
                     viewModel.dismissGlobalNotice(current.seq)
                     if (current.chatId != null) {
-                        viewModel.openChat(current.chatId)
+                        viewModel.requestOpenChat(current.chatId)
                     } else {
                         viewModel.requestOpenMoments()
                     }

@@ -16,13 +16,13 @@ class MediaGenModelsTest {
 
     @Test
     fun `tag media type maps index 0 to video when the image regex is blank`() {
-        val settings = MediaGenSettings(tagRegex = "")
+        val settings = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", tagRegex = "")))
         assertEquals(MEDIA_TYPE_VIDEO, settings.tagMediaType(0))
     }
 
     @Test
     fun `no video regex means every tag is an image tag`() {
-        val settings = MediaGenSettings(videoRegex = "  ")
+        val settings = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", videoRegex = "  ")))
         assertEquals(MEDIA_TYPE_IMAGE, settings.tagMediaType(0))
         assertEquals(MEDIA_TYPE_IMAGE, settings.tagMediaType(1))
     }
@@ -156,27 +156,33 @@ class MediaGenModelsTest {
             MediaBeautyPack(name = "soft", items = mapOf("beauty:a" to "soft skin")),
             MediaBeautyPack(name = "sharp", items = mapOf("beauty:a" to "sharp")),
         )
-        val byActive = MediaGenSettings(beautyPacks = packs, activeBeautyPack = "sharp")
+        val byActive = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", beautyPacks = packs, activeBeautyPack = "sharp")))
         assertEquals(mapOf("beauty:a" to "sharp"), byActive.effectiveBeautyPack())
 
-        val byFallback = MediaGenSettings(beautyPacks = packs)
+        val byFallback = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", beautyPacks = packs)))
         assertEquals(mapOf("beauty:a" to "soft skin"), byFallback.effectiveBeautyPack())
 
-        val legacy = MediaGenSettings(beautyPack = mapOf("beauty:a" to "legacy"))
+        val legacy = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", beautyPack = mapOf("beauty:a" to "legacy"))))
         assertEquals(mapOf("beauty:a" to "legacy"), legacy.effectiveBeautyPack())
 
         // Active name that no longer exists must not blank out the pack.
-        val dangling = MediaGenSettings(beautyPacks = packs, activeBeautyPack = "gone")
+        val dangling = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", beautyPacks = packs, activeBeautyPack = "gone")))
         assertEquals(mapOf("beauty:a" to "soft skin"), dangling.effectiveBeautyPack())
     }
 
     @Test
     fun `genTimeoutSec switches per media type with defaults for invalid values`() {
-        val settings = MediaGenSettings(imageGenTimeoutSec = 45, videoGenTimeoutSec = 600)
+        val settings = MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", imageGenTimeoutSec = 45, videoGenTimeoutSec = 600)))
         assertEquals(45, settings.genTimeoutSec(MEDIA_TYPE_IMAGE))
         assertEquals(600, settings.genTimeoutSec(MEDIA_TYPE_VIDEO))
-        assertEquals(DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC, settings.copy(imageGenTimeoutSec = 0).genTimeoutSec(MEDIA_TYPE_IMAGE))
-        assertEquals(DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC, settings.copy(videoGenTimeoutSec = -1).genTimeoutSec(MEDIA_TYPE_VIDEO))
+        assertEquals(
+            DEFAULT_MEDIA_IMAGE_TIMEOUT_SEC,
+            MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", imageGenTimeoutSec = 0))).genTimeoutSec(MEDIA_TYPE_IMAGE),
+        )
+        assertEquals(
+            DEFAULT_MEDIA_VIDEO_TIMEOUT_SEC,
+            MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", videoGenTimeoutSec = -1))).genTimeoutSec(MEDIA_TYPE_VIDEO),
+        )
     }
 
     @Test
@@ -187,9 +193,9 @@ class MediaGenModelsTest {
         )
         assertEquals(
             listOf("img_desc", "img_text"),
-            MediaGenSettings(declareTags = "img_desc，img_text , ,").effectiveDeclareTags(),
+            MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", declareTags = "img_desc，img_text , ,"))).effectiveDeclareTags(),
         )
-        assertTrue(MediaGenSettings(declareTags = " ").effectiveDeclareTags().isEmpty())
+        assertTrue(MediaGenSettings(presets = listOf(MediaGenPreset(name = "p", declareTags = " "))).effectiveDeclareTags().isEmpty())
     }
 
     // -------------------------------------------------------------------

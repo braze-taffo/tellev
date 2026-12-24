@@ -27,6 +27,7 @@ internal class SettingsAccess(
     }
     val providers get() = allows(PROVIDER_MANAGE, SECRETS_MANAGE)
     val media get() = allows(MEDIA_MANAGE, MEDIA, SECRETS_MANAGE, NETWORK)
+    val tts get() = allows(SETTINGS_MANAGE, PROVIDER_MANAGE, SECRETS_MANAGE, MEDIA, NETWORK)
     val presets get() = allows(PRESET_READ, PRESET_WRITE)
     val secrets get() = allows(SECRETS_MANAGE)
     val personas get() = allows(PERSONA_MANAGE)

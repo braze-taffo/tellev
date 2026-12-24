@@ -3,8 +3,10 @@ package app.tellev
 import app.tellev.core.extension.webViewRuntime
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.ViewModelStore
@@ -57,8 +59,10 @@ class XuanhunChatUiAndroidTest {
             val webView = checkNotNull(graph.extensionHost.webViewRuntime())
                 .webViewForUi(extensionId)
             assertNotNull(webView)
-            tapCardButton()
-            waitUntil("runtime attachment") { withContext(Dispatchers.Main) { webView?.parent != null } }
+            tapCardButton(activity.getString(R.string.chat_card_interface))
+            waitUntil("runtime attachment") {
+                withContext(Dispatchers.Main) { webView?.parent != null && webView.height > 0 }
+            }
             assertTrue(withContext(Dispatchers.Main) { webView!!.height > 0 })
             delay(500)
             File(instrumentation.targetContext.getExternalFilesDir(null), "xuanhun-fullscreen.png")
@@ -80,19 +84,29 @@ class XuanhunChatUiAndroidTest {
         }
     }
 
-    private fun tapCardButton() {
+    private suspend fun tapCardButton(label: String) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val screenshot = automation.takeScreenshot()
-        val x = screenshot.width * 0.85f
-        val y = screenshot.height * 0.08f
-        screenshot.recycle()
-        repeat(2) {
-            val downTime = SystemClock.uptimeMillis()
-            automation.injectInputEvent(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN,
-                x, y, 0), true)
-            automation.injectInputEvent(MotionEvent.obtain(downTime, downTime + 80, MotionEvent.ACTION_UP,
-                x, y, 0), true)
-            SystemClock.sleep(300)
+        // The title bar contains a variable number of actions and may still be animating.
+        fun button(node: AccessibilityNodeInfo?): Rect? {
+            if (node == null) return null
+            if (node.text?.toString() == label && node.isVisibleToUser) {
+                return Rect().also(node::getBoundsInScreen).takeUnless { it.isEmpty }
+            }
+            for (i in 0 until node.childCount) button(node.getChild(i))?.let { return it }
+            return null
+        }
+        waitUntil("card interface button") { button(automation.rootInActiveWindow) != null }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val bounds = requireNotNull(button(automation.rootInActiveWindow))
+        val downTime = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            try {
+                assertTrue(automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
         }
     }
 }

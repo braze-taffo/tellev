@@ -1,21 +1,18 @@
 package app.tellev.core.wechat
 
+import app.tellev.core.wechat.WechatPromptRules.IMAGE_TAG_FORMAT
+import app.tellev.core.wechat.WechatPromptRules.VIDEO_TAG_FORMAT
+import app.tellev.core.wechat.WechatPromptRules.placeholderNote
 import app.tellev.core.wechat.WechatPromptRules.postExampleTemplate
 import app.tellev.core.wechat.WechatPromptRules.postMediaRule
 import app.tellev.core.wechat.WechatPromptRules.promptLines
 import app.tellev.core.wechat.WechatPromptRules.stageRule
 
 internal object WechatMomentsDefaults {
-    /** The pictures / videos of the moments example's two new posts, per tier. */
+    /** The pictures / videos of the moments example's two new posts, per tier (placeholders). */
     private fun momentsExampleMedia(tier: String): Pair<String, String> = when (normalizeTier(tier)) {
-        WX_TIER_IMAGE -> "[img_Declare]吧台上的一杯威士忌，冰球慢慢化开[/img_Declare][image]a glass of whisky on a bar counter, an ice sphere slowly melting, dim warm light[/image]" +
-            "[img_Declare]窗外雨夜的街景，霓虹映在湿漉漉的马路上[/img_Declare][image]night city street seen through a rain-streaked bar window, neon signs reflected on the wet road[/image]" +
-            "[img_Declare]吧台角落打盹的橘猫，尾巴垂了下来[/img_Declare][image]an orange tabby cat curled up dozing on a bar stool, tail hanging down, dim warm light[/image]" to
-            "[img_Declare]一桌冒着热气的家常菜，四菜一汤[/img_Declare][image]a table of home-cooked dishes with steam rising, four dishes and a soup, warm kitchen light[/image]"
-        WX_TIER_VIDEO -> "[video_Declare]杯里的威士忌晃出一圈圈波纹，冰球贴着杯壁转[/video_Declare][video]whisky swirling slowly in a glass on a bar counter, an ice sphere rolling along the glass, cinematic[/video]" +
-            "[video_Declare]窗外的雨夜街景，霓虹灯在雨里晕开[/video_Declare][video]night city street seen through a rain-streaked bar window, neon signs blooming in the rain[/video]" +
-            "[video_Declare]吧台角落的橘猫翻了个身继续打盹[/video_Declare][video]an orange tabby cat on a bar stool rolling over and dozing on, dim warm light[/video]" to
-            "[video_Declare]家常菜端上桌，热气往上冒[/video_Declare][video]home-cooked dinner dishes carried to a table, steam rising, warm kitchen light[/video]"
+        WX_TIER_IMAGE -> IMAGE_TAG_FORMAT.repeat(3) to IMAGE_TAG_FORMAT
+        WX_TIER_VIDEO -> VIDEO_TAG_FORMAT.repeat(3) to VIDEO_TAG_FORMAT
         else -> "" to ""
     }
 
@@ -31,7 +28,9 @@ internal object WechatMomentsDefaults {
      * moments slot on first load. The feed itself, the contacts and the clock go in as
      * background blocks; the mode's ask arrives as the user turn.
      */
-    fun initialMomentsPrompt(tier: String): String {
+    fun initialMomentsPrompt(tier: String, worldBookImageRules: Boolean = false): String {
+        // Both media tiers hand their tags to the book's rules; the text tier has no media.
+        val byBook = worldBookImageRules && normalizeTier(tier) != WX_TIER_TEXT
         val (post7Media, post8Media) = momentsExampleMedia(tier)
         return promptLines(
             listOf(
@@ -41,7 +40,7 @@ internal object WechatMomentsDefaults {
                 """- <post id="编号" author="联系人名字" time="2026-12-05 22:10">动态文字${postExampleTemplate(tier)}</post>：发一条新动态。""" +
                     "id 写这条新动态的编号：朋友圈现状末尾写了「本次新发的动态编号从 #几 起」，第一条新动态用它，第二条加 1，依此类推。" +
                     "author 必须一字不差取自联系人名单；time 可省略（默认当前时间），必须晚于或等于「上次刷新朋友圈」的时间、不能晚于当前时间。" +
-                    postMediaRule(tier, "朋友圈现状"),
+                    postMediaRule(tier, "朋友圈现状", worldBookRules = byBook),
                 """- <like post="动态编号" by="联系人名字"/>：给一条动态点赞。post 写这条动态的编号：新动态写你给它的 id，已有动态写朋友圈现状里 # 后面的数字；by 写点赞的联系人。""",
                 """- <comment id="评论编号" post="动态编号" by="联系人名字" time="22:15" replyTo="被回复评论的编号">评论内容</comment>：评论或回复。""" +
                     "id 写这条评论的编号，格式是「动态编号.序号」：新动态下的评论从 .1 开始；已有动态下，接着朋友圈现状里已有的序号往后排" +
@@ -55,7 +54,8 @@ internal object WechatMomentsDefaults {
                 "",
                 "输出前自查一遍：最后有没有单独一行 </moments>？没有就补上。",
                 "",
-                "格式示例（名字、时间和内容只是示意。这个示例假设：上面朋友圈现状的最后一条是 #6，所以本次新发的动态编号从 #7 起；现状里的 #3 是江棠阿姨的动态，它下面已有评论 3.1、3.2）：",
+                "格式示例（名字、时间和内容只是示意。这个示例假设：上面朋友圈现状的最后一条是 #6，所以本次新发的动态编号从 #7 起；现状里的 #3 是江棠阿姨的动态，它下面已有评论 3.1、3.2）。" +
+                    placeholderNote() + "示例：",
                 "<CurrentDateTime>2026-12-05 23:20</CurrentDateTime>",
                 "<moments>",
                 """<post id="7" author="江棠阿姨" time="2026-12-05 22:10">下班了，一杯酒🥃$post7Media</post>""",

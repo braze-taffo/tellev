@@ -8,8 +8,11 @@ object CharacterCastBinding {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun members(card: CharacterCard): List<CharacterCard> {
-        val data = card.raw["data"] as? JsonObject ?: card.raw
-        val cast = (data["extensions"] as? JsonObject)?.get(EXTENSION_KEY) as? JsonObject ?: return emptyList()
+        // A previous export of a new card could leave its cast at the root
+        // while adding an empty data.extensions. An explicit nested clear wins.
+        val nested = (card.raw["data"] as? JsonObject)?.get("extensions") as? JsonObject
+        val cast = (nested?.get(EXTENSION_KEY)
+            ?: (card.raw["extensions"] as? JsonObject)?.get(EXTENSION_KEY)) as? JsonObject ?: return emptyList()
         return (cast["members"] as? JsonArray).orEmpty().mapNotNull { value ->
             runCatching { json.decodeFromJsonElement(CharacterCard.serializer(), value) }.getOrNull()
         }.filter { it.id != card.id }.distinctBy { it.id }

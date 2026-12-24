@@ -1,0 +1,18 @@
+# Protect the paths that can change CI, signing or release checks.
+/.github/CODEOWNERS @braze-taffo
+/.github/workflows/ @braze-taffo
+/.github/actions/ @braze-taffo
+/tools/release*.py @braze-taffo
+/tools/test_release*.py @braze-taffo
+/tools/check_repository.py @braze-taffo
+/tools/test_repository_checks.py @braze-taffo
+/gradle/ @braze-taffo
+/gradlew* @braze-taffo
+gradle.properties @braze-taffo
+*.gradle.kts @braze-taffo
+/app/lint-baseline.xml @braze-taffo
+/app/proguard-rules.pro @braze-taffo
+/app/src/main/AndroidManifest.xml @braze-taffo
+/app/src/main/java/app/tellev/core/update/ @braze-taffo
+/app/src/main/java/app/tellev/feature/update/ @braze-taffo
+/docs/RELEASE-AUTOMATION.md @braze-taffo

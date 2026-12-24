@@ -167,15 +167,11 @@ fun DshDrawer(
                     }
                     Spacer(Modifier.height(4.dp))
 
-                    val repeatedNames = remember(sessions) {
-                        sessions.groupingBy { it.displayTitle }.eachCount().filterValues { it > 1 }.keys
-                    }
+                    val titleCounts = remember(sessions) { sessions.groupingBy { it.displayTitle }.eachCount() }
                     val visible = remember(sessions, query) {
-                        val term = query.trim()
-                        if (term.isEmpty()) sessions
-                        else sessions.filter {
-                            it.displayTitle.contains(term, ignoreCase = true) ||
-                                it.title.contains(term, ignoreCase = true)
+                        val text = query.trim()
+                        if (text.isEmpty()) sessions else sessions.filter {
+                            it.displayTitle.contains(text, ignoreCase = true) || it.title.contains(text, ignoreCase = true)
                         }
                     }
                     if (visible.isEmpty()) {
@@ -194,7 +190,7 @@ fun DshDrawer(
                             items(shown, key = { it.id }) { session ->
                                 DshSessionRow(
                                     session = session,
-                                    showSessionTitle = session.displayTitle in repeatedNames,
+                                    showTitle = titleCounts.getValue(session.displayTitle) > 1 || query.isNotBlank(),
                                     isCurrent = session.id == currentSessionId,
                                     onOpen = { onOpenSession(session.id) },
                                     onDelete = { onDeleteSession(session) },
@@ -272,7 +268,7 @@ fun DshDrawer(
 @Composable
 private fun DshSessionRow(
     session: ChatSessionSummary,
-    showSessionTitle: Boolean,
+    showTitle: Boolean,
     isCurrent: Boolean,
     onOpen: () -> Unit,
     onDelete: () -> Unit,
@@ -295,11 +291,12 @@ private fun DshSessionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (showSessionTitle && session.title.isNotBlank() && session.title != session.displayTitle) {
+            // Several sessions of one character can share both the primary label and the date.
+            if (showTitle && session.title.isNotBlank() && session.title != session.displayTitle) {
                 Text(
                     text = session.title,
                     fontSize = 12.sp,
-                    color = Dsh.textTertiary,
+                    color = Dsh.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

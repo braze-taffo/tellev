@@ -71,6 +71,8 @@ internal data class TavernMessageRuntime(
     val onScrollEnd: () -> Unit = {},
     val contextFieldsJson: ((Set<String>) -> String)? = null,
     val compat: MessageCompatPolicy = MessageCompatPolicy(),
+    /** 轻量 Markdown 文档里双击非交互文本：宿主用来切换沉浸三栏。 */
+    val onDoubleTap: () -> Unit = {},
 )
 
 /** How long the message WebView's JS thread waits for a main-thread draft read. */
@@ -122,6 +124,18 @@ internal class TavernMessageBridge(
     fun documentReady() {
         if (closed) return
         mainHandler.post { if (!closed) onDocumentReady() }
+    }
+
+    /**
+     * Markdown 文档里的双击转发：WebView 会消费落在其上的触摸，宿主列表的
+     * 双击判定（Final pass isConsumed 检查）永远不通过，沉浸三栏因此无法在
+     * 长文气泡上双击唤出。文档侧把非交互双击转到这里，交互元素（链接/按钮）
+     * 的点击不上报。
+     */
+    @JavascriptInterface
+    fun onMarkdownDoubleTap() {
+        if (closed) return
+        mainHandler.post { if (!closed) runtime.onDoubleTap() }
     }
 
     private var lastVariablesJson: String? = null
@@ -381,7 +395,7 @@ internal class TavernPanelController(private val view: WebView) {
 
     private fun installLayout() {
         val page = bridge ?: return
-        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript()
+        val script = tavernMessageLayoutScript(viewportHeight) + ";" + tavernResizeScript() + ";" + tavernTapScript()
         // loadDataWithBaseURL callbacks need not preserve the base URL. The document
         // itself supplies the identity; late blank/old callbacks cannot reset it.
         view.evaluateJavascript(tavernPanelInstallScript(page.documentId, viewportHeight, script), null)
@@ -461,19 +475,23 @@ internal fun TavernHtmlPanel(
         val contentVersion = remember(wrappedHtml) {
             java.security.MessageDigest.getInstance("SHA-256").digest(wrappedHtml.toByteArray()).joinToString("") { "%02x".format(it) }
         }
-        val sizeKey = PanelSizeKey("${tavernRuntime.messageId}:${tavernRuntime.segmentIndex}", contentVersion,
-            constraints.maxWidth, density.density, density.fontScale, themeOnSurface)
-        val heightKey = remember(wrappedHtml, sizeKey) {
-            parseLightweightMarkdownDocument(wrappedHtml)?.let { sizeKey.copy(contentVersion = it.styleSignature) }
-                ?: sizeKey
-        }
         val capPx = with(density) { maxPanelHeight.roundToPx() }
         // 界面型卡片（视口单位 / position:fixed）需要确定的视口高度才能排版，
         // 面板高度保持封顶，超出的内容在面板内滚动。纯内容卡片（美化块、选项框、
         // Markdown 长文）没有视口依赖，封顶只会把内容关进固定窗口里内滚——高度
         // 随内容展开，由外层聊天列表整体滚动。
-        val heightCeiling = if (isViewportDependentHtml(wrappedHtml)) capPx else Int.MAX_VALUE
-        var displayedHeightPx by remember(heightKey, heightCeiling, tavernRuntime.messageIndex) {
+        val viewportDependent = remember(wrappedHtml) { isViewportDependentHtml(wrappedHtml) }
+        val heightCeiling = if (viewportDependent) capPx else Int.MAX_VALUE
+        // A 100vh page measured with the keyboard open cannot grow again if
+        // the smaller measurement becomes its initial viewport after dismissal.
+        val sizeKey = PanelSizeKey("${tavernRuntime.messageId}:${tavernRuntime.segmentIndex}", contentVersion,
+            constraints.maxWidth, density.density, density.fontScale, themeOnSurface,
+            viewportHeightPx = if (viewportDependent) capPx else null)
+        val heightKey = remember(wrappedHtml, sizeKey) {
+            parseLightweightMarkdownDocument(wrappedHtml)?.let { sizeKey.copy(contentVersion = it.styleSignature) }
+                ?: sizeKey
+        }
+        var displayedHeightPx by remember(heightKey, tavernRuntime.messageIndex) {
             mutableIntStateOf((tavernRuntime.sizes?.get(sizeKey) ?: capPx).coerceIn(1, heightCeiling))
         }
         val panelHeight = with(density) { displayedHeightPx.toDp() }
@@ -867,6 +885,37 @@ internal fun tavernResizeScript(): String = """
             setTimeout(postHeight, 1000);
         }
         postHeightNow();
+    })();
+""".trimIndent()
+
+/**
+ * 只在轻量 Markdown 文档（window.__tellevMarkdown）安装：捕获阶段的 click
+ * 监听把非交互区域的双击经桥回传宿主。双击判定在文档侧做——桥回传的每一次
+ * 调用宿主都会当双击处理，单击转发会把沉浸切换退化成单击切换。交互元素
+ * （链接、按钮、表单控件）的点击不参与计时，不劫持文档自身的交互。
+ */
+internal fun tavernTapScript(): String = """
+    (function() {
+        if (!window.__tellevMarkdown || window.__tellevTapInstalled) return;
+        window.__tellevTapInstalled = true;
+        var lastTapTime = 0;
+        document.addEventListener('click', function(event) {
+            var target = event.target;
+            if (target && target.closest && target.closest(
+                'a,button,input,textarea,select,option,label,summary,[role="button"],[onclick]')) {
+                lastTapTime = 0;
+                return;
+            }
+            var now = Date.now();
+            if (now - lastTapTime <= 300) {
+                lastTapTime = 0;
+                if (window.TellevBridge && window.TellevBridge.onMarkdownDoubleTap) {
+                    window.TellevBridge.onMarkdownDoubleTap();
+                }
+            } else {
+                lastTapTime = now;
+            }
+        }, true);
     })();
 """.trimIndent()
 

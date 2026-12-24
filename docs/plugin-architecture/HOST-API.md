@@ -111,7 +111,7 @@ async function changeDescription(api, id, description) {
 | `provider.list / create / update / delete / select / test / models` | `provider.manage`。已有项传 `id`。自定义项支持 `name, baseUrl, model, options`。传 `baseUrl`、测试连接和获取模型另需 `network`。内置供应商只能通过此接口改模型。 |
 | `preset.list / select / update` | `preset.read`，选择或更新加 `preset.write`。传 `id, category`，更新另传 `key, value`，可调 `temperature, topP, topK, maxTokens, maxContextTokens`。 |
 | `persona.list / create / update / delete` | `persona.manage`，使用 `name, description` 和已有项的 `id`。 |
-| `media.read / media.update` | `media.manage`。更新传 `key, value`，可能恢复生成任务，另需 `media, network`。 |
+| `media.read / media.update` | `media.manage`。更新传 `key, value`，可能恢复生成任务，另需 `media, network`。用 `activePresetName` 选择配置档。开关、媒体类型、美化包和超时等选项只改当前档。 |
 
 `host.panel` 接受 `{route}`，需前台页面、`ui.register, storage`，返回 `{opened:true}`。宿主显示来源插件，用户直接与 Android 控件交互。打开面板不附送权限。
 
@@ -120,8 +120,9 @@ async function changeDescription(api, id, description) {
 | `settings` | 依授权显示各分区。管理凭据需 `secrets.manage`，备份和恢复需 `backup.manage, files`。 |
 | `settings/providers` | `provider.manage, secrets.manage` |
 | `settings/imagegen` | `media.manage, media, secrets.manage, network` |
+| `settings/tts` | `settings.manage, provider.manage, secrets.manage, media, network`。使用宿主语音设置页，凭据留在宿主。 |
 | `creation/home` | `creation.read`。编辑、导入、发布和生成分别检查所需授权。 |
-| `wechat` | `wechat.read, wechat.write, chat.read, character.read`。其他操作另查对应授权。 |
+| `wechat` | `wechat.read, wechat.write, chat.read, character.read`。向正文写回时间或删除正文媒体另需 `chat.write`，从预设库复制配置需 `preset.read`，旧版微信预设迁入主库需 `preset.write, settings.manage`，合成语音需 `media, network`。 |
 
 ## 网络、文件和兼容引擎
 

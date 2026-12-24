@@ -2,6 +2,8 @@
 
 完整 TypeScript 定义见 `plugin-sdk/tellev-plugin-sdk.d.ts`。
 
+`minHostVersion` 使用三段版本号。宿主取应用版本的前三段，忽略调试后缀和第四段修订号。要求打开语音设置面板 `settings/tts` 的插件应声明 `"minHostVersion": "1.7.3"`，同时检查面板权限。
+
 ## 一、逻辑入口 (`main.js`，运行于 QuickJS 独立沙箱)
 
 下面是一组配套文件。按钮插入草稿，获得事件和聊天读取权限后会统计保存次数。处理器在启用时注册，读取数据时再检查授权。

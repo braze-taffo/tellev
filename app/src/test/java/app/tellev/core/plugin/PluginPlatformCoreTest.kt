@@ -107,6 +107,30 @@ class PluginPlatformCoreTest {
         return baos.toByteArray()
     }
 
+    @Test fun installerAcceptsCurrentAndOlderHostsAndRejectsFuturePackages() {
+        val root = tempFolder.newFolder("host-version").toPath()
+        val grants = PluginPermissionStore(root.resolve("state"))
+        val installer = PluginPackageInstaller(root.resolve("installed"), root.resolve("staging"),
+            grants, PluginStorageManager(root.resolve("data"), grants))
+        val current = requireNotNull(Regex("""^\d+\.\d+\.\d+""").find(app.tellev.BuildConfig.VERSION_NAME)).value
+        assertEquals(current, PluginPlatformConstants.HOST_VERSION)
+        fun install(name: String, minimum: String) = installer.installFromZip(zipPlugin(mapOf(
+            "manifest.json" to """{"id":"community.$name","name":"Example","version":"1.0.0",
+                "minHostVersion":"$minimum","ui":"index.html"}""",
+            "index.html" to "<p>Example</p>",
+        )).inputStream())
+        assertEquals("community.old", install("old", "1.7.2").manifest.id)
+        assertEquals("community.current", install("current", current).manifest.id)
+        try {
+            install("future", "999.0.0")
+            fail("Newer host requirement was ignored")
+        } catch (e: PluginException) {
+            assertEquals("INVALID_MANIFEST", e.code)
+            assertTrue(e.message.orEmpty().contains("/minHostVersion"))
+        }
+        assertEquals(setOf("community.old", "community.current"), installer.scanInstalled().map { it.first.id }.toSet())
+    }
+
     @Test
     fun manifestValidationRejectsTraversalAndUnsupportedHost() {
         val badJson = """

@@ -699,26 +699,11 @@ internal fun ChatBubbleImage(file: java.io.File) {
             .clickable { showFull = true },
     )
     if (showFull) {
-        Dialog(
-            onDismissRequest = { showFull = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { showFull = false },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(file)
-                        .size(coil.size.SizeResolver(decodeBudget))
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        // 全屏查看不做解码预算：捏合放大后按预算解码的小图会糊，按原始尺寸解码。
+        FullscreenImageViewer(
+            imageRequest = ImageRequest.Builder(context).data(file).build(),
+            contentDescription = null,
+            onDismiss = { showFull = false },
+        )
     }
 }

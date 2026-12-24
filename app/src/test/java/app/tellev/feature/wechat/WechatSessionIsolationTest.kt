@@ -1,12 +1,14 @@
 package app.tellev.feature.wechat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.media.MediaGenPreset
 import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.model.*
+import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.provider.*
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.FileStDataStore
@@ -57,7 +59,7 @@ class WechatSessionIsolationTest {
 
     @Test fun `disabled auto generation covers chat pictures and moments`() = runBlocking {
         disk.bootstrap()
-        media.save(MediaGenSettings(enabled = false, presets = listOf(MediaGenPreset("test", workflowJson = "{}"))))
+        media.save(MediaGenSettings(presets = listOf(MediaGenPreset("test", enabled = false, workflowJson = "{}"))))
         store.write("s1", WechatData(
             chats = listOf(WxChat("c", WX_CHAT_SINGLE, messages = listOf(
                 WxMessage("m", "peer", type = WX_MSG_IMAGE, text = "[image]cloud[/image]"),
@@ -70,6 +72,82 @@ class WechatSessionIsolationTest {
         val data = store.read("s1")
         assertEquals(WX_MEDIA_ERROR, data.chats.single().messages.single().mediaStatus)
         assertEquals(WX_MEDIA_ERROR, data.moments.single().images.single().status)
+    }
+
+    @Test fun aFailedStreamCannotInitializeAWalletWithPartialText() = runBlocking {
+        disk.bootstrap()
+        settings.save(WechatSettings(apiMode = WX_API_CUSTOM, customBaseUrl = "https://one.invalid"))
+        store.write("s1", WechatData(nowMillis = 1_790_000_000_000L))
+        val adapter = object : ProviderAdapter {
+            override val id = ProviderCatalog.OPENAI_COMPATIBLE
+            override val displayName = "test"
+            override val capabilities = setOf(ProviderCapability.Chat)
+            override suspend fun checkStatus(config: ProviderConfig) = ProviderStatus(true, "test")
+            override suspend fun listModels(config: ProviderConfig) = emptyList<ProviderModel>()
+            override fun streamGenerate(config: ProviderConfig, request: GenerateRequest) =
+                flowOf(GenerateChunk.Completed("""{"balance":"50"}"""),
+                    GenerateChunk.Failed(TellevError("interrupted", "stream closed"))).also { requests++ }
+        }
+        val testRegistry = ProviderRegistry(listOf(adapter))
+        val client = WechatComms(disk, testRegistry, secrets, settings, store,
+            MediaGenerationRunner(disk, testRegistry, secrets, media), media)
+        assertFalse(client.initializeWallet("s1").ok)
+        assertEquals(1, requests)
+        assertNull(store.read("s1").wallet)
+    }
+
+    @Test fun anAbsolutePathCannotSendTheProfileToAnotherOrigin() = runBlocking {
+        val profile = WxCustomApiProfile("a", "a", baseUrl = "https://one.invalid",
+            chatPath = "https://two.invalid/chat/completions")
+        val config = WechatSettings(apiMode = WX_API_CUSTOM, customApiProfiles = listOf(profile))
+        assertNull(comms.resolveProviderConfig(config))
+        val edited = comms.customApiConfig(profile.baseUrl, "test", "test", profile.chatPath, profile.chatPath)
+        assertFalse(comms.testCustomApi(edited).available)
+        assertTrue(comms.fetchCustomModels(edited).isFailure)
+        assertEquals(0, requests)
+    }
+
+    @Test fun upgradedPhoneHonorsPresetAndSpeechGrants() = runBlocking {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val models = ViewModelStore()
+        Dispatchers.setMain(main)
+        try {
+            disk.bootstrap()
+            val raw = """{"temperature":0.67,"order":[],"test":"phone-only"}"""
+            settings.save(WechatSettings(presetModePresetName = "phone-only", presetModePresetJson = raw))
+            val grants = java.util.concurrent.ConcurrentHashMap.newKeySet<PluginPermission>()
+            grants += PluginPermission.SETTINGS_MANAGE
+            suspend fun loadPhone(): WechatViewModel {
+                val vm = withContext(main) {
+                    WechatViewModel(disk, comms, settings, store, secrets, may = grants::contains)
+                        .also { models.put("phone", it) }
+                }
+                withTimeout(5000) { vm.settings.first { it.presetModePresetJson == raw } }
+                return vm
+            }
+            val denied = loadPhone()
+            assertFalse(denied.canUseVoice())
+            grants += PluginPermission.MEDIA
+            assertFalse(denied.canUseVoice())
+            grants += PluginPermission.NETWORK
+            assertTrue(denied.canUseVoice())
+            assertTrue(denied.canConfigureVoice())
+            grants -= PluginPermission.NETWORK
+            assertFalse(denied.canConfigureVoice())
+            withContext(main) { models.clearAndJoin() }
+            assertFalse(settings.loadForEdit().presetModeLibraryMigrated)
+            assertTrue(disk.listPresets().none { it.id == "phone-only" })
+            grants += PluginPermission.PRESET_WRITE
+            val allowed = loadPhone()
+            withTimeout(5000) { allowed.settings.first { it.presetModeLibraryMigrated } }
+            assertEquals(raw, settings.loadForEdit().presetModePresetJson)
+            assertEquals(1, disk.listPresets().count { it.id == "phone-only" })
+            assertEquals(0, requests)
+        } finally {
+            withContext(main) { models.clearAndJoin() }
+            Dispatchers.resetMain()
+            main.close()
+        }
     }
 
     @Test fun `a pending sync cannot change the next phone clock`() = runBlocking {
@@ -92,7 +170,12 @@ class WechatSessionIsolationTest {
             val oldTime = withTimeout(5000) { vm.data.first { it.timeSynced }.nowMillis }
             withContext(main) {
                 vm.onStoryChanged(a)
+                vm.setDraft("same-chat", "session A draft")
+                vm.requestOpenChat("same-chat")
+                assertTrue(vm.drafts.value.isNotEmpty())
                 vm.bindTo(b)
+                assertTrue(vm.drafts.value.isEmpty())
+                assertNull(vm.openChatRequest.value)
                 vm.onStoryChanged(b)
             }
             val expected = withTimeout(5000) { vm.data.first { it.timeSynced && it.nowMillis != oldTime }.nowMillis }
@@ -101,7 +184,7 @@ class WechatSessionIsolationTest {
             assertEquals(expected, vm.data.value.nowMillis)
             assertEquals(oldTime, store.read("s1").nowMillis)
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
         }

@@ -79,7 +79,7 @@ mediagen_comfy_auth	连接鉴权（可选）
 mediagen_tab_connection	连接
 mediagen_tab_auto	基础
 mediagen_tab_style	风格
-mediagen_no_preset_hint	先在「连接」页新建配置档后再配置风格与增强。
+mediagen_no_preset_hint	先在「基础」页新建配置档后再配置风格与增强。
 mediagen_no_match	无匹配项
 mediagen_lora_no_list	暂无 LoRA 列表，先在「连接」页点「连接」拉取；也可直接输入完整文件名后确认
 mediagen_lora_pick_hint	请从下拉列表中选择一个 LoRA（输入关键字过滤）

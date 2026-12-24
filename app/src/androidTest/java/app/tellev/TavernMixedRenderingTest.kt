@@ -37,6 +37,10 @@ class TavernMixedRenderingTest {
         assertFalse(segments.filterIsInstance<TavernRenderSegment.Text>().any { it.text.contains("<div") })
         try {
             for (dark in listOf(false, true)) {
+                // Changing the runtime token replaces both WebViews on the next
+                // Compose frame. waitForIdleSync alone can still return the old
+                // views, which can be destroyed before evaluateJavascript runs.
+                val previous = withContext(Dispatchers.Main) { frames(activity.window.decorView) }
                 withContext(Dispatchers.Main) {
                     activity.setContent {
                         TellevTheme(darkTheme = dark) {
@@ -58,7 +62,11 @@ class TavernMixedRenderingTest {
                 var views = emptyList<WebView>()
                 val foreground = (if (dark) ThemeAccent.Warm.darkColors() else ThemeAccent.Warm.lightColors()).onSurface.toCssHex()
                 waitUntil {
-                    views = withContext(Dispatchers.Main) { frames(activity.window.decorView) }
+                    views = withContext(Dispatchers.Main) {
+                        frames(activity.window.decorView).takeIf { current ->
+                            current.all { it.isAttachedToWindow && it !in previous }
+                        }.orEmpty()
+                    }
                     views.size == 2 && evaluate(views[0], "!!document.getElementById('choice')") == "true" &&
                         evaluate(views[1], "!!document.getElementById('log')") == "true" &&
                         views.all { evaluate(it, "getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBodyColor').trim()") == JsonPrimitive(foreground).toString() }

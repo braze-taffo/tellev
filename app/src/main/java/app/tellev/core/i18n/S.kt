@@ -203,6 +203,13 @@ object S {
     const val runlog_clear = "runlog_clear"
     const val runlog_close = "runlog_close"
     const val runlog_copied = "runlog_copied"
+    const val runlog_jump_top = "runlog_jump_top"
+    const val runlog_jump_bottom = "runlog_jump_bottom"
+    const val runlog_cache_hit = "runlog_cache_hit"
+    const val runlog_tokens_input = "runlog_tokens_input"
+    const val runlog_tokens_output = "runlog_tokens_output"
+    const val runlog_pending = "runlog_pending"
+    const val runlog_cancelled = "runlog_cancelled"
     const val chat_attach_image = "chat_attach_image"
     const val chat_drawer_expand = "chat_drawer_expand"
     const val chat_drawer_new_session = "chat_drawer_new_session"
@@ -614,6 +621,7 @@ object S {
     const val setimg_novelai_relay_key_help = "setimg_novelai_relay_key_help"
     const val setimg_novelai_relay_model = "setimg_novelai_relay_model"
     const val setimg_novelai_relay_model_help = "setimg_novelai_relay_model_help"
+    const val setimg_media_saved = "setimg_media_saved"
     const val setabout_author = "setabout_author"
     const val setabout_author_bilibili = "setabout_author_bilibili"
     const val setabout_auto_check = "setabout_auto_check"
@@ -719,6 +727,7 @@ object S {
     const val setupd_retry = "setupd_retry"
     const val setupd_up_to_date = "setupd_up_to_date"
     const val setcomp_import = "setcomp_import"
+    const val setabout_wx_call_credits = "setabout_wx_call_credits"
     const val provctl_switched_to = "provctl_switched_to"
     const val provctl_load_failed = "provctl_load_failed"
     const val provctl_custom_config_display_name = "provctl_custom_config_display_name"
@@ -1329,6 +1338,18 @@ object S {
     const val nav_update_apk_size = "nav_update_apk_size"
     const val nav_update_now = "nav_update_now"
     const val nav_update_download_started = "nav_update_download_started"
+    const val chat_picker_layout_title = "chat_picker_layout_title"
+    const val chat_picker_columns_label = "chat_picker_columns_label"
+    const val chat_picker_sort_title = "chat_picker_sort_title"
+    const val chat_picker_sort_import_newest = "chat_picker_sort_import_newest"
+    const val chat_picker_sort_import_oldest = "chat_picker_sort_import_oldest"
+    const val chat_picker_sort_name_asc = "chat_picker_sort_name_asc"
+    const val chat_picker_sort_name_desc = "chat_picker_sort_name_desc"
+    const val chat_picker_pin = "chat_picker_pin"
+    const val chat_picker_unpin = "chat_picker_unpin"
+    const val chat_picker_pinned_badge = "chat_picker_pinned_badge"
+    const val chat_regen_last_title = "chat_regen_last_title"
+    const val chat_regen_last_message = "chat_regen_last_message"
     const val mediagen_desc = "mediagen_desc"
     const val mediagen_desc_video = "mediagen_desc_video"
     const val mediagen_enabled = "mediagen_enabled"
@@ -1616,6 +1637,90 @@ object S {
     const val settings_language_system = "settings_language_system"
     const val settings_wechat_title = "settings_wechat_title"
     const val settings_wechat_subtitle = "settings_wechat_subtitle"
+    const val setscreen_title_tts = "setscreen_title_tts"
+    const val tts_entry_title = "tts_entry_title"
+    const val tts_entry_summary_off = "tts_entry_summary_off"
+    const val tts_entry_summary_disconnected = "tts_entry_summary_disconnected"
+    const val tts_entry_summary_connected = "tts_entry_summary_connected"
+    const val tts_switch_title = "tts_switch_title"
+    const val tts_switch_desc = "tts_switch_desc"
+    const val tts_provider_header = "tts_provider_header"
+    const val tts_provider_local = "tts_provider_local"
+    const val tts_provider_voxcpm2 = "tts_provider_voxcpm2"
+    const val tts_provider_soon = "tts_provider_soon"
+    const val tts_install_header = "tts_install_header"
+    const val tts_install_desc = "tts_install_desc"
+    const val tts_install_hint = "tts_install_hint"
+    const val tts_install_copy = "tts_install_copy"
+    const val tts_install_copied = "tts_install_copied"
+    const val tts_install_copy_failed = "tts_install_copy_failed"
+    const val tts_server_header = "tts_server_header"
+    const val tts_server_url_label = "tts_server_url_label"
+    const val tts_server_url_placeholder = "tts_server_url_placeholder"
+    const val tts_server_url_help = "tts_server_url_help"
+    const val tts_api_key_label = "tts_api_key_label"
+    const val tts_api_key_help = "tts_api_key_help"
+    const val tts_connect_button = "tts_connect_button"
+    const val tts_connecting = "tts_connecting"
+    const val tts_connect_success = "tts_connect_success"
+    const val tts_connect_empty = "tts_connect_empty"
+    const val tts_connect_ok_title = "tts_connect_ok_title"
+    const val tts_connect_failed_title = "tts_connect_failed_title"
+    const val tts_emotion_header = "tts_emotion_header"
+    const val tts_emotion_desc = "tts_emotion_desc"
+    const val tts_emotion_off = "tts_emotion_off"
+    const val tts_emotion_slight = "tts_emotion_slight"
+    const val tts_emotion_medium = "tts_emotion_medium"
+    const val tts_emotion_strong = "tts_emotion_strong"
+    const val tts_emotion_intense = "tts_emotion_intense"
+    const val tts_preview_header = "tts_preview_header"
+    const val tts_favorites = "tts_favorites"
+    const val tts_preview_voice_label = "tts_preview_voice_label"
+    const val tts_preview_voice_empty = "tts_preview_voice_empty"
+    const val tts_voices_count = "tts_voices_count"
+    const val tts_preview_text_label = "tts_preview_text_label"
+    const val tts_preview_default_text = "tts_preview_default_text"
+    const val tts_preview_button = "tts_preview_button"
+    const val tts_preview_synthesizing = "tts_preview_synthesizing"
+    const val tts_preview_playing = "tts_preview_playing"
+    const val tts_preview_need_voice = "tts_preview_need_voice"
+    const val tts_preview_need_text = "tts_preview_need_text"
+    const val tts_error_network = "tts_error_network"
+    const val tts_error_timeout = "tts_error_timeout"
+    const val tts_error_auth = "tts_error_auth"
+    const val tts_error_voice_missing = "tts_error_voice_missing"
+    const val tts_error_loading = "tts_error_loading"
+    const val tts_error_bad_request = "tts_error_bad_request"
+    const val tts_error_server = "tts_error_server"
+    const val tts_error_empty_audio = "tts_error_empty_audio"
+    const val tts_error_empty_text = "tts_error_empty_text"
+    const val tts_error_not_connected = "tts_error_not_connected"
+    const val tts_error_unknown = "tts_error_unknown"
+    const val tts_not_ready_contact = "tts_not_ready_contact"
+    const val tts_voice_play_cd = "tts_voice_play_cd"
+    const val wx_tts_settings = "wx_tts_settings"
+    const val wx_tts_settings_hint = "wx_tts_settings_hint"
+    const val wx_tts_voice_placeholder = "wx_tts_voice_placeholder"
+    const val wx_tts_preview_text = "wx_tts_preview_text"
+    const val wx_tts_preview_button = "wx_tts_preview_button"
+    const val wx_tts_no_voice = "wx_tts_no_voice"
+    const val wx_tts_preview_hint = "wx_tts_preview_hint"
+    const val tts_voxcpm2_params_header = "tts_voxcpm2_params_header"
+    const val tts_cfg_header = "tts_cfg_header"
+    const val tts_cfg_desc = "tts_cfg_desc"
+    const val tts_timesteps_header = "tts_timesteps_header"
+    const val tts_timesteps_desc = "tts_timesteps_desc"
+    const val tts_value_is_default = "tts_value_is_default"
+    const val tts_cfg_hint_high = "tts_cfg_hint_high"
+    const val tts_cfg_hint_low = "tts_cfg_hint_low"
+    const val tts_cfg_hint_mid = "tts_cfg_hint_mid"
+    const val tts_timesteps_hint_high = "tts_timesteps_hint_high"
+    const val tts_timesteps_hint_low = "tts_timesteps_hint_low"
+    const val tts_timesteps_hint_mid = "tts_timesteps_hint_mid"
+    const val wx_tts_params_hint = "wx_tts_params_hint"
+    const val tts_settings_read_error = "tts_settings_read_error"
+    const val tts_settings_save_error = "tts_settings_save_error"
+    const val tts_retry = "tts_retry"
     const val nav_tab_wechat = "nav_tab_wechat"
     const val wx_tab_chats = "wx_tab_chats"
     const val wx_tab_contacts = "wx_tab_contacts"
@@ -1626,8 +1731,6 @@ object S {
     const val wx_more = "wx_more"
     const val wx_menu_delete_chat = "wx_menu_delete_chat"
     const val wx_delete_chat_confirm = "wx_delete_chat_confirm"
-    const val wx_voice_unsupported = "wx_voice_unsupported"
-    const val wx_plus_unsupported = "wx_plus_unsupported"
     const val wx_empty_chats = "wx_empty_chats"
     const val wx_chat_unnamed = "wx_chat_unnamed"
     const val wx_preview_image = "wx_preview_image"
@@ -1665,7 +1768,6 @@ object S {
     const val wx_time_set_manually = "wx_time_set_manually"
     const val wx_time_resync = "wx_time_resync"
     const val wx_time_dialog_title = "wx_time_dialog_title"
-    const val wx_time_dialog_invalid = "wx_time_dialog_invalid"
     const val wx_time_dialog_note = "wx_time_dialog_note"
     const val wx_time_unsynced_hint = "wx_time_unsynced_hint"
     const val wx_time_input_disabled = "wx_time_input_disabled"
@@ -1687,12 +1789,9 @@ object S {
     const val wx_menu_ai_contacts = "wx_menu_ai_contacts"
     const val wx_me_ai_contacts_desc = "wx_me_ai_contacts_desc"
     const val wx_ai_intro = "wx_ai_intro"
-    const val wx_ai_existing = "wx_ai_existing"
     const val wx_ai_no_worlds = "wx_ai_no_worlds"
     const val wx_ai_go_worlds = "wx_ai_go_worlds"
     const val wx_ai_generating = "wx_ai_generating"
-    const val wx_ai_regenerate = "wx_ai_regenerate"
-    const val wx_ai_replace_confirm = "wx_ai_replace_confirm"
     const val wx_ai_done = "wx_ai_done"
     const val wx_close = "wx_close"
     const val wx_menu_new_group = "wx_menu_new_group"
@@ -1791,8 +1890,6 @@ object S {
     const val wx_world_entry_constant = "wx_world_entry_constant"
     const val wx_world_entry_keyed = "wx_world_entry_keyed"
     const val wx_world_entry_disabled = "wx_world_entry_disabled"
-    const val wx_worlds_always_on = "wx_worlds_always_on"
-    const val wx_worlds_always_on_total = "wx_worlds_always_on_total"
     const val wx_worlds_budget_label = "wx_worlds_budget_label"
     const val wx_worlds_budget_hint = "wx_worlds_budget_hint"
     const val wx_story_include = "wx_story_include"
@@ -1821,7 +1918,6 @@ object S {
     const val wx_error_time_not_synced = "wx_error_time_not_synced"
     const val wx_story_unrouted = "wx_story_unrouted"
     const val wx_contact_generate_user_turn = "wx_contact_generate_user_turn"
-    const val wx_send_message = "wx_send_message"
     const val wx_avatar_change = "wx_avatar_change"
     const val wx_avatar_crop = "wx_avatar_crop"
     const val wx_contact_delete_confirm = "wx_contact_delete_confirm"
@@ -1872,7 +1968,6 @@ object S {
     const val wx_me_avatar_title = "wx_me_avatar_title"
     const val wx_me_avatar_upload = "wx_me_avatar_upload"
     const val wx_me_avatar_defaults = "wx_me_avatar_defaults"
-    const val wx_me_avatar_default_cd = "wx_me_avatar_default_cd"
     const val wx_msg_multiselect = "wx_msg_multiselect"
     const val wx_multi_selected = "wx_multi_selected"
     const val wx_multi_delete_confirm = "wx_multi_delete_confirm"
@@ -1911,9 +2006,426 @@ object S {
     const val wx_avatar_format_en = "wx_avatar_format_en"
     const val wx_avatar_format_tags = "wx_avatar_format_tags"
     const val wx_avatar_format_hint = "wx_avatar_format_hint"
+    const val wx_preview_none = "wx_preview_none"
+    const val wx_redpacket_pending = "wx_redpacket_pending"
+    const val wx_redpacket_group_count = "wx_redpacket_group_count"
+    const val wx_redpacket_group_done = "wx_redpacket_group_done"
+    const val wx_redpacket_detail_title = "wx_redpacket_detail_title"
+    const val wx_redpacket_nobody = "wx_redpacket_nobody"
+    const val wx_redpacket_best = "wx_redpacket_best"
+    const val wx_redpacket_claim_amount = "wx_redpacket_claim_amount"
+    const val wx_redpacket_your_amount = "wx_redpacket_your_amount"
+    const val wx_redpacket_missed = "wx_redpacket_missed"
+    const val wx_sys_redpacket_group_claimed = "wx_sys_redpacket_group_claimed"
+    const val wx_sys_redpacket_missed = "wx_sys_redpacket_missed"
+    const val wx_typing_elapsed = "wx_typing_elapsed"
+    const val wx_reply_done_elapsed = "wx_reply_done_elapsed"
+    const val wx_menu_auto_hide_timer = "wx_menu_auto_hide_timer"
+    const val wx_menu_tts_emotion = "wx_menu_tts_emotion"
+    const val wx_time_ai_action = "wx_time_ai_action"
+    const val wx_time_pick_date = "wx_time_pick_date"
+    const val wx_time_pick_time = "wx_time_pick_time"
+    const val wx_time_wheel_hour = "wx_time_wheel_hour"
+    const val wx_time_wheel_minute = "wx_time_wheel_minute"
+    const val wx_time_write_failed = "wx_time_write_failed"
+    const val wx_time_ai_failed = "wx_time_ai_failed"
+    const val wx_time_ai_no_floor = "wx_time_ai_no_floor"
+    const val wx_time_ai_request_failed = "wx_time_ai_request_failed"
+    const val wx_time_ai_unparseable = "wx_time_ai_unparseable"
+    const val wx_time_ai_implausible = "wx_time_ai_implausible"
+    const val wx_ai_mode_prompt = "wx_ai_mode_prompt"
+    const val wx_ai_mode_append = "wx_ai_mode_append"
+    const val wx_ai_mode_append_desc = "wx_ai_mode_append_desc"
+    const val wx_ai_mode_replace = "wx_ai_mode_replace"
+    const val wx_ai_mode_replace_desc = "wx_ai_mode_replace_desc"
+    const val wx_avatar_contacts_busy = "wx_avatar_contacts_busy"
+    const val wx_ai_inherit_title = "wx_ai_inherit_title"
+    const val wx_ai_inherit_text = "wx_ai_inherit_text"
+    const val wx_ai_inherit = "wx_ai_inherit"
+    const val wx_ai_inherit_generate = "wx_ai_inherit_generate"
+    const val wx_ai_inherit_done_title = "wx_ai_inherit_done_title"
+    const val wx_ai_inherit_done = "wx_ai_inherit_done"
+    const val wx_stop = "wx_stop"
+    const val wx_api_custom_extra_body = "wx_api_custom_extra_body"
+    const val wx_api_custom_extra_body_hint = "wx_api_custom_extra_body_hint"
+    const val wx_gen_top_p = "wx_gen_top_p"
+    const val wx_gen_top_p_hint = "wx_gen_top_p_hint"
+    const val wx_prompt_call_label = "wx_prompt_call_label"
+    const val wx_preset_mode_switch = "wx_preset_mode_switch"
+    const val wx_preset_mode_switch_hint = "wx_preset_mode_switch_hint"
+    const val wx_preset_mode_choose_preset = "wx_preset_mode_choose_preset"
+    const val wx_preset_mode_current = "wx_preset_mode_current"
+    const val wx_preset_mode_none = "wx_preset_mode_none"
+    const val wx_preset_mode_choose_entries = "wx_preset_mode_choose_entries"
+    const val wx_preset_mode_entries_count = "wx_preset_mode_entries_count"
+    const val wx_preset_mode_picker_title = "wx_preset_mode_picker_title"
+    const val wx_preset_mode_picker_empty = "wx_preset_mode_picker_empty"
+    const val wx_preset_mode_picker_hint = "wx_preset_mode_picker_hint"
+    const val wx_preset_mode_select_ok = "wx_preset_mode_select_ok"
+    const val wx_preset_mode_select_fail = "wx_preset_mode_select_fail"
+    const val wx_preset_mode_entries_title = "wx_preset_mode_entries_title"
+    const val wx_preset_mode_entries_note = "wx_preset_mode_entries_note"
+    const val wx_preset_mode_entries_empty = "wx_preset_mode_entries_empty"
+    const val wx_prompt_inject_max_group = "wx_prompt_inject_max_group"
+    const val wx_worlds_inject_all = "wx_worlds_inject_all"
+    const val wx_worlds_inject_all_hint = "wx_worlds_inject_all_hint"
+    const val wx_world_entry_view_cd = "wx_world_entry_view_cd"
+    const val wx_worlds_picked_chars = "wx_worlds_picked_chars"
+    const val wx_worlds_picked_total = "wx_worlds_picked_total"
+    const val wx_error_preset_mode_unreadable = "wx_error_preset_mode_unreadable"
+    const val wx_avatar_pose_this = "wx_avatar_pose_this"
+    const val wx_avatar_pose_closeup_front = "wx_avatar_pose_closeup_front"
+    const val wx_avatar_pose_closeup_side = "wx_avatar_pose_closeup_side"
+    const val wx_avatar_pose_half_front = "wx_avatar_pose_half_front"
+    const val wx_avatar_pose_half_side = "wx_avatar_pose_half_side"
+    const val wx_rel_title = "wx_rel_title"
+    const val wx_rel_overview_title = "wx_rel_overview_title"
+    const val wx_rel_overview_entry = "wx_rel_overview_entry"
+    const val wx_rel_entry = "wx_rel_entry"
+    const val wx_rel_unanalyzed = "wx_rel_unanalyzed"
+    const val wx_rel_progress = "wx_rel_progress"
+    const val wx_rel_body = "wx_rel_body"
+    const val wx_rel_heart = "wx_rel_heart"
+    const val wx_rel_complete_badge = "wx_rel_complete_badge"
+    const val wx_rel_dims = "wx_rel_dims"
+    const val wx_rel_dim_trust = "wx_rel_dim_trust"
+    const val wx_rel_dim_affection = "wx_rel_dim_affection"
+    const val wx_rel_dim_intimacy = "wx_rel_dim_intimacy"
+    const val wx_rel_dim_devotion = "wx_rel_dim_devotion"
+    const val wx_rel_milestones = "wx_rel_milestones"
+    const val wx_rel_milestones_empty = "wx_rel_milestones_empty"
+    const val wx_rel_empty_hint = "wx_rel_empty_hint"
+    const val wx_rel_start = "wx_rel_start"
+    const val wx_rel_reanalyze = "wx_rel_reanalyze"
+    const val wx_rel_analyzing = "wx_rel_analyzing"
+    const val wx_rel_reanalyzing = "wx_rel_reanalyzing"
+    const val wx_rel_stale = "wx_rel_stale"
+    const val wx_rel_menu_clear = "wx_rel_menu_clear"
+    const val wx_rel_clear_confirm = "wx_rel_clear_confirm"
+    const val wx_rel_basis = "wx_rel_basis"
+    const val wx_rel_basis_no_story = "wx_rel_basis_no_story"
+    const val wx_rel_overview_summary = "wx_rel_overview_summary"
+    const val wx_rel_ms_meet = "wx_rel_ms_meet"
+    const val wx_rel_ms_chat = "wx_rel_ms_chat"
+    const val wx_rel_ms_date = "wx_rel_ms_date"
+    const val wx_rel_ms_gift = "wx_rel_ms_gift"
+    const val wx_rel_ms_kiss = "wx_rel_ms_kiss"
+    const val wx_rel_ms_night = "wx_rel_ms_night"
+    const val wx_rel_ms_confess = "wx_rel_ms_confess"
+    const val wx_rel_ms_fight = "wx_rel_ms_fight"
+    const val wx_rel_ms_promise = "wx_rel_ms_promise"
+    const val wx_rel_ms_other = "wx_rel_ms_other"
+    const val wx_rel_ms_no_time = "wx_rel_ms_no_time"
+    const val wx_rel_source_wechat = "wx_rel_source_wechat"
+    const val wx_rel_source_story = "wx_rel_source_story"
+    const val wx_rel_user_turn = "wx_rel_user_turn"
+    const val wx_rel_error_parse = "wx_rel_error_parse"
+    const val wx_rel_error_no_chat = "wx_rel_error_no_chat"
+    const val wx_rel_settings_title = "wx_rel_settings_title"
+    const val wx_rel_auto_mode = "wx_rel_auto_mode"
+    const val wx_rel_auto_manual = "wx_rel_auto_manual"
+    const val wx_rel_auto_floors = "wx_rel_auto_floors"
+    const val wx_rel_auto_floors_hint = "wx_rel_auto_floors_hint"
+    const val wx_rel_auto_floors_value = "wx_rel_auto_floors_value"
+    const val wx_rel_chat_limit = "wx_rel_chat_limit"
+    const val wx_rel_group_limit = "wx_rel_group_limit"
+    const val wx_rel_moments_limit = "wx_rel_moments_limit"
+    const val wx_rel_temperature = "wx_rel_temperature"
+    const val wx_rel_milestone_replace = "wx_rel_milestone_replace"
+    const val wx_rel_milestone_replace_hint = "wx_rel_milestone_replace_hint"
+    const val wx_rel_follow_story_hint = "wx_rel_follow_story_hint"
+    const val wx_rel_preview = "wx_rel_preview"
+    const val wx_rel_preview_story = "wx_rel_preview_story"
+    const val wx_rel_preview_world = "wx_rel_preview_world"
+    const val wx_rel_preview_wechat = "wx_rel_preview_wechat"
+    const val wx_rel_preview_chars = "wx_rel_preview_chars"
+    const val wx_rel_logs = "wx_rel_logs"
+    const val wx_rel_logs_empty = "wx_rel_logs_empty"
+    const val wx_rel_log_manual = "wx_rel_log_manual"
+    const val wx_rel_log_auto = "wx_rel_log_auto"
+    const val wx_rel_log_ok = "wx_rel_log_ok"
+    const val wx_rel_log_fail = "wx_rel_log_fail"
+    const val wx_rel_select = "wx_rel_select"
+    const val wx_rel_batch_analyze = "wx_rel_batch_analyze"
+    const val wx_rel_batch_analyze_confirm = "wx_rel_batch_analyze_confirm"
+    const val wx_rel_batch_max = "wx_rel_batch_max"
+    const val wx_rel_batch_running = "wx_rel_batch_running"
+    const val wx_rel_batch_partial = "wx_rel_batch_partial"
+    const val wx_rel_batch_male_confirm = "wx_rel_batch_male_confirm"
+    const val wx_rel_batch_missing = "wx_rel_batch_missing"
+    const val wx_rel_filter_male = "wx_rel_filter_male"
+    const val wx_rel_filter_male_hint = "wx_rel_filter_male_hint"
+    const val wx_plus_redpacket = "wx_plus_redpacket"
+    const val wx_plus_transfer = "wx_plus_transfer"
+    const val wx_plus_ai_compose = "wx_plus_ai_compose"
+    const val wx_plus_regenerate = "wx_plus_regenerate"
+    const val wx_redpacket_send_title = "wx_redpacket_send_title"
+    const val wx_redpacket_amount_hint = "wx_redpacket_amount_hint"
+    const val wx_redpacket_count_hint = "wx_redpacket_count_hint"
+    const val wx_redpacket_note_default = "wx_redpacket_note_default"
+    const val wx_redpacket_send = "wx_redpacket_send"
+    const val wx_transfer_send_title = "wx_transfer_send_title"
+    const val wx_transfer_amount_hint = "wx_transfer_amount_hint"
+    const val wx_transfer_note_hint = "wx_transfer_note_hint"
+    const val wx_transfer_pick_recipient = "wx_transfer_pick_recipient"
+    const val wx_transfer_send = "wx_transfer_send"
+    const val wx_compose_title = "wx_compose_title"
+    const val wx_compose_hint = "wx_compose_hint"
+    const val wx_compose_note = "wx_compose_note"
+    const val wx_compose_run = "wx_compose_run"
+    const val wx_compose_running = "wx_compose_running"
+    const val wx_compose_none = "wx_compose_none"
+    const val wx_compose_dropped = "wx_compose_dropped"
+    const val wx_compose_drop_not_me = "wx_compose_drop_not_me"
+    const val wx_compose_drop_amount = "wx_compose_drop_amount"
+    const val wx_compose_drop_balance = "wx_compose_drop_balance"
+    const val wx_compose_drop_no_wallet = "wx_compose_drop_no_wallet"
+    const val wx_prompt_proxy_send_label = "wx_prompt_proxy_send_label"
+    const val wx_error_amount_invalid = "wx_error_amount_invalid"
+    const val wx_error_insufficient = "wx_error_insufficient"
+    const val wx_error_wallet_not_initialized = "wx_error_wallet_not_initialized"
+    const val wx_error_redpacket_split = "wx_error_redpacket_split"
+    const val wx_wallet_balance_short = "wx_wallet_balance_short"
+    const val wx_wallet_not_initialized = "wx_wallet_not_initialized"
+    const val wx_error_compose_empty = "wx_error_compose_empty"
+    const val wx_compose_user_turn = "wx_compose_user_turn"
+    const val wx_wallet_entry = "wx_wallet_entry"
+    const val wx_wallet_entry_uninit = "wx_wallet_entry_uninit"
+    const val wx_wallet_title = "wx_wallet_title"
+    const val wx_wallet_balance = "wx_wallet_balance"
+    const val wx_wallet_total_assets = "wx_wallet_total_assets"
+    const val wx_wallet_debt = "wx_wallet_debt"
+    const val wx_wallet_init = "wx_wallet_init"
+    const val wx_wallet_reinit = "wx_wallet_reinit"
+    const val wx_wallet_reinit_confirm = "wx_wallet_reinit_confirm"
+    const val wx_wallet_init_running = "wx_wallet_init_running"
+    const val wx_wallet_manual_note = "wx_wallet_manual_note"
+    const val wx_wallet_ledger = "wx_wallet_ledger"
+    const val wx_wallet_empty = "wx_wallet_empty"
+    const val wx_wallet_edit_title = "wx_wallet_edit_title"
+    const val wx_wallet_user_turn = "wx_wallet_user_turn"
+    const val wx_wallet_error_parse = "wx_wallet_error_parse"
+    const val wx_wallet_no_time = "wx_wallet_no_time"
+    const val wx_wallet_in_redpacket = "wx_wallet_in_redpacket"
+    const val wx_wallet_out_redpacket = "wx_wallet_out_redpacket"
+    const val wx_wallet_pending_redpacket = "wx_wallet_pending_redpacket"
+    const val wx_wallet_in_transfer = "wx_wallet_in_transfer"
+    const val wx_wallet_returned_transfer = "wx_wallet_returned_transfer"
+    const val wx_wallet_pending_transfer = "wx_wallet_pending_transfer"
+    const val wx_wallet_out_transfer = "wx_wallet_out_transfer"
+    const val wx_wallet_out_transfer_to = "wx_wallet_out_transfer_to"
+    const val wx_settings_inject = "wx_settings_inject"
+    const val wx_inject_moments_section = "wx_inject_moments_section"
+    const val wx_inject_single_section = "wx_inject_single_section"
+    const val wx_inject_single_window = "wx_inject_single_window"
+    const val wx_inject_single_window_hint = "wx_inject_single_window_hint"
+    const val wx_inject_group_section = "wx_inject_group_section"
+    const val wx_inject_group_window = "wx_inject_group_window"
+    const val wx_inject_group_window_hint = "wx_inject_group_window_hint"
+    const val wx_inject_moments_window = "wx_inject_moments_window"
+    const val wx_inject_moments_window_hint = "wx_inject_moments_window_hint"
+    const val wx_inject_time_unlimited = "wx_inject_time_unlimited"
+    const val wx_inject_time_days = "wx_inject_time_days"
+    const val wx_inject_time_hours = "wx_inject_time_hours"
+    const val wx_inject_time_days_hours = "wx_inject_time_days_hours"
+    const val wx_inject_moments_limit = "wx_inject_moments_limit"
+    const val wx_inject_moments_limit_hint = "wx_inject_moments_limit_hint"
+    const val wx_inject_story_section = "wx_inject_story_section"
+    const val wx_inject_story_window = "wx_inject_story_window"
+    const val wx_inject_story_window_hint = "wx_inject_story_window_hint"
+    const val wx_inject_done = "wx_inject_done"
+    const val wx_api_profile_label = "wx_api_profile_label"
+    const val wx_api_profile_add = "wx_api_profile_add"
+    const val wx_api_profile_name = "wx_api_profile_name"
+    const val wx_api_profile_default = "wx_api_profile_default"
+    const val wx_api_profile_delete = "wx_api_profile_delete"
+    const val wx_api_profile_none = "wx_api_profile_none"
+    const val wx_api_profile_deleted = "wx_api_profile_deleted"
+    const val wx_inject_peer_section = "wx_inject_peer_section"
+    const val wx_inject_peer_window = "wx_inject_peer_window"
+    const val wx_inject_peer_window_hint = "wx_inject_peer_window_hint"
+    const val wx_inject_peer_limit = "wx_inject_peer_limit"
+    const val wx_inject_peer_limit_hint = "wx_inject_peer_limit_hint"
+    const val wx_inject_peer_chats = "wx_inject_peer_chats"
+    const val wx_inject_peer_chats_hint = "wx_inject_peer_chats_hint"
+    const val wx_inject_peer_budget = "wx_inject_peer_budget"
+    const val wx_inject_peer_budget_hint = "wx_inject_peer_budget_hint"
+    const val wx_inject_member_section = "wx_inject_member_section"
+    const val wx_inject_member_window = "wx_inject_member_window"
+    const val wx_inject_member_window_hint = "wx_inject_member_window_hint"
+    const val wx_inject_member_limit = "wx_inject_member_limit"
+    const val wx_inject_member_limit_hint = "wx_inject_member_limit_hint"
+    const val wx_inject_media_section = "wx_inject_media_section"
+    const val wx_inject_media_switch = "wx_inject_media_switch"
+    const val wx_inject_media_switch_hint = "wx_inject_media_switch_hint"
+    const val wx_inject_media_count = "wx_inject_media_count"
+    const val wx_inject_media_count_hint = "wx_inject_media_count_hint"
+    const val wx_call_missed = "wx_call_missed"
+    const val wx_call_duration = "wx_call_duration"
+    const val wx_plus_video_call = "wx_plus_video_call"
+    const val wx_call_dialing = "wx_call_dialing"
+    const val wx_call_incoming = "wx_call_incoming"
+    const val wx_call_accept = "wx_call_accept"
+    const val wx_call_decline = "wx_call_decline"
+    const val wx_call_hangup = "wx_call_hangup"
+    const val wx_call_ended = "wx_call_ended"
+    const val wx_call_input_hint = "wx_call_input_hint"
+    const val wx_call_close = "wx_call_close"
+    const val wx_call_minimize = "wx_call_minimize"
+    const val wx_call_mini_hint = "wx_call_mini_hint"
+    const val wx_call_chat_locked = "wx_call_chat_locked"
+    const val wx_call_view = "wx_call_view"
+    const val wx_media_library_title = "wx_media_library_title"
+    const val wx_media_library_entry_desc = "wx_media_library_entry_desc"
+    const val wx_media_library_stats = "wx_media_library_stats"
+    const val wx_media_library_tab_all = "wx_media_library_tab_all"
+    const val wx_media_library_tab_story = "wx_media_library_tab_story"
+    const val wx_media_library_tab_avatars = "wx_media_library_tab_avatars"
+    const val wx_media_library_tab_private = "wx_media_library_tab_private"
+    const val wx_media_library_tab_groups = "wx_media_library_tab_groups"
+    const val wx_media_library_tab_moments = "wx_media_library_tab_moments"
+    const val wx_media_library_select = "wx_media_library_select"
+    const val wx_media_library_selected = "wx_media_library_selected"
+    const val wx_media_library_select_all = "wx_media_library_select_all"
+    const val wx_media_library_deselect_all = "wx_media_library_deselect_all"
+    const val wx_media_library_delete_count = "wx_media_library_delete_count"
+    const val wx_media_library_delete_confirm = "wx_media_library_delete_confirm"
+    const val wx_media_library_delete_avatar_confirm = "wx_media_library_delete_avatar_confirm"
+    const val wx_media_library_empty = "wx_media_library_empty"
+    const val wx_media_library_current_session = "wx_media_library_current_session"
+    const val wx_media_library_other_session = "wx_media_library_other_session"
+    const val wx_media_library_scanning = "wx_media_library_scanning"
+    const val wx_media_library_avatar_original = "wx_media_library_avatar_original"
+    const val wx_media_library_me = "wx_media_library_me"
+    const val wx_media_library_in_use = "wx_media_library_in_use"
+    const val wx_media_library_set_contact_avatar = "wx_media_library_set_contact_avatar"
+    const val wx_media_library_set_me_avatar = "wx_media_library_set_me_avatar"
+    const val wx_media_library_pick_contact = "wx_media_library_pick_contact"
+    const val wx_media_library_pick_contact_empty = "wx_media_library_pick_contact_empty"
+    const val wx_media_library_avatar_saved = "wx_media_library_avatar_saved"
+    const val wx_media_library_view = "wx_media_library_view"
+    const val wx_media_library_count_summary = "wx_media_library_count_summary"
+    const val wx_media_library_chat_media = "wx_media_library_chat_media"
+    const val wx_media_library_call_group = "wx_media_library_call_group"
+    const val wx_media_library_today = "wx_media_library_today"
+    const val wx_media_library_yesterday = "wx_media_library_yesterday"
+    const val wx_media_deleted_image = "wx_media_deleted_image"
+    const val wx_media_deleted_video = "wx_media_deleted_video"
+    const val wx_voice_compose_title = "wx_voice_compose_title"
+    const val wx_voice_compose_hint = "wx_voice_compose_hint"
+    const val wx_voice_compose_placeholder = "wx_voice_compose_placeholder"
+    const val wx_voice_compose_duration = "wx_voice_compose_duration"
+    const val wx_call_open_title = "wx_call_open_title"
+    const val wx_call_open_hint = "wx_call_open_hint"
+    const val wx_call_open_placeholder = "wx_call_open_placeholder"
+    const val wx_call_open_direct = "wx_call_open_direct"
+    const val wx_call_open_with_text = "wx_call_open_with_text"
+    const val wx_call_speaking = "wx_call_speaking"
+    const val wx_call_frame_pending = "wx_call_frame_pending"
+    const val wx_call_menu_daynight = "wx_call_menu_daynight"
+    const val wx_call_menu_daynight_auto = "wx_call_menu_daynight_auto"
+    const val wx_call_menu_daynight_day = "wx_call_menu_daynight_day"
+    const val wx_call_menu_daynight_night = "wx_call_menu_daynight_night"
+    const val wx_call_menu_topic_cards = "wx_call_menu_topic_cards"
+    const val wx_call_menu_actions = "wx_call_menu_actions"
+    const val wx_call_act_poke_label = "wx_call_act_poke_label"
+    const val wx_call_act_closeup_label = "wx_call_act_closeup_label"
+    const val wx_call_act_closeup_text = "wx_call_act_closeup_text"
+    const val wx_call_act_silent_label = "wx_call_act_silent_label"
+    const val wx_call_act_silent_text = "wx_call_act_silent_text"
+    const val wx_call_fx_poked = "wx_call_fx_poked"
+    const val wx_call_act_chip_count = "wx_call_act_chip_count"
+    const val wx_call_act_editor_title = "wx_call_act_editor_title"
+    const val wx_call_act_editor_hint = "wx_call_act_editor_hint"
+    const val wx_call_act_add = "wx_call_act_add"
+    const val wx_call_act_restore = "wx_call_act_restore"
+    const val wx_call_act_field_label = "wx_call_act_field_label"
+    const val wx_call_act_field_text = "wx_call_act_field_text"
+    const val wx_call_act_field_emoji = "wx_call_act_field_emoji"
+    const val wx_call_act_move_up = "wx_call_act_move_up"
+    const val wx_call_act_move_down = "wx_call_act_move_down"
+    const val wx_call_act_delete = "wx_call_act_delete"
+    const val wx_contact_set_profile = "wx_contact_set_profile"
+    const val wx_contact_delete_menu = "wx_contact_delete_menu"
+    const val wx_profile_section_basic = "wx_profile_section_basic"
+    const val wx_profile_section_avatar_prompt = "wx_profile_section_avatar_prompt"
+    const val wx_field_nickname_required = "wx_field_nickname_required"
+    const val wx_field_remark_hint = "wx_field_remark_hint"
+    const val wx_field_relation_hint = "wx_field_relation_hint"
+    const val wx_field_persona_hint = "wx_field_persona_hint"
+    const val wx_tts_voice_label = "wx_tts_voice_label"
+    const val wx_profile_discard_title = "wx_profile_discard_title"
+    const val wx_profile_discard_text = "wx_profile_discard_text"
+    const val wx_discard = "wx_discard"
+    const val wx_profile_keep_editing = "wx_profile_keep_editing"
+    const val wx_call_summary_lines = "wx_call_summary_lines"
+    const val wx_menu_tts_voice_params = "wx_menu_tts_voice_params"
+    const val wx_call_act_mic_off = "wx_call_act_mic_off"
+    const val wx_call_act_mic_on = "wx_call_act_mic_on"
+    const val wx_call_act_cam_rear = "wx_call_act_cam_rear"
+    const val wx_call_act_cam_rear_default = "wx_call_act_cam_rear_default"
+    const val wx_call_act_cam_front = "wx_call_act_cam_front"
+    const val wx_call_act_screenshot = "wx_call_act_screenshot"
+    const val wx_call_act_cover_on = "wx_call_act_cover_on"
+    const val wx_call_act_cover_off = "wx_call_act_cover_off"
+    const val wx_call_muted_hint = "wx_call_muted_hint"
+    const val wx_call_tool_mute = "wx_call_tool_mute"
+    const val wx_call_tool_rear = "wx_call_tool_rear"
+    const val wx_call_tool_shot = "wx_call_tool_shot"
+    const val wx_call_tool_cover = "wx_call_tool_cover"
+    const val wx_call_tool_lens = "wx_call_tool_lens"
+    const val wx_call_tools_collapse = "wx_call_tools_collapse"
+    const val wx_call_tools_expand = "wx_call_tools_expand"
+    const val wx_call_hold_xray = "wx_call_hold_xray"
+    const val wx_call_rear_title = "wx_call_rear_title"
+    const val wx_call_rear_hint = "wx_call_rear_hint"
+    const val wx_call_rear_confirm = "wx_call_rear_confirm"
+    const val wx_call_rear_back = "wx_call_rear_back"
+    const val wx_call_lens_exit = "wx_call_lens_exit"
+    const val wx_call_lens_empty = "wx_call_lens_empty"
+    const val wx_call_xray_once_desc = "wx_call_xray_once_desc"
+    const val wx_call_prop_title = "wx_call_prop_title"
+    const val wx_call_prop_hammer = "wx_call_prop_hammer"
+    const val wx_call_prop_splash = "wx_call_prop_splash"
+    const val wx_call_prop_lips = "wx_call_prop_lips"
+    const val wx_call_menu_eye = "wx_call_menu_eye"
+    const val wx_call_menu_dark_ui = "wx_call_menu_dark_ui"
+    const val wx_call_xray_on_hint = "wx_call_xray_on_hint"
+    const val wx_call_xray_off_hint = "wx_call_xray_off_hint"
+    const val wx_call_act_heart_label = "wx_call_act_heart_label"
+    const val wx_tts_auto_generate = "wx_tts_auto_generate"
+    const val wx_tts_auto_generate_hint = "wx_tts_auto_generate_hint"
+    const val wx_tts_auto_play = "wx_tts_auto_play"
+    const val wx_tts_auto_play_hint = "wx_tts_auto_play_hint"
+    const val wx_call_menu_background_pick = "wx_call_menu_background_pick"
+    const val wx_call_menu_background_reset = "wx_call_menu_background_reset"
+    const val wx_call_tier_text_note = "wx_call_tier_text_note"
+    const val wx_call_tier_image_note = "wx_call_tier_image_note"
+    const val wx_call_lens_circle = "wx_call_lens_circle"
+    const val wx_call_snapshot_readonly = "wx_call_snapshot_readonly"
+    const val wx_profile_key_failure = "wx_profile_key_failure"
+    const val wx_media_delete_failure = "wx_media_delete_failure"
+    const val wx_api_invalid_endpoint = "wx_api_invalid_endpoint"
+    const val wx_api_models_unavailable = "wx_api_models_unavailable"
 
     /** 资源名 → R.string.* id，供 UiStrings 在运行期解析。 */
-    val idByName: Map<String, Int> = mapOf(
+    val idByName: Map<String, Int> = buildIdByName()
+
+    /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */
+    val fallbackZh: Map<String, String> = buildFallbackZh()
+
+    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2402).apply {
+        putAll(idByNameChunk0())
+        putAll(idByNameChunk1())
+        putAll(idByNameChunk2())
+        putAll(idByNameChunk3())
+        putAll(idByNameChunk4())
+        putAll(idByNameChunk5())
+        putAll(idByNameChunk6())
+        putAll(idByNameChunk7())
+        putAll(idByNameChunk8())
+    }
+    private fun idByNameChunk0(): Map<String, Int> = mapOf(
         "chatvm_recover_unsaved" to R.string.chatvm_recover_unsaved,
         "chatvm_reread_character_failed" to R.string.chatvm_reread_character_failed,
         "chatvm_reread_preset_failed" to R.string.chatvm_reread_preset_failed,
@@ -2112,6 +2624,13 @@ object S {
         "runlog_clear" to R.string.runlog_clear,
         "runlog_close" to R.string.runlog_close,
         "runlog_copied" to R.string.runlog_copied,
+        "runlog_jump_top" to R.string.runlog_jump_top,
+        "runlog_jump_bottom" to R.string.runlog_jump_bottom,
+        "runlog_cache_hit" to R.string.runlog_cache_hit,
+        "runlog_tokens_input" to R.string.runlog_tokens_input,
+        "runlog_tokens_output" to R.string.runlog_tokens_output,
+        "runlog_pending" to R.string.runlog_pending,
+        "runlog_cancelled" to R.string.runlog_cancelled,
         "chat_attach_image" to R.string.chat_attach_image,
         "chat_drawer_expand" to R.string.chat_drawer_expand,
         "chat_drawer_new_session" to R.string.chat_drawer_new_session,
@@ -2207,6 +2726,8 @@ object S {
         "crs_field_paste_source" to R.string.crs_field_paste_source,
         "crs_field_persona" to R.string.crs_field_persona,
         "crs_field_personality" to R.string.crs_field_personality,
+    )
+    private fun idByNameChunk1(): Map<String, Int> = mapOf(
         "crs_field_post_history" to R.string.crs_field_post_history,
         "crs_field_premise_character" to R.string.crs_field_premise_character,
         "crs_field_premise_worldbook" to R.string.crs_field_premise_worldbook,
@@ -2507,6 +3028,8 @@ object S {
         "setprov_quick_switch_help" to R.string.setprov_quick_switch_help,
         "setprov_quick_switch_label" to R.string.setprov_quick_switch_label,
         "setprov_save" to R.string.setprov_save,
+    )
+    private fun idByNameChunk2(): Map<String, Int> = mapOf(
         "setprov_status_connected" to R.string.setprov_status_connected,
         "setprov_status_failed" to R.string.setprov_status_failed,
         "setprov_test_connection" to R.string.setprov_test_connection,
@@ -2523,6 +3046,7 @@ object S {
         "setimg_novelai_relay_key_help" to R.string.setimg_novelai_relay_key_help,
         "setimg_novelai_relay_model" to R.string.setimg_novelai_relay_model,
         "setimg_novelai_relay_model_help" to R.string.setimg_novelai_relay_model_help,
+        "setimg_media_saved" to R.string.setimg_media_saved,
         "setabout_author" to R.string.setabout_author,
         "setabout_author_bilibili" to R.string.setabout_author_bilibili,
         "setabout_auto_check" to R.string.setabout_auto_check,
@@ -2628,6 +3152,7 @@ object S {
         "setupd_retry" to R.string.setupd_retry,
         "setupd_up_to_date" to R.string.setupd_up_to_date,
         "setcomp_import" to R.string.setcomp_import,
+        "setabout_wx_call_credits" to R.string.setabout_wx_call_credits,
         "provctl_switched_to" to R.string.provctl_switched_to,
         "provctl_load_failed" to R.string.provctl_load_failed,
         "provctl_custom_config_display_name" to R.string.provctl_custom_config_display_name,
@@ -2805,6 +3330,8 @@ object S {
         "wbvm_book_not_found" to R.string.wbvm_book_not_found,
         "wbvm_book_saved" to R.string.wbvm_book_saved,
         "wbvm_save_failed" to R.string.wbvm_save_failed,
+    )
+    private fun idByNameChunk3(): Map<String, Int> = mapOf(
         "wbvm_book_created" to R.string.wbvm_book_created,
         "wbvm_create_failed" to R.string.wbvm_create_failed,
         "wbvm_book_imported" to R.string.wbvm_book_imported,
@@ -3105,6 +3632,8 @@ object S {
         "chat_delete_session" to R.string.chat_delete_session,
         "chat_session_count" to R.string.chat_session_count,
         "chat_session_manage" to R.string.chat_session_manage,
+    )
+    private fun idByNameChunk4(): Map<String, Int> = mapOf(
         "chat_session_done" to R.string.chat_session_done,
         "chat_session_selected" to R.string.chat_session_selected,
         "chat_session_select_all" to R.string.chat_session_select_all,
@@ -3238,6 +3767,18 @@ object S {
         "nav_update_apk_size" to R.string.nav_update_apk_size,
         "nav_update_now" to R.string.nav_update_now,
         "nav_update_download_started" to R.string.nav_update_download_started,
+        "chat_picker_layout_title" to R.string.chat_picker_layout_title,
+        "chat_picker_columns_label" to R.string.chat_picker_columns_label,
+        "chat_picker_sort_title" to R.string.chat_picker_sort_title,
+        "chat_picker_sort_import_newest" to R.string.chat_picker_sort_import_newest,
+        "chat_picker_sort_import_oldest" to R.string.chat_picker_sort_import_oldest,
+        "chat_picker_sort_name_asc" to R.string.chat_picker_sort_name_asc,
+        "chat_picker_sort_name_desc" to R.string.chat_picker_sort_name_desc,
+        "chat_picker_pin" to R.string.chat_picker_pin,
+        "chat_picker_unpin" to R.string.chat_picker_unpin,
+        "chat_picker_pinned_badge" to R.string.chat_picker_pinned_badge,
+        "chat_regen_last_title" to R.string.chat_regen_last_title,
+        "chat_regen_last_message" to R.string.chat_regen_last_message,
         "mediagen_desc" to R.string.mediagen_desc,
         "mediagen_desc_video" to R.string.mediagen_desc_video,
         "mediagen_enabled" to R.string.mediagen_enabled,
@@ -3393,6 +3934,8 @@ object S {
         "plugins_uninstall_keep_data" to R.string.plugins_uninstall_keep_data,
         "plugins_uninstall_confirm" to R.string.plugins_uninstall_confirm,
         "plugins_uninstall_done" to R.string.plugins_uninstall_done,
+    )
+    private fun idByNameChunk5(): Map<String, Int> = mapOf(
         "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
         "plugins_cancel" to R.string.plugins_cancel,
         "plugins_save_profile_title" to R.string.plugins_save_profile_title,
@@ -3525,6 +4068,90 @@ object S {
         "settings_language_system" to R.string.settings_language_system,
         "settings_wechat_title" to R.string.settings_wechat_title,
         "settings_wechat_subtitle" to R.string.settings_wechat_subtitle,
+        "setscreen_title_tts" to R.string.setscreen_title_tts,
+        "tts_entry_title" to R.string.tts_entry_title,
+        "tts_entry_summary_off" to R.string.tts_entry_summary_off,
+        "tts_entry_summary_disconnected" to R.string.tts_entry_summary_disconnected,
+        "tts_entry_summary_connected" to R.string.tts_entry_summary_connected,
+        "tts_switch_title" to R.string.tts_switch_title,
+        "tts_switch_desc" to R.string.tts_switch_desc,
+        "tts_provider_header" to R.string.tts_provider_header,
+        "tts_provider_local" to R.string.tts_provider_local,
+        "tts_provider_voxcpm2" to R.string.tts_provider_voxcpm2,
+        "tts_provider_soon" to R.string.tts_provider_soon,
+        "tts_install_header" to R.string.tts_install_header,
+        "tts_install_desc" to R.string.tts_install_desc,
+        "tts_install_hint" to R.string.tts_install_hint,
+        "tts_install_copy" to R.string.tts_install_copy,
+        "tts_install_copied" to R.string.tts_install_copied,
+        "tts_install_copy_failed" to R.string.tts_install_copy_failed,
+        "tts_server_header" to R.string.tts_server_header,
+        "tts_server_url_label" to R.string.tts_server_url_label,
+        "tts_server_url_placeholder" to R.string.tts_server_url_placeholder,
+        "tts_server_url_help" to R.string.tts_server_url_help,
+        "tts_api_key_label" to R.string.tts_api_key_label,
+        "tts_api_key_help" to R.string.tts_api_key_help,
+        "tts_connect_button" to R.string.tts_connect_button,
+        "tts_connecting" to R.string.tts_connecting,
+        "tts_connect_success" to R.string.tts_connect_success,
+        "tts_connect_empty" to R.string.tts_connect_empty,
+        "tts_connect_ok_title" to R.string.tts_connect_ok_title,
+        "tts_connect_failed_title" to R.string.tts_connect_failed_title,
+        "tts_emotion_header" to R.string.tts_emotion_header,
+        "tts_emotion_desc" to R.string.tts_emotion_desc,
+        "tts_emotion_off" to R.string.tts_emotion_off,
+        "tts_emotion_slight" to R.string.tts_emotion_slight,
+        "tts_emotion_medium" to R.string.tts_emotion_medium,
+        "tts_emotion_strong" to R.string.tts_emotion_strong,
+        "tts_emotion_intense" to R.string.tts_emotion_intense,
+        "tts_preview_header" to R.string.tts_preview_header,
+        "tts_favorites" to R.string.tts_favorites,
+        "tts_preview_voice_label" to R.string.tts_preview_voice_label,
+        "tts_preview_voice_empty" to R.string.tts_preview_voice_empty,
+        "tts_voices_count" to R.string.tts_voices_count,
+        "tts_preview_text_label" to R.string.tts_preview_text_label,
+        "tts_preview_default_text" to R.string.tts_preview_default_text,
+        "tts_preview_button" to R.string.tts_preview_button,
+        "tts_preview_synthesizing" to R.string.tts_preview_synthesizing,
+        "tts_preview_playing" to R.string.tts_preview_playing,
+        "tts_preview_need_voice" to R.string.tts_preview_need_voice,
+        "tts_preview_need_text" to R.string.tts_preview_need_text,
+        "tts_error_network" to R.string.tts_error_network,
+        "tts_error_timeout" to R.string.tts_error_timeout,
+        "tts_error_auth" to R.string.tts_error_auth,
+        "tts_error_voice_missing" to R.string.tts_error_voice_missing,
+        "tts_error_loading" to R.string.tts_error_loading,
+        "tts_error_bad_request" to R.string.tts_error_bad_request,
+        "tts_error_server" to R.string.tts_error_server,
+        "tts_error_empty_audio" to R.string.tts_error_empty_audio,
+        "tts_error_empty_text" to R.string.tts_error_empty_text,
+        "tts_error_not_connected" to R.string.tts_error_not_connected,
+        "tts_error_unknown" to R.string.tts_error_unknown,
+        "tts_not_ready_contact" to R.string.tts_not_ready_contact,
+        "tts_voice_play_cd" to R.string.tts_voice_play_cd,
+        "wx_tts_settings" to R.string.wx_tts_settings,
+        "wx_tts_settings_hint" to R.string.wx_tts_settings_hint,
+        "wx_tts_voice_placeholder" to R.string.wx_tts_voice_placeholder,
+        "wx_tts_preview_text" to R.string.wx_tts_preview_text,
+        "wx_tts_preview_button" to R.string.wx_tts_preview_button,
+        "wx_tts_no_voice" to R.string.wx_tts_no_voice,
+        "wx_tts_preview_hint" to R.string.wx_tts_preview_hint,
+        "tts_voxcpm2_params_header" to R.string.tts_voxcpm2_params_header,
+        "tts_cfg_header" to R.string.tts_cfg_header,
+        "tts_cfg_desc" to R.string.tts_cfg_desc,
+        "tts_timesteps_header" to R.string.tts_timesteps_header,
+        "tts_timesteps_desc" to R.string.tts_timesteps_desc,
+        "tts_value_is_default" to R.string.tts_value_is_default,
+        "tts_cfg_hint_high" to R.string.tts_cfg_hint_high,
+        "tts_cfg_hint_low" to R.string.tts_cfg_hint_low,
+        "tts_cfg_hint_mid" to R.string.tts_cfg_hint_mid,
+        "tts_timesteps_hint_high" to R.string.tts_timesteps_hint_high,
+        "tts_timesteps_hint_low" to R.string.tts_timesteps_hint_low,
+        "tts_timesteps_hint_mid" to R.string.tts_timesteps_hint_mid,
+        "wx_tts_params_hint" to R.string.wx_tts_params_hint,
+        "tts_settings_read_error" to R.string.tts_settings_read_error,
+        "tts_settings_save_error" to R.string.tts_settings_save_error,
+        "tts_retry" to R.string.tts_retry,
         "nav_tab_wechat" to R.string.nav_tab_wechat,
         "wx_tab_chats" to R.string.wx_tab_chats,
         "wx_tab_contacts" to R.string.wx_tab_contacts,
@@ -3535,8 +4162,6 @@ object S {
         "wx_more" to R.string.wx_more,
         "wx_menu_delete_chat" to R.string.wx_menu_delete_chat,
         "wx_delete_chat_confirm" to R.string.wx_delete_chat_confirm,
-        "wx_voice_unsupported" to R.string.wx_voice_unsupported,
-        "wx_plus_unsupported" to R.string.wx_plus_unsupported,
         "wx_empty_chats" to R.string.wx_empty_chats,
         "wx_chat_unnamed" to R.string.wx_chat_unnamed,
         "wx_preview_image" to R.string.wx_preview_image,
@@ -3574,7 +4199,6 @@ object S {
         "wx_time_set_manually" to R.string.wx_time_set_manually,
         "wx_time_resync" to R.string.wx_time_resync,
         "wx_time_dialog_title" to R.string.wx_time_dialog_title,
-        "wx_time_dialog_invalid" to R.string.wx_time_dialog_invalid,
         "wx_time_dialog_note" to R.string.wx_time_dialog_note,
         "wx_time_unsynced_hint" to R.string.wx_time_unsynced_hint,
         "wx_time_input_disabled" to R.string.wx_time_input_disabled,
@@ -3596,12 +4220,9 @@ object S {
         "wx_menu_ai_contacts" to R.string.wx_menu_ai_contacts,
         "wx_me_ai_contacts_desc" to R.string.wx_me_ai_contacts_desc,
         "wx_ai_intro" to R.string.wx_ai_intro,
-        "wx_ai_existing" to R.string.wx_ai_existing,
         "wx_ai_no_worlds" to R.string.wx_ai_no_worlds,
         "wx_ai_go_worlds" to R.string.wx_ai_go_worlds,
         "wx_ai_generating" to R.string.wx_ai_generating,
-        "wx_ai_regenerate" to R.string.wx_ai_regenerate,
-        "wx_ai_replace_confirm" to R.string.wx_ai_replace_confirm,
         "wx_ai_done" to R.string.wx_ai_done,
         "wx_close" to R.string.wx_close,
         "wx_menu_new_group" to R.string.wx_menu_new_group,
@@ -3615,6 +4236,8 @@ object S {
         "wx_field_persona" to R.string.wx_field_persona,
         "wx_gender_unknown" to R.string.wx_gender_unknown,
         "wx_gender_male" to R.string.wx_gender_male,
+    )
+    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_gender_female" to R.string.wx_gender_female,
         "wx_save" to R.string.wx_save,
         "wx_saved" to R.string.wx_saved,
@@ -3700,8 +4323,6 @@ object S {
         "wx_world_entry_constant" to R.string.wx_world_entry_constant,
         "wx_world_entry_keyed" to R.string.wx_world_entry_keyed,
         "wx_world_entry_disabled" to R.string.wx_world_entry_disabled,
-        "wx_worlds_always_on" to R.string.wx_worlds_always_on,
-        "wx_worlds_always_on_total" to R.string.wx_worlds_always_on_total,
         "wx_worlds_budget_label" to R.string.wx_worlds_budget_label,
         "wx_worlds_budget_hint" to R.string.wx_worlds_budget_hint,
         "wx_story_include" to R.string.wx_story_include,
@@ -3730,7 +4351,6 @@ object S {
         "wx_error_time_not_synced" to R.string.wx_error_time_not_synced,
         "wx_story_unrouted" to R.string.wx_story_unrouted,
         "wx_contact_generate_user_turn" to R.string.wx_contact_generate_user_turn,
-        "wx_send_message" to R.string.wx_send_message,
         "wx_avatar_change" to R.string.wx_avatar_change,
         "wx_avatar_crop" to R.string.wx_avatar_crop,
         "wx_contact_delete_confirm" to R.string.wx_contact_delete_confirm,
@@ -3781,7 +4401,6 @@ object S {
         "wx_me_avatar_title" to R.string.wx_me_avatar_title,
         "wx_me_avatar_upload" to R.string.wx_me_avatar_upload,
         "wx_me_avatar_defaults" to R.string.wx_me_avatar_defaults,
-        "wx_me_avatar_default_cd" to R.string.wx_me_avatar_default_cd,
         "wx_msg_multiselect" to R.string.wx_msg_multiselect,
         "wx_multi_selected" to R.string.wx_multi_selected,
         "wx_multi_delete_confirm" to R.string.wx_multi_delete_confirm,
@@ -3820,10 +4439,425 @@ object S {
         "wx_avatar_format_en" to R.string.wx_avatar_format_en,
         "wx_avatar_format_tags" to R.string.wx_avatar_format_tags,
         "wx_avatar_format_hint" to R.string.wx_avatar_format_hint,
+        "wx_preview_none" to R.string.wx_preview_none,
+        "wx_redpacket_pending" to R.string.wx_redpacket_pending,
+        "wx_redpacket_group_count" to R.string.wx_redpacket_group_count,
+        "wx_redpacket_group_done" to R.string.wx_redpacket_group_done,
+        "wx_redpacket_detail_title" to R.string.wx_redpacket_detail_title,
+        "wx_redpacket_nobody" to R.string.wx_redpacket_nobody,
+        "wx_redpacket_best" to R.string.wx_redpacket_best,
+        "wx_redpacket_claim_amount" to R.string.wx_redpacket_claim_amount,
+        "wx_redpacket_your_amount" to R.string.wx_redpacket_your_amount,
+        "wx_redpacket_missed" to R.string.wx_redpacket_missed,
+        "wx_sys_redpacket_group_claimed" to R.string.wx_sys_redpacket_group_claimed,
+        "wx_sys_redpacket_missed" to R.string.wx_sys_redpacket_missed,
+        "wx_typing_elapsed" to R.string.wx_typing_elapsed,
+        "wx_reply_done_elapsed" to R.string.wx_reply_done_elapsed,
+        "wx_menu_auto_hide_timer" to R.string.wx_menu_auto_hide_timer,
+        "wx_menu_tts_emotion" to R.string.wx_menu_tts_emotion,
+        "wx_time_ai_action" to R.string.wx_time_ai_action,
+        "wx_time_pick_date" to R.string.wx_time_pick_date,
+        "wx_time_pick_time" to R.string.wx_time_pick_time,
+        "wx_time_wheel_hour" to R.string.wx_time_wheel_hour,
+        "wx_time_wheel_minute" to R.string.wx_time_wheel_minute,
+        "wx_time_write_failed" to R.string.wx_time_write_failed,
+        "wx_time_ai_failed" to R.string.wx_time_ai_failed,
+        "wx_time_ai_no_floor" to R.string.wx_time_ai_no_floor,
+        "wx_time_ai_request_failed" to R.string.wx_time_ai_request_failed,
+        "wx_time_ai_unparseable" to R.string.wx_time_ai_unparseable,
+        "wx_time_ai_implausible" to R.string.wx_time_ai_implausible,
+        "wx_ai_mode_prompt" to R.string.wx_ai_mode_prompt,
+        "wx_ai_mode_append" to R.string.wx_ai_mode_append,
+        "wx_ai_mode_append_desc" to R.string.wx_ai_mode_append_desc,
+        "wx_ai_mode_replace" to R.string.wx_ai_mode_replace,
+        "wx_ai_mode_replace_desc" to R.string.wx_ai_mode_replace_desc,
+        "wx_avatar_contacts_busy" to R.string.wx_avatar_contacts_busy,
+        "wx_ai_inherit_title" to R.string.wx_ai_inherit_title,
+        "wx_ai_inherit_text" to R.string.wx_ai_inherit_text,
+        "wx_ai_inherit" to R.string.wx_ai_inherit,
+        "wx_ai_inherit_generate" to R.string.wx_ai_inherit_generate,
+        "wx_ai_inherit_done_title" to R.string.wx_ai_inherit_done_title,
+        "wx_ai_inherit_done" to R.string.wx_ai_inherit_done,
+        "wx_stop" to R.string.wx_stop,
+        "wx_api_custom_extra_body" to R.string.wx_api_custom_extra_body,
+        "wx_api_custom_extra_body_hint" to R.string.wx_api_custom_extra_body_hint,
+        "wx_gen_top_p" to R.string.wx_gen_top_p,
+        "wx_gen_top_p_hint" to R.string.wx_gen_top_p_hint,
+        "wx_prompt_call_label" to R.string.wx_prompt_call_label,
+        "wx_preset_mode_switch" to R.string.wx_preset_mode_switch,
+        "wx_preset_mode_switch_hint" to R.string.wx_preset_mode_switch_hint,
+        "wx_preset_mode_choose_preset" to R.string.wx_preset_mode_choose_preset,
+        "wx_preset_mode_current" to R.string.wx_preset_mode_current,
+        "wx_preset_mode_none" to R.string.wx_preset_mode_none,
+        "wx_preset_mode_choose_entries" to R.string.wx_preset_mode_choose_entries,
+        "wx_preset_mode_entries_count" to R.string.wx_preset_mode_entries_count,
+        "wx_preset_mode_picker_title" to R.string.wx_preset_mode_picker_title,
+        "wx_preset_mode_picker_empty" to R.string.wx_preset_mode_picker_empty,
+        "wx_preset_mode_picker_hint" to R.string.wx_preset_mode_picker_hint,
+        "wx_preset_mode_select_ok" to R.string.wx_preset_mode_select_ok,
+        "wx_preset_mode_select_fail" to R.string.wx_preset_mode_select_fail,
+        "wx_preset_mode_entries_title" to R.string.wx_preset_mode_entries_title,
+        "wx_preset_mode_entries_note" to R.string.wx_preset_mode_entries_note,
+        "wx_preset_mode_entries_empty" to R.string.wx_preset_mode_entries_empty,
+        "wx_prompt_inject_max_group" to R.string.wx_prompt_inject_max_group,
+        "wx_worlds_inject_all" to R.string.wx_worlds_inject_all,
+        "wx_worlds_inject_all_hint" to R.string.wx_worlds_inject_all_hint,
+        "wx_world_entry_view_cd" to R.string.wx_world_entry_view_cd,
+        "wx_worlds_picked_chars" to R.string.wx_worlds_picked_chars,
+        "wx_worlds_picked_total" to R.string.wx_worlds_picked_total,
+        "wx_error_preset_mode_unreadable" to R.string.wx_error_preset_mode_unreadable,
+        "wx_avatar_pose_this" to R.string.wx_avatar_pose_this,
+        "wx_avatar_pose_closeup_front" to R.string.wx_avatar_pose_closeup_front,
+        "wx_avatar_pose_closeup_side" to R.string.wx_avatar_pose_closeup_side,
+        "wx_avatar_pose_half_front" to R.string.wx_avatar_pose_half_front,
+        "wx_avatar_pose_half_side" to R.string.wx_avatar_pose_half_side,
+        "wx_rel_title" to R.string.wx_rel_title,
+        "wx_rel_overview_title" to R.string.wx_rel_overview_title,
+        "wx_rel_overview_entry" to R.string.wx_rel_overview_entry,
+        "wx_rel_entry" to R.string.wx_rel_entry,
+        "wx_rel_unanalyzed" to R.string.wx_rel_unanalyzed,
+        "wx_rel_progress" to R.string.wx_rel_progress,
+        "wx_rel_body" to R.string.wx_rel_body,
+        "wx_rel_heart" to R.string.wx_rel_heart,
+        "wx_rel_complete_badge" to R.string.wx_rel_complete_badge,
+        "wx_rel_dims" to R.string.wx_rel_dims,
+        "wx_rel_dim_trust" to R.string.wx_rel_dim_trust,
+        "wx_rel_dim_affection" to R.string.wx_rel_dim_affection,
+        "wx_rel_dim_intimacy" to R.string.wx_rel_dim_intimacy,
+        "wx_rel_dim_devotion" to R.string.wx_rel_dim_devotion,
+        "wx_rel_milestones" to R.string.wx_rel_milestones,
+        "wx_rel_milestones_empty" to R.string.wx_rel_milestones_empty,
+        "wx_rel_empty_hint" to R.string.wx_rel_empty_hint,
+        "wx_rel_start" to R.string.wx_rel_start,
+        "wx_rel_reanalyze" to R.string.wx_rel_reanalyze,
+        "wx_rel_analyzing" to R.string.wx_rel_analyzing,
+        "wx_rel_reanalyzing" to R.string.wx_rel_reanalyzing,
+        "wx_rel_stale" to R.string.wx_rel_stale,
+        "wx_rel_menu_clear" to R.string.wx_rel_menu_clear,
+        "wx_rel_clear_confirm" to R.string.wx_rel_clear_confirm,
+        "wx_rel_basis" to R.string.wx_rel_basis,
+        "wx_rel_basis_no_story" to R.string.wx_rel_basis_no_story,
+        "wx_rel_overview_summary" to R.string.wx_rel_overview_summary,
+    )
+    private fun idByNameChunk7(): Map<String, Int> = mapOf(
+        "wx_rel_ms_meet" to R.string.wx_rel_ms_meet,
+        "wx_rel_ms_chat" to R.string.wx_rel_ms_chat,
+        "wx_rel_ms_date" to R.string.wx_rel_ms_date,
+        "wx_rel_ms_gift" to R.string.wx_rel_ms_gift,
+        "wx_rel_ms_kiss" to R.string.wx_rel_ms_kiss,
+        "wx_rel_ms_night" to R.string.wx_rel_ms_night,
+        "wx_rel_ms_confess" to R.string.wx_rel_ms_confess,
+        "wx_rel_ms_fight" to R.string.wx_rel_ms_fight,
+        "wx_rel_ms_promise" to R.string.wx_rel_ms_promise,
+        "wx_rel_ms_other" to R.string.wx_rel_ms_other,
+        "wx_rel_ms_no_time" to R.string.wx_rel_ms_no_time,
+        "wx_rel_source_wechat" to R.string.wx_rel_source_wechat,
+        "wx_rel_source_story" to R.string.wx_rel_source_story,
+        "wx_rel_user_turn" to R.string.wx_rel_user_turn,
+        "wx_rel_error_parse" to R.string.wx_rel_error_parse,
+        "wx_rel_error_no_chat" to R.string.wx_rel_error_no_chat,
+        "wx_rel_settings_title" to R.string.wx_rel_settings_title,
+        "wx_rel_auto_mode" to R.string.wx_rel_auto_mode,
+        "wx_rel_auto_manual" to R.string.wx_rel_auto_manual,
+        "wx_rel_auto_floors" to R.string.wx_rel_auto_floors,
+        "wx_rel_auto_floors_hint" to R.string.wx_rel_auto_floors_hint,
+        "wx_rel_auto_floors_value" to R.string.wx_rel_auto_floors_value,
+        "wx_rel_chat_limit" to R.string.wx_rel_chat_limit,
+        "wx_rel_group_limit" to R.string.wx_rel_group_limit,
+        "wx_rel_moments_limit" to R.string.wx_rel_moments_limit,
+        "wx_rel_temperature" to R.string.wx_rel_temperature,
+        "wx_rel_milestone_replace" to R.string.wx_rel_milestone_replace,
+        "wx_rel_milestone_replace_hint" to R.string.wx_rel_milestone_replace_hint,
+        "wx_rel_follow_story_hint" to R.string.wx_rel_follow_story_hint,
+        "wx_rel_preview" to R.string.wx_rel_preview,
+        "wx_rel_preview_story" to R.string.wx_rel_preview_story,
+        "wx_rel_preview_world" to R.string.wx_rel_preview_world,
+        "wx_rel_preview_wechat" to R.string.wx_rel_preview_wechat,
+        "wx_rel_preview_chars" to R.string.wx_rel_preview_chars,
+        "wx_rel_logs" to R.string.wx_rel_logs,
+        "wx_rel_logs_empty" to R.string.wx_rel_logs_empty,
+        "wx_rel_log_manual" to R.string.wx_rel_log_manual,
+        "wx_rel_log_auto" to R.string.wx_rel_log_auto,
+        "wx_rel_log_ok" to R.string.wx_rel_log_ok,
+        "wx_rel_log_fail" to R.string.wx_rel_log_fail,
+        "wx_rel_select" to R.string.wx_rel_select,
+        "wx_rel_batch_analyze" to R.string.wx_rel_batch_analyze,
+        "wx_rel_batch_analyze_confirm" to R.string.wx_rel_batch_analyze_confirm,
+        "wx_rel_batch_max" to R.string.wx_rel_batch_max,
+        "wx_rel_batch_running" to R.string.wx_rel_batch_running,
+        "wx_rel_batch_partial" to R.string.wx_rel_batch_partial,
+        "wx_rel_batch_male_confirm" to R.string.wx_rel_batch_male_confirm,
+        "wx_rel_batch_missing" to R.string.wx_rel_batch_missing,
+        "wx_rel_filter_male" to R.string.wx_rel_filter_male,
+        "wx_rel_filter_male_hint" to R.string.wx_rel_filter_male_hint,
+        "wx_plus_redpacket" to R.string.wx_plus_redpacket,
+        "wx_plus_transfer" to R.string.wx_plus_transfer,
+        "wx_plus_ai_compose" to R.string.wx_plus_ai_compose,
+        "wx_plus_regenerate" to R.string.wx_plus_regenerate,
+        "wx_redpacket_send_title" to R.string.wx_redpacket_send_title,
+        "wx_redpacket_amount_hint" to R.string.wx_redpacket_amount_hint,
+        "wx_redpacket_count_hint" to R.string.wx_redpacket_count_hint,
+        "wx_redpacket_note_default" to R.string.wx_redpacket_note_default,
+        "wx_redpacket_send" to R.string.wx_redpacket_send,
+        "wx_transfer_send_title" to R.string.wx_transfer_send_title,
+        "wx_transfer_amount_hint" to R.string.wx_transfer_amount_hint,
+        "wx_transfer_note_hint" to R.string.wx_transfer_note_hint,
+        "wx_transfer_pick_recipient" to R.string.wx_transfer_pick_recipient,
+        "wx_transfer_send" to R.string.wx_transfer_send,
+        "wx_compose_title" to R.string.wx_compose_title,
+        "wx_compose_hint" to R.string.wx_compose_hint,
+        "wx_compose_note" to R.string.wx_compose_note,
+        "wx_compose_run" to R.string.wx_compose_run,
+        "wx_compose_running" to R.string.wx_compose_running,
+        "wx_compose_none" to R.string.wx_compose_none,
+        "wx_compose_dropped" to R.string.wx_compose_dropped,
+        "wx_compose_drop_not_me" to R.string.wx_compose_drop_not_me,
+        "wx_compose_drop_amount" to R.string.wx_compose_drop_amount,
+        "wx_compose_drop_balance" to R.string.wx_compose_drop_balance,
+        "wx_compose_drop_no_wallet" to R.string.wx_compose_drop_no_wallet,
+        "wx_prompt_proxy_send_label" to R.string.wx_prompt_proxy_send_label,
+        "wx_error_amount_invalid" to R.string.wx_error_amount_invalid,
+        "wx_error_insufficient" to R.string.wx_error_insufficient,
+        "wx_error_wallet_not_initialized" to R.string.wx_error_wallet_not_initialized,
+        "wx_error_redpacket_split" to R.string.wx_error_redpacket_split,
+        "wx_wallet_balance_short" to R.string.wx_wallet_balance_short,
+        "wx_wallet_not_initialized" to R.string.wx_wallet_not_initialized,
+        "wx_error_compose_empty" to R.string.wx_error_compose_empty,
+        "wx_compose_user_turn" to R.string.wx_compose_user_turn,
+        "wx_wallet_entry" to R.string.wx_wallet_entry,
+        "wx_wallet_entry_uninit" to R.string.wx_wallet_entry_uninit,
+        "wx_wallet_title" to R.string.wx_wallet_title,
+        "wx_wallet_balance" to R.string.wx_wallet_balance,
+        "wx_wallet_total_assets" to R.string.wx_wallet_total_assets,
+        "wx_wallet_debt" to R.string.wx_wallet_debt,
+        "wx_wallet_init" to R.string.wx_wallet_init,
+        "wx_wallet_reinit" to R.string.wx_wallet_reinit,
+        "wx_wallet_reinit_confirm" to R.string.wx_wallet_reinit_confirm,
+        "wx_wallet_init_running" to R.string.wx_wallet_init_running,
+        "wx_wallet_manual_note" to R.string.wx_wallet_manual_note,
+        "wx_wallet_ledger" to R.string.wx_wallet_ledger,
+        "wx_wallet_empty" to R.string.wx_wallet_empty,
+        "wx_wallet_edit_title" to R.string.wx_wallet_edit_title,
+        "wx_wallet_user_turn" to R.string.wx_wallet_user_turn,
+        "wx_wallet_error_parse" to R.string.wx_wallet_error_parse,
+        "wx_wallet_no_time" to R.string.wx_wallet_no_time,
+        "wx_wallet_in_redpacket" to R.string.wx_wallet_in_redpacket,
+        "wx_wallet_out_redpacket" to R.string.wx_wallet_out_redpacket,
+        "wx_wallet_pending_redpacket" to R.string.wx_wallet_pending_redpacket,
+        "wx_wallet_in_transfer" to R.string.wx_wallet_in_transfer,
+        "wx_wallet_returned_transfer" to R.string.wx_wallet_returned_transfer,
+        "wx_wallet_pending_transfer" to R.string.wx_wallet_pending_transfer,
+        "wx_wallet_out_transfer" to R.string.wx_wallet_out_transfer,
+        "wx_wallet_out_transfer_to" to R.string.wx_wallet_out_transfer_to,
+        "wx_settings_inject" to R.string.wx_settings_inject,
+        "wx_inject_moments_section" to R.string.wx_inject_moments_section,
+        "wx_inject_single_section" to R.string.wx_inject_single_section,
+        "wx_inject_single_window" to R.string.wx_inject_single_window,
+        "wx_inject_single_window_hint" to R.string.wx_inject_single_window_hint,
+        "wx_inject_group_section" to R.string.wx_inject_group_section,
+        "wx_inject_group_window" to R.string.wx_inject_group_window,
+        "wx_inject_group_window_hint" to R.string.wx_inject_group_window_hint,
+        "wx_inject_moments_window" to R.string.wx_inject_moments_window,
+        "wx_inject_moments_window_hint" to R.string.wx_inject_moments_window_hint,
+        "wx_inject_time_unlimited" to R.string.wx_inject_time_unlimited,
+        "wx_inject_time_days" to R.string.wx_inject_time_days,
+        "wx_inject_time_hours" to R.string.wx_inject_time_hours,
+        "wx_inject_time_days_hours" to R.string.wx_inject_time_days_hours,
+        "wx_inject_moments_limit" to R.string.wx_inject_moments_limit,
+        "wx_inject_moments_limit_hint" to R.string.wx_inject_moments_limit_hint,
+        "wx_inject_story_section" to R.string.wx_inject_story_section,
+        "wx_inject_story_window" to R.string.wx_inject_story_window,
+        "wx_inject_story_window_hint" to R.string.wx_inject_story_window_hint,
+        "wx_inject_done" to R.string.wx_inject_done,
+        "wx_api_profile_label" to R.string.wx_api_profile_label,
+        "wx_api_profile_add" to R.string.wx_api_profile_add,
+        "wx_api_profile_name" to R.string.wx_api_profile_name,
+        "wx_api_profile_default" to R.string.wx_api_profile_default,
+        "wx_api_profile_delete" to R.string.wx_api_profile_delete,
+        "wx_api_profile_none" to R.string.wx_api_profile_none,
+        "wx_api_profile_deleted" to R.string.wx_api_profile_deleted,
+        "wx_inject_peer_section" to R.string.wx_inject_peer_section,
+        "wx_inject_peer_window" to R.string.wx_inject_peer_window,
+        "wx_inject_peer_window_hint" to R.string.wx_inject_peer_window_hint,
+        "wx_inject_peer_limit" to R.string.wx_inject_peer_limit,
+        "wx_inject_peer_limit_hint" to R.string.wx_inject_peer_limit_hint,
+        "wx_inject_peer_chats" to R.string.wx_inject_peer_chats,
+        "wx_inject_peer_chats_hint" to R.string.wx_inject_peer_chats_hint,
+        "wx_inject_peer_budget" to R.string.wx_inject_peer_budget,
+        "wx_inject_peer_budget_hint" to R.string.wx_inject_peer_budget_hint,
+        "wx_inject_member_section" to R.string.wx_inject_member_section,
+        "wx_inject_member_window" to R.string.wx_inject_member_window,
+        "wx_inject_member_window_hint" to R.string.wx_inject_member_window_hint,
+        "wx_inject_member_limit" to R.string.wx_inject_member_limit,
+        "wx_inject_member_limit_hint" to R.string.wx_inject_member_limit_hint,
+        "wx_inject_media_section" to R.string.wx_inject_media_section,
+        "wx_inject_media_switch" to R.string.wx_inject_media_switch,
+        "wx_inject_media_switch_hint" to R.string.wx_inject_media_switch_hint,
+        "wx_inject_media_count" to R.string.wx_inject_media_count,
+        "wx_inject_media_count_hint" to R.string.wx_inject_media_count_hint,
+        "wx_call_missed" to R.string.wx_call_missed,
+        "wx_call_duration" to R.string.wx_call_duration,
+        "wx_plus_video_call" to R.string.wx_plus_video_call,
+        "wx_call_dialing" to R.string.wx_call_dialing,
+        "wx_call_incoming" to R.string.wx_call_incoming,
+        "wx_call_accept" to R.string.wx_call_accept,
+        "wx_call_decline" to R.string.wx_call_decline,
+        "wx_call_hangup" to R.string.wx_call_hangup,
+        "wx_call_ended" to R.string.wx_call_ended,
+        "wx_call_input_hint" to R.string.wx_call_input_hint,
+        "wx_call_close" to R.string.wx_call_close,
+        "wx_call_minimize" to R.string.wx_call_minimize,
+        "wx_call_mini_hint" to R.string.wx_call_mini_hint,
+        "wx_call_chat_locked" to R.string.wx_call_chat_locked,
+        "wx_call_view" to R.string.wx_call_view,
+        "wx_media_library_title" to R.string.wx_media_library_title,
+        "wx_media_library_entry_desc" to R.string.wx_media_library_entry_desc,
+        "wx_media_library_stats" to R.string.wx_media_library_stats,
+        "wx_media_library_tab_all" to R.string.wx_media_library_tab_all,
+        "wx_media_library_tab_story" to R.string.wx_media_library_tab_story,
+        "wx_media_library_tab_avatars" to R.string.wx_media_library_tab_avatars,
+        "wx_media_library_tab_private" to R.string.wx_media_library_tab_private,
+        "wx_media_library_tab_groups" to R.string.wx_media_library_tab_groups,
+        "wx_media_library_tab_moments" to R.string.wx_media_library_tab_moments,
+        "wx_media_library_select" to R.string.wx_media_library_select,
+        "wx_media_library_selected" to R.string.wx_media_library_selected,
+        "wx_media_library_select_all" to R.string.wx_media_library_select_all,
+        "wx_media_library_deselect_all" to R.string.wx_media_library_deselect_all,
+        "wx_media_library_delete_count" to R.string.wx_media_library_delete_count,
+        "wx_media_library_delete_confirm" to R.string.wx_media_library_delete_confirm,
+        "wx_media_library_delete_avatar_confirm" to R.string.wx_media_library_delete_avatar_confirm,
+        "wx_media_library_empty" to R.string.wx_media_library_empty,
+        "wx_media_library_current_session" to R.string.wx_media_library_current_session,
+        "wx_media_library_other_session" to R.string.wx_media_library_other_session,
+        "wx_media_library_scanning" to R.string.wx_media_library_scanning,
+        "wx_media_library_avatar_original" to R.string.wx_media_library_avatar_original,
+        "wx_media_library_me" to R.string.wx_media_library_me,
+        "wx_media_library_in_use" to R.string.wx_media_library_in_use,
+        "wx_media_library_set_contact_avatar" to R.string.wx_media_library_set_contact_avatar,
+        "wx_media_library_set_me_avatar" to R.string.wx_media_library_set_me_avatar,
+        "wx_media_library_pick_contact" to R.string.wx_media_library_pick_contact,
+        "wx_media_library_pick_contact_empty" to R.string.wx_media_library_pick_contact_empty,
+        "wx_media_library_avatar_saved" to R.string.wx_media_library_avatar_saved,
+        "wx_media_library_view" to R.string.wx_media_library_view,
+        "wx_media_library_count_summary" to R.string.wx_media_library_count_summary,
+        "wx_media_library_chat_media" to R.string.wx_media_library_chat_media,
+        "wx_media_library_call_group" to R.string.wx_media_library_call_group,
+        "wx_media_library_today" to R.string.wx_media_library_today,
+        "wx_media_library_yesterday" to R.string.wx_media_library_yesterday,
+        "wx_media_deleted_image" to R.string.wx_media_deleted_image,
+        "wx_media_deleted_video" to R.string.wx_media_deleted_video,
+        "wx_voice_compose_title" to R.string.wx_voice_compose_title,
+        "wx_voice_compose_hint" to R.string.wx_voice_compose_hint,
+        "wx_voice_compose_placeholder" to R.string.wx_voice_compose_placeholder,
+        "wx_voice_compose_duration" to R.string.wx_voice_compose_duration,
+        "wx_call_open_title" to R.string.wx_call_open_title,
+        "wx_call_open_hint" to R.string.wx_call_open_hint,
+        "wx_call_open_placeholder" to R.string.wx_call_open_placeholder,
+        "wx_call_open_direct" to R.string.wx_call_open_direct,
+        "wx_call_open_with_text" to R.string.wx_call_open_with_text,
+        "wx_call_speaking" to R.string.wx_call_speaking,
+        "wx_call_frame_pending" to R.string.wx_call_frame_pending,
+        "wx_call_menu_daynight" to R.string.wx_call_menu_daynight,
+        "wx_call_menu_daynight_auto" to R.string.wx_call_menu_daynight_auto,
+        "wx_call_menu_daynight_day" to R.string.wx_call_menu_daynight_day,
+        "wx_call_menu_daynight_night" to R.string.wx_call_menu_daynight_night,
+        "wx_call_menu_topic_cards" to R.string.wx_call_menu_topic_cards,
+        "wx_call_menu_actions" to R.string.wx_call_menu_actions,
+        "wx_call_act_poke_label" to R.string.wx_call_act_poke_label,
+        "wx_call_act_closeup_label" to R.string.wx_call_act_closeup_label,
+        "wx_call_act_closeup_text" to R.string.wx_call_act_closeup_text,
+        "wx_call_act_silent_label" to R.string.wx_call_act_silent_label,
+        "wx_call_act_silent_text" to R.string.wx_call_act_silent_text,
+        "wx_call_fx_poked" to R.string.wx_call_fx_poked,
+        "wx_call_act_chip_count" to R.string.wx_call_act_chip_count,
+        "wx_call_act_editor_title" to R.string.wx_call_act_editor_title,
+        "wx_call_act_editor_hint" to R.string.wx_call_act_editor_hint,
+        "wx_call_act_add" to R.string.wx_call_act_add,
+        "wx_call_act_restore" to R.string.wx_call_act_restore,
+        "wx_call_act_field_label" to R.string.wx_call_act_field_label,
+        "wx_call_act_field_text" to R.string.wx_call_act_field_text,
+        "wx_call_act_field_emoji" to R.string.wx_call_act_field_emoji,
+        "wx_call_act_move_up" to R.string.wx_call_act_move_up,
+        "wx_call_act_move_down" to R.string.wx_call_act_move_down,
+        "wx_call_act_delete" to R.string.wx_call_act_delete,
+        "wx_contact_set_profile" to R.string.wx_contact_set_profile,
+        "wx_contact_delete_menu" to R.string.wx_contact_delete_menu,
+        "wx_profile_section_basic" to R.string.wx_profile_section_basic,
+        "wx_profile_section_avatar_prompt" to R.string.wx_profile_section_avatar_prompt,
+        "wx_field_nickname_required" to R.string.wx_field_nickname_required,
+        "wx_field_remark_hint" to R.string.wx_field_remark_hint,
+        "wx_field_relation_hint" to R.string.wx_field_relation_hint,
+        "wx_field_persona_hint" to R.string.wx_field_persona_hint,
+        "wx_tts_voice_label" to R.string.wx_tts_voice_label,
+        "wx_profile_discard_title" to R.string.wx_profile_discard_title,
+        "wx_profile_discard_text" to R.string.wx_profile_discard_text,
+        "wx_discard" to R.string.wx_discard,
+        "wx_profile_keep_editing" to R.string.wx_profile_keep_editing,
+        "wx_call_summary_lines" to R.string.wx_call_summary_lines,
+        "wx_menu_tts_voice_params" to R.string.wx_menu_tts_voice_params,
+        "wx_call_act_mic_off" to R.string.wx_call_act_mic_off,
+        "wx_call_act_mic_on" to R.string.wx_call_act_mic_on,
+        "wx_call_act_cam_rear" to R.string.wx_call_act_cam_rear,
+        "wx_call_act_cam_rear_default" to R.string.wx_call_act_cam_rear_default,
+        "wx_call_act_cam_front" to R.string.wx_call_act_cam_front,
+        "wx_call_act_screenshot" to R.string.wx_call_act_screenshot,
+        "wx_call_act_cover_on" to R.string.wx_call_act_cover_on,
+        "wx_call_act_cover_off" to R.string.wx_call_act_cover_off,
+        "wx_call_muted_hint" to R.string.wx_call_muted_hint,
+        "wx_call_tool_mute" to R.string.wx_call_tool_mute,
+        "wx_call_tool_rear" to R.string.wx_call_tool_rear,
+        "wx_call_tool_shot" to R.string.wx_call_tool_shot,
+        "wx_call_tool_cover" to R.string.wx_call_tool_cover,
+        "wx_call_tool_lens" to R.string.wx_call_tool_lens,
+        "wx_call_tools_collapse" to R.string.wx_call_tools_collapse,
+        "wx_call_tools_expand" to R.string.wx_call_tools_expand,
+        "wx_call_hold_xray" to R.string.wx_call_hold_xray,
+        "wx_call_rear_title" to R.string.wx_call_rear_title,
+        "wx_call_rear_hint" to R.string.wx_call_rear_hint,
+        "wx_call_rear_confirm" to R.string.wx_call_rear_confirm,
+        "wx_call_rear_back" to R.string.wx_call_rear_back,
+        "wx_call_lens_exit" to R.string.wx_call_lens_exit,
+        "wx_call_lens_empty" to R.string.wx_call_lens_empty,
+        "wx_call_xray_once_desc" to R.string.wx_call_xray_once_desc,
+        "wx_call_prop_title" to R.string.wx_call_prop_title,
+        "wx_call_prop_hammer" to R.string.wx_call_prop_hammer,
+        "wx_call_prop_splash" to R.string.wx_call_prop_splash,
+        "wx_call_prop_lips" to R.string.wx_call_prop_lips,
+        "wx_call_menu_eye" to R.string.wx_call_menu_eye,
+        "wx_call_menu_dark_ui" to R.string.wx_call_menu_dark_ui,
+        "wx_call_xray_on_hint" to R.string.wx_call_xray_on_hint,
+        "wx_call_xray_off_hint" to R.string.wx_call_xray_off_hint,
+        "wx_call_act_heart_label" to R.string.wx_call_act_heart_label,
+        "wx_tts_auto_generate" to R.string.wx_tts_auto_generate,
+        "wx_tts_auto_generate_hint" to R.string.wx_tts_auto_generate_hint,
+        "wx_tts_auto_play" to R.string.wx_tts_auto_play,
+        "wx_tts_auto_play_hint" to R.string.wx_tts_auto_play_hint,
+        "wx_call_menu_background_pick" to R.string.wx_call_menu_background_pick,
+        "wx_call_menu_background_reset" to R.string.wx_call_menu_background_reset,
+        "wx_call_tier_text_note" to R.string.wx_call_tier_text_note,
+        "wx_call_tier_image_note" to R.string.wx_call_tier_image_note,
+        "wx_call_lens_circle" to R.string.wx_call_lens_circle,
+        "wx_call_snapshot_readonly" to R.string.wx_call_snapshot_readonly,
+        "wx_profile_key_failure" to R.string.wx_profile_key_failure,
+        "wx_media_delete_failure" to R.string.wx_media_delete_failure,
+    )
+    private fun idByNameChunk8(): Map<String, Int> = mapOf(
+        "wx_api_invalid_endpoint" to R.string.wx_api_invalid_endpoint,
+        "wx_api_models_unavailable" to R.string.wx_api_models_unavailable,
     )
 
-    /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */
-    val fallbackZh: Map<String, String> = mapOf(
+    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2402).apply {
+        putAll(fallbackZhChunk0())
+        putAll(fallbackZhChunk1())
+        putAll(fallbackZhChunk2())
+        putAll(fallbackZhChunk3())
+        putAll(fallbackZhChunk4())
+        putAll(fallbackZhChunk5())
+        putAll(fallbackZhChunk6())
+        putAll(fallbackZhChunk7())
+        putAll(fallbackZhChunk8())
+    }
+    private fun fallbackZhChunk0(): Map<String, String> = mapOf(
         "chatvm_recover_unsaved" to "上次修改未能保存，已恢复到最近保存的会话",
         "chatvm_reread_character_failed" to "重新读取角色卡失败：%1\$s",
         "chatvm_reread_preset_failed" to "重新读取预设失败：%1\$s",
@@ -4006,9 +5040,9 @@ object S {
         "setabout_guide_onboarding" to "新手引导",
         "setabout_run_log" to "运行日志",
         "runlog_title" to "运行日志（最近 %1\$d 条）",
-        "runlog_hint" to "记录每次模型请求的状态码、地址与响应体，用于排查 API 报错；点条目可展开输入输出。",
+        "runlog_hint" to "显示模型、ComfyUI 和 TTS 的状态、耗时及用量。重启后保留最近 50 条脱敏摘要。",
         "runlog_detail_switch" to "记录请求与回复内容",
-        "runlog_detail_hint" to "开启后完整保留发给模型的内容（含聊天记录）与回复，仅存内存、保留最近 30 次，重启后清空。",
+        "runlog_detail_hint" to "开启后，最近 30 次请求和回复的内容（含聊天记录）仅保留在内存中。关闭或重启后清空。",
         "runlog_copy_input" to "复制输入",
         "runlog_copy_output" to "复制输出",
         "runlog_input" to "发送内容",
@@ -4022,6 +5056,13 @@ object S {
         "runlog_clear" to "清空",
         "runlog_close" to "关闭",
         "runlog_copied" to "已复制到剪贴板",
+        "runlog_jump_top" to "顶部",
+        "runlog_jump_bottom" to "底部",
+        "runlog_cache_hit" to "缓存命中 %1\$s",
+        "runlog_tokens_input" to "输入 %1\$d",
+        "runlog_tokens_output" to "输出 %1\$d",
+        "runlog_pending" to "请求中…",
+        "runlog_cancelled" to "已取消",
         "chat_attach_image" to "图片",
         "chat_drawer_expand" to "展开其余 %1\$d 个会话",
         "chat_drawer_new_session" to "新会话",
@@ -4117,6 +5158,8 @@ object S {
         "crs_field_paste_source" to "粘贴原文（可选）",
         "crs_field_persona" to "用户扮演的身份（可选）",
         "crs_field_personality" to "性格与行为",
+    )
+    private fun fallbackZhChunk1(): Map<String, String> = mapOf(
         "crs_field_post_history" to "历史后提示",
         "crs_field_premise_character" to "角色与故事的核心设定（可选）",
         "crs_field_premise_worldbook" to "世界观、地点、势力和规则（可选）",
@@ -4417,6 +5460,8 @@ object S {
         "setprov_quick_switch_help" to "选择后立即用于下一次生成",
         "setprov_quick_switch_label" to "快速切换配置",
         "setprov_save" to "保存",
+    )
+    private fun fallbackZhChunk2(): Map<String, String> = mapOf(
         "setprov_status_connected" to "已连接",
         "setprov_status_failed" to "连接失败",
         "setprov_test_connection" to "测试连接",
@@ -4433,6 +5478,7 @@ object S {
         "setimg_novelai_relay_key_help" to "使用中转站提供的密钥，与官方 Token 分开保存。",
         "setimg_novelai_relay_model" to "中转模型名称（可选）",
         "setimg_novelai_relay_model_help" to "留空使用上方模型；中转站要求别名时填写。",
+        "setimg_media_saved" to "生图配置已保存并生效",
         "setabout_author" to "作者",
         "setabout_author_bilibili" to "B站：迷迭香のねこ",
         "setabout_auto_check" to "启动时自动检查更新",
@@ -4538,6 +5584,7 @@ object S {
         "setupd_retry" to "重试",
         "setupd_up_to_date" to "已是最新版本",
         "setcomp_import" to "导入",
+        "setabout_wx_call_credits" to "微信通话动画 · LottieFiles (Lottie Simple License)\nHammer — BRICKS\nWater Splash — Slovenson Masson\nValentine lips — subramanya",
         "provctl_switched_to" to "已切换到“%1\$s”。",
         "provctl_load_failed" to "加载服务商配置失败：%1\$s",
         "provctl_custom_config_display_name" to "自定义配置",
@@ -4715,6 +5762,8 @@ object S {
         "wbvm_book_not_found" to "找不到世界书“%1\$s”或文件无法读取。",
         "wbvm_book_saved" to "世界书已保存。",
         "wbvm_save_failed" to "保存世界书失败：%1\$s",
+    )
+    private fun fallbackZhChunk3(): Map<String, String> = mapOf(
         "wbvm_book_created" to "世界书“%1\$s”已创建。",
         "wbvm_create_failed" to "创建世界书失败：%1\$s",
         "wbvm_book_imported" to "世界书“%1\$s”已导入。",
@@ -5015,6 +6064,8 @@ object S {
         "chat_delete_session" to "删除会话",
         "chat_session_count" to "共 %1\$d 个",
         "chat_session_manage" to "管理",
+    )
+    private fun fallbackZhChunk4(): Map<String, String> = mapOf(
         "chat_session_done" to "完成",
         "chat_session_selected" to "已选 %1\$d 个",
         "chat_session_select_all" to "全选",
@@ -5148,6 +6199,18 @@ object S {
         "nav_update_apk_size" to "安装包约 %1\$s MB",
         "nav_update_now" to "立即更新",
         "nav_update_download_started" to "开始下载新版本…",
+        "chat_picker_layout_title" to "聊天页布局",
+        "chat_picker_columns_label" to "%1\$d列",
+        "chat_picker_sort_title" to "排序方式",
+        "chat_picker_sort_import_newest" to "导入时间·新→旧",
+        "chat_picker_sort_import_oldest" to "导入时间·旧→新",
+        "chat_picker_sort_name_asc" to "名称 A→Z",
+        "chat_picker_sort_name_desc" to "名称 Z→A",
+        "chat_picker_pin" to "置顶",
+        "chat_picker_unpin" to "取消置顶",
+        "chat_picker_pinned_badge" to "已置顶",
+        "chat_regen_last_title" to "重新生成最近回复",
+        "chat_regen_last_message" to "按最新一条消息重新生成：已有回复会追加一条新变体（左右滑动切换），回复被删过则直接补一条新回复。",
         "mediagen_desc" to "AI 回复含 [image] 标签时自动调用 ComfyUI 生成图片",
         "mediagen_desc_video" to "AI 回复含 [video] 标签时自动调用 ComfyUI 生成视频",
         "mediagen_enabled" to "启用媒体自动生成",
@@ -5229,7 +6292,7 @@ object S {
         "mediagen_tab_connection" to "连接",
         "mediagen_tab_auto" to "基础",
         "mediagen_tab_style" to "风格",
-        "mediagen_no_preset_hint" to "先在「连接」页新建配置档后再配置风格与增强。",
+        "mediagen_no_preset_hint" to "先在「基础」页新建配置档后再配置风格与增强。",
         "mediagen_no_match" to "无匹配项",
         "mediagen_lora_no_list" to "暂无 LoRA 列表，先在「连接」页点「连接」拉取；也可直接输入完整文件名后确认",
         "mediagen_lora_pick_hint" to "请从下拉列表中选择一个 LoRA（输入关键字过滤）",
@@ -5303,6 +6366,8 @@ object S {
         "plugins_uninstall_keep_data" to "保留插件已保存的私有数据（推荐）",
         "plugins_uninstall_confirm" to "确认卸载",
         "plugins_uninstall_done" to "已卸载 %1\$s",
+    )
+    private fun fallbackZhChunk5(): Map<String, String> = mapOf(
         "plugins_uninstall_failed" to "卸载失败：%1\$s",
         "plugins_cancel" to "取消",
         "plugins_save_profile_title" to "另存为新配置方案",
@@ -5435,6 +6500,90 @@ object S {
         "settings_language_system" to "跟随系统",
         "settings_wechat_title" to "使用微信",
         "settings_wechat_subtitle" to "关闭后，聊天上下文不包含任何微信内容，微信页面不可用。",
+        "setscreen_title_tts" to "TTS 语音",
+        "tts_entry_title" to "TTS 语音",
+        "tts_entry_summary_off" to "未开启",
+        "tts_entry_summary_disconnected" to "未连接",
+        "tts_entry_summary_connected" to "已开启 · 已连接 %1\$d 个音色",
+        "tts_switch_title" to "开启 TTS 语音",
+        "tts_switch_desc" to "开启后，微信里的语音消息与视频通话台词可点击合成播放",
+        "tts_provider_header" to "TTS 服务商",
+        "tts_provider_local" to "本地 IndexTTS",
+        "tts_provider_voxcpm2" to "VoxCPM2",
+        "tts_provider_soon" to "其他（暂未开放）",
+        "tts_install_header" to "部署本机服务 · %1\$s",
+        "tts_install_desc" to "在电脑上用 Claude Code、Codex 等 AI 工具执行安装提示词，即可自动安装 %1\$s 引擎并搭好 OpenAI 兼容服务（需要 NVIDIA 显卡，模型会下载到电脑上）。装完启动服务后回到这里点「连接」；手机与电脑在同一局域网时，服务器地址要填电脑的局域网 IP:端口（端口见上方默认地址）。",
+        "tts_install_hint" to "提示词较长，无需在手机上阅读；一键复制后粘贴到电脑上的 AI 对话中即可。",
+        "tts_install_copy" to "复制安装提示词",
+        "tts_install_copied" to "已复制安装提示词，粘贴到电脑上的 AI 助手即可",
+        "tts_install_copy_failed" to "读取安装提示词失败，请重试",
+        "tts_server_header" to "服务端",
+        "tts_server_url_label" to "服务器地址",
+        "tts_server_url_placeholder" to "http://127.0.0.1:8092",
+        "tts_server_url_help" to "填 http/https + 域名/IP + 端口，自动拼接 /v1/audio/voices 与 /v1/audio/speech",
+        "tts_api_key_label" to "API Key（可选）",
+        "tts_api_key_help" to "服务端未设置 API_KEY 时留空即可",
+        "tts_connect_button" to "连接",
+        "tts_connecting" to "连接中…",
+        "tts_connect_success" to "连接成功，获取到 %1\$d 个音色",
+        "tts_connect_empty" to "服务端 voices 目录没有 wav 音色文件",
+        "tts_connect_ok_title" to "连接成功",
+        "tts_connect_failed_title" to "连接失败",
+        "tts_emotion_header" to "情绪强度",
+        "tts_emotion_desc" to "控制朗读贴合文字情绪的程度；关闭会跳过文本情绪识别、合成更快，越高越贴情绪但音色还原度略降。",
+        "tts_emotion_off" to "关闭",
+        "tts_emotion_slight" to "轻微",
+        "tts_emotion_medium" to "适中",
+        "tts_emotion_strong" to "明显",
+        "tts_emotion_intense" to "强烈",
+        "tts_preview_header" to "试听",
+        "tts_favorites" to "收藏",
+        "tts_preview_voice_label" to "音色",
+        "tts_preview_voice_empty" to "先连接获取音色列表",
+        "tts_voices_count" to "可用音色（%1\$d）",
+        "tts_preview_text_label" to "试听文本",
+        "tts_preview_default_text" to "你好呀，今天过得怎么样？",
+        "tts_preview_button" to "试听",
+        "tts_preview_synthesizing" to "合成中…",
+        "tts_preview_playing" to "播放中…",
+        "tts_preview_need_voice" to "请先选择音色",
+        "tts_preview_need_text" to "试听文本不能为空",
+        "tts_error_network" to "连接失败：请确认 TTS 服务已启动（如 start_api.bat）以及地址/端口正确",
+        "tts_error_timeout" to "TTS 请求超时，请稍后再试",
+        "tts_error_auth" to "API Key 校验失败（401），请检查 TTS 设置里的 Key",
+        "tts_error_voice_missing" to "音色不存在（404），已刷新音色列表，请重新选择",
+        "tts_error_loading" to "TTS 模型仍在加载（503），请稍后再试",
+        "tts_error_bad_request" to "请求参数有误：%1\$s",
+        "tts_error_server" to "TTS 服务端错误：%1\$s",
+        "tts_error_empty_audio" to "服务端返回了空音频",
+        "tts_error_empty_text" to "没有可朗读的文字",
+        "tts_error_not_connected" to "TTS 语音未开启或未连接",
+        "tts_error_unknown" to "语音合成失败：%1\$s",
+        "tts_not_ready_contact" to "请先在 设置 → TTS 语音 中开启并连接服务",
+        "tts_voice_play_cd" to "朗读",
+        "wx_tts_settings" to "语音设置",
+        "wx_tts_settings_hint" to "为该联系人绑定朗读音色",
+        "wx_tts_voice_placeholder" to "选择音色",
+        "wx_tts_preview_text" to "试听文本",
+        "wx_tts_preview_button" to "试听",
+        "wx_tts_no_voice" to "请先选择音色",
+        "wx_tts_preview_hint" to "试听结果按 联系人 + 音色 + 参数 + 文本 缓存，未改时重复试听不再请求服务端；本页改动点右上角「保存」后生效",
+        "tts_voxcpm2_params_header" to "VoxCPM2 语音参数",
+        "tts_cfg_header" to "风格贴合强度（cfg）",
+        "tts_cfg_desc" to "控制对括号风格指令（如「(轻快带笑)」）和参考音色的贴合强度，默认 2.0。过高（超过 3）可能出现伪影或破音，过低（低于 1）则括号指令几乎不被理会；想要更强的情绪张力可试 2.5~3.0，追求音色还原度可试 1.5~2.0。",
+        "tts_timesteps_header" to "合成精细度（steps）",
+        "tts_timesteps_desc" to "合成时的迭代步数：越多音质越细腻、合成越慢（耗时近似正比），默认 10 是质量与速度的平衡点。想提速可降到 6~8（音质略降），追求音质可升到 15~20；实时对话不建议盲目加大。",
+        "tts_value_is_default" to "（默认）",
+        "tts_cfg_hint_high" to "当前值偏高：可能出现伪影或破音，建议回落到 3 以内",
+        "tts_cfg_hint_low" to "当前值偏低：括号风格指令可能基本被忽略",
+        "tts_cfg_hint_mid" to "越高越贴括号指令的情绪张力，越低越贴参考音色",
+        "tts_timesteps_hint_high" to "当前步数偏多：音质更细腻，但合成明显变慢",
+        "tts_timesteps_hint_low" to "当前步数偏少：合成更快，音质略降",
+        "tts_timesteps_hint_mid" to "10 是质量与速度的平衡点，实时对话不建议盲目加大",
+        "wx_tts_params_hint" to "以上参数仅对该联系人生效（不随 App 设置联动），点右上角「保存」后落档",
+        "tts_settings_read_error" to "无法读取语音设置。原有设置已保留，请重试。",
+        "tts_settings_save_error" to "语音设置保存失败，请重试。",
+        "tts_retry" to "重试",
         "nav_tab_wechat" to "微信",
         "wx_tab_chats" to "微信",
         "wx_tab_contacts" to "通讯录",
@@ -5445,8 +6594,6 @@ object S {
         "wx_more" to "更多",
         "wx_menu_delete_chat" to "删除该聊天",
         "wx_delete_chat_confirm" to "将删除「%1\$s」的全部聊天记录，联系人会保留。",
-        "wx_voice_unsupported" to "这部手机不支持语音输入，请用键盘打字",
-        "wx_plus_unsupported" to "暂时只能发送文字和表情",
         "wx_empty_chats" to "还没有聊天，去通讯录添加联系人吧",
         "wx_chat_unnamed" to "未命名",
         "wx_preview_image" to "[图片]",
@@ -5484,8 +6631,7 @@ object S {
         "wx_time_set_manually" to "手动设置时间",
         "wx_time_resync" to "重新同步",
         "wx_time_dialog_title" to "设置微信时间",
-        "wx_time_dialog_invalid" to "时间格式不对，按「年-月-日 时:分」填写，例如 2026-12-05 23:20",
-        "wx_time_dialog_note" to "正文下次给出时间时会以正文为准，微信时间可能回拨。",
+        "wx_time_dialog_note" to "保存后：微信时间更新，并把这一时间写进正文最近一条 AI 回复末尾的时间标签（没有 AI 回复时只改时钟）。正文下次给出时间时会以正文为准，可能回拨。",
         "wx_time_unsynced_hint" to "微信时间未同步，点此手动设置",
         "wx_time_input_disabled" to "时间未同步，暂时不能发消息",
         "wx_pending_bar" to "已发送 %1\$d 条消息，尚未回复",
@@ -5506,12 +6652,9 @@ object S {
         "wx_menu_ai_contacts" to "AI 生成联系人",
         "wx_me_ai_contacts_desc" to "从勾选的世界书里提取主要角色",
         "wx_ai_intro" to "根据「世界书设置」里勾选的条目和剧情背景，提取主要角色生成联系人。想调整结果，改「提示词设置」里的 AI 联系人生成提示词。",
-        "wx_ai_existing" to "已有 %1\$d 个 AI 生成的联系人",
         "wx_ai_no_worlds" to "还没有勾选世界书条目。AI 联系人按「世界书设置」里勾选的条目生成，先去勾选。",
         "wx_ai_go_worlds" to "去选择世界书",
-        "wx_ai_generating" to "正在分析世界书并生成联系人…",
-        "wx_ai_regenerate" to "重新生成",
-        "wx_ai_replace_confirm" to "重新生成会替换现有的 %1\$d 个 AI 联系人：不再出现的联系人连同它的聊天记录会被删除，手动添加的联系人和重新生成的联系人的聊天记录不受影响。",
+        "wx_ai_generating" to "正在生成联系人…",
         "wx_ai_done" to "已生成，通讯录共 %1\$d 个联系人",
         "wx_close" to "关闭",
         "wx_menu_new_group" to "发起群聊",
@@ -5525,6 +6668,8 @@ object S {
         "wx_field_persona" to "人设简介",
         "wx_gender_unknown" to "未知",
         "wx_gender_male" to "男",
+    )
+    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_gender_female" to "女",
         "wx_save" to "保存",
         "wx_saved" to "已保存",
@@ -5569,9 +6714,9 @@ object S {
         "wx_prompt_ai_contacts_label" to "AI 联系人生成提示词",
         "wx_prompt_slots_note" to "每个提示词在选择单里选要用哪一版：内置的档位版本只读、随版本更新；要用自己的，点「复制」在当前这版上改，或点「新增」从头写。改动立即生效",
         "wx_prompt_tier_section" to "内容版本",
-        "wx_prompt_tier_hint" to "一键把单聊、群聊、正文、朋友圈一起换成这一版（正在用的自定义提示词会被换下、不会被删除）；也可以在下面每格的选择框里单独选。",
+        "wx_prompt_tier_hint" to "一键把单聊、群聊、正文、朋友圈、视频通话一起换成这一版（正在用的自定义提示词会被换下、不会被删除；视频通话只有文字版和生图版）；也可以在下面每格的选择框里单独选。",
         "wx_prompt_tier_text" to "文字版",
-        "wx_prompt_tier_text_note" to "不配图不配视频",
+        "wx_prompt_tier_text_note" to "不配图不配视频（可视频通话，无画面）",
         "wx_prompt_tier_image" to "生图版",
         "wx_prompt_tier_image_note" to "可以发图片",
         "wx_prompt_tier_video" to "视频版",
@@ -5589,7 +6734,7 @@ object S {
         "wx_prompt_preset_delete_title" to "删除「%1\$s」？",
         "wx_prompt_preset_delete_text" to "这一版会被删除，这个提示词改回「默认」。删除立即生效",
         "wx_prompt_story_label" to "正文微信提示词（写在正文里的微信回复）",
-        "wx_prompt_inject_max" to "注入正文的每个对话最大条数",
+        "wx_prompt_inject_max" to "注入私聊条数",
         "wx_prompt_inject_hint" to "正文每次请求都会带上「正文微信提示词」和微信里各对话的最近记录，让正文知道微信里聊到了哪里。条数越多越完整，也越占 token。",
         "wx_prompt_inject_size" to "正文微信注入约 %1\$d tokens",
         "wx_prompt_inject_budget" to "正文微信注入约 %1\$d tokens（世界书预算 %2\$d）",
@@ -5601,19 +6746,17 @@ object S {
         "wx_worlds_empty" to "没有世界书",
         "wx_worlds_search_empty" to "没有匹配的世界书",
         "wx_worlds_linked_badge" to "角色卡关联",
-        "wx_worlds_over_limit_title" to "常驻内容超出上限",
-        "wx_worlds_over_limit_body" to "勾选条目的常驻内容合计 %1\$d 字，超过上限 %2\$d 字。生成时会从上限处截断，超出部分不会带上；可取消勾选部分条目，或调大下面的字数上限。",
+        "wx_worlds_over_limit_title" to "勾选内容超出上限",
+        "wx_worlds_over_limit_body" to "勾选条目合计 %1\$d 字，超过上限 %2\$d 字。生成时会从上限处截断，超出部分不会带上；可取消勾选部分条目，或调大下面的字数上限。",
         "wx_worlds_over_limit_ok" to "知道了",
         "wx_worlds_pick_entries" to "选择条目",
-        "wx_worlds_entries_summary" to "微信里生效 %1\$d / %2\$d 条，其中常驻 %3\$d 字",
+        "wx_worlds_entries_summary" to "微信里生效 %1\$d / %2\$d 条，共 %3\$d 字",
         "wx_world_entry_untitled" to "（无标题）",
         "wx_world_entry_constant" to "常驻",
         "wx_world_entry_keyed" to "关键词触发",
         "wx_world_entry_disabled" to "世界书里已停用",
-        "wx_worlds_always_on" to "常驻 %1\$d 字",
-        "wx_worlds_always_on_total" to "已选世界书的常驻内容合计 %1\$d 字",
         "wx_worlds_budget_label" to "世界书字数上限",
-        "wx_worlds_budget_hint" to "常驻条目每次请求都会带上；关键词条目只在聊天记录提到关键词时带上；超出上限时按条目优先级从高到低保留。填 0 表示不限制",
+        "wx_worlds_budget_hint" to "「条目全部注入」开着时勾选的条目每次请求都带上，世界书里停用的条目也可勾选；关掉后常驻条目仍每次带上，关键词条目要正文命中才带上。超出上限时按条目优先级从高到低保留。填 0 表示不限制",
         "wx_story_include" to "携带剧情上下文",
         "wx_story_include_desc" to "手机聊天请求会附带最近楼层作为背景",
         "wx_story_floors" to "最近楼层数量",
@@ -5640,7 +6783,6 @@ object S {
         "wx_error_time_not_synced" to "微信时间还未同步，先回正文聊一轮或手动设置时间",
         "wx_story_unrouted" to "正文里有 %1\$d 段微信消息找不到对应的联系人或群聊，已跳过",
         "wx_contact_generate_user_turn" to "请按要求生成联系人。",
-        "wx_send_message" to "发消息",
         "wx_avatar_change" to "更换头像",
         "wx_avatar_crop" to "裁剪头像",
         "wx_contact_delete_confirm" to "将删除联系人「%1\$s」：聊天窗口和 TA 的朋友圈内容会一并删除。",
@@ -5664,10 +6806,10 @@ object S {
         "wx_moments_unrouted_like" to "「%1\$s」给 %2\$s 的点赞",
         "wx_moments_unrouted_comment" to "「%1\$s」在 %2\$s 下的评论",
         "wx_moments_no_interaction" to "这次没有产生新的互动，可以再试一次",
-        "wx_prompt_inject_max_moments" to "朋友圈注入条数上限",
+        "wx_prompt_inject_max_moments" to "注入朋友圈条数",
         "wx_prompt_inject_moments_hint" to "注入正文的朋友圈最多条数（1-200）；有待互动的动态不受限制",
         "wx_prompt_moments_vars" to "朋友圈提示词可用变量：{{user}}（你的昵称）、{{contacts}}（联系人）、{{moments}}（朋友圈现状）、{{now}}（当前时间）、{{lastRefresh}}（上次刷新朋友圈）",
-        "wx_settings_appearance" to "外观",
+        "wx_settings_appearance" to "外观设置",
         "wx_theme_follow" to "跟随 App 主题",
         "wx_theme_follow_desc" to "微信页使用 App 当前配色的品牌色，明暗随 App 模式自动切换",
         "wx_theme_classic" to "经典微信",
@@ -5691,7 +6833,6 @@ object S {
         "wx_me_avatar_title" to "我的头像",
         "wx_me_avatar_upload" to "从相册选择",
         "wx_me_avatar_defaults" to "默认头像",
-        "wx_me_avatar_default_cd" to "默认头像 %1\$d",
         "wx_msg_multiselect" to "多选",
         "wx_multi_selected" to "已选 %1\$d 项",
         "wx_multi_delete_confirm" to "删除选中的 %1\$d 条消息？",
@@ -5704,11 +6845,11 @@ object S {
         "wx_inner_edit_hint" to "内心描写（选填，没说出口的话）",
         "wx_prompt_timetag_label" to "时间标签提醒",
         "wx_prompt_timetag_note" to "每次正文请求的最后一行都会注入这段提醒，要求模型的回复带 <CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime> 时间标签。内置文案只读，点「复制」改成自己的预设后可修改；不选预设时用内置文案。",
-        "wx_menu_ai_avatars" to "AI 生成头像",
+        "wx_menu_ai_avatars" to "AI 生成联系人头像",
         "wx_me_ai_avatars_desc" to "根据人设和世界书写外貌提示词，逐个生成头像",
         "wx_avatar_need_contacts" to "请先 AI 生成联系人",
         "wx_avatar_generating_progress" to "正在生成头像 %1\$d/%2\$d",
-        "wx_avatar_intro" to "根据联系人的人设、剧情与世界书写外貌提示词，再逐个生成头像。勾选的联系人会重写提示词并覆盖现有头像。",
+        "wx_avatar_intro" to "根据联系人的人设、剧情与世界书重写外貌提示词，再逐个生成头像。进入弹窗时每位联系人随机分配一个镜头（下方小字）；取消勾选再勾选会换一个镜头。",
         "wx_avatar_tag_has_prompt" to "已有提示词",
         "wx_avatar_tag_has_avatar" to "已有头像",
         "wx_avatar_tag_no_image" to "未出图",
@@ -5730,5 +6871,410 @@ object S {
         "wx_avatar_format_en" to "英文描述",
         "wx_avatar_format_tags" to "danbooru 标签",
         "wx_avatar_format_hint" to "切换写法只影响之后新写的提示词，已有的不变",
+        "wx_preview_none" to "暂无消息",
+        "wx_redpacket_pending" to "待领取",
+        "wx_redpacket_group_count" to "已领 %1\$d/%2\$d",
+        "wx_redpacket_group_done" to "已领完",
+        "wx_redpacket_detail_title" to "领取详情",
+        "wx_redpacket_nobody" to "还没人抢",
+        "wx_redpacket_best" to "（手气最佳）",
+        "wx_redpacket_claim_amount" to "%1\$s元",
+        "wx_redpacket_your_amount" to "你抢到 %1\$s",
+        "wx_redpacket_missed" to "手慢了，红包已被抢完",
+        "wx_sys_redpacket_group_claimed" to "你领取了%1\$s的红包，抢到 %2\$s",
+        "wx_sys_redpacket_missed" to "%1\$s的红包已被抢完，你手慢了",
+        "wx_typing_elapsed" to "已等待 %1\$d 秒",
+        "wx_reply_done_elapsed" to "已回复 · 耗时 %1\$d 秒",
+        "wx_menu_auto_hide_timer" to "回复完成后自动收起计时",
+        "wx_menu_tts_emotion" to "TTS 情绪：%1\$s",
+        "wx_time_ai_action" to "AI生成时间",
+        "wx_time_pick_date" to "日期",
+        "wx_time_pick_time" to "时间",
+        "wx_time_wheel_hour" to "时",
+        "wx_time_wheel_minute" to "分",
+        "wx_time_write_failed" to "时间标签写回正文失败：会话不在前台或正在生成",
+        "wx_time_ai_failed" to "AI生成时间失败：%1\$s",
+        "wx_time_ai_no_floor" to "正文还没有 AI 回复（连开场白都没有）",
+        "wx_time_ai_request_failed" to "请求失败（%1\$s）",
+        "wx_time_ai_unparseable" to "模型没有返回有效的时间标签",
+        "wx_time_ai_implausible" to "推断的时间（%1\$s）早于剧情已知时间",
+        "wx_ai_mode_prompt" to "已有 %1\$d 个联系人，请选择生成方式：",
+        "wx_ai_mode_append" to "增量添加",
+        "wx_ai_mode_append_desc" to "保留现有联系人，只追加 AI 新生成的联系人（同名不覆盖）",
+        "wx_ai_mode_replace" to "全量替换",
+        "wx_ai_mode_replace_desc" to "清空全部现有联系人后按 AI 结果重新生成，相关聊天记录、朋友圈和攻略记录会一并删除",
+        "wx_avatar_contacts_busy" to "联系人生成中…",
+        "wx_ai_inherit_title" to "检测到上一会话的联系人",
+        "wx_ai_inherit_text" to "上一个会话生成过 %1\$d 个联系人，可以直接继承它们的资料和头像，无需重新生成。",
+        "wx_ai_inherit" to "继承联系人",
+        "wx_ai_inherit_generate" to "AI 生成",
+        "wx_ai_inherit_done_title" to "继承完成",
+        "wx_ai_inherit_done" to "已继承 %1\$d 个联系人",
+        "wx_stop" to "停止",
+        "wx_api_custom_extra_body" to "附加请求体（JSON）",
+        "wx_api_custom_extra_body_hint" to "原样并入请求 body 末尾，可覆盖 temperature 等同名参数；留空或 JSON 非法则不发送。例如 {\"reasoning_effort\":\"low\"}",
+        "wx_gen_top_p" to "Top P",
+        "wx_gen_top_p_hint" to "核采样范围（0–1）。留空不发送 top_p，由服务端按默认值处理",
+        "wx_prompt_call_label" to "视频通话提示词",
+        "wx_preset_mode_switch" to "强力破限模式",
+        "wx_preset_mode_switch_hint" to "给设防严的模型（如 Gemini）叠一层破限预设：开启后微信里的聊天回复（私聊/群聊/视频通话）和 AI 代发改用下面选好的预设，关闭即恢复原样。从下方选一个已有预设，再选择要启用的条目；微信里存的是独立副本，这里的条目开关与主设置里的预设互不影响",
+        "wx_preset_mode_choose_preset" to "选择预设…",
+        "wx_preset_mode_current" to "当前：%1\$s",
+        "wx_preset_mode_none" to "未选择预设，开启后聊天回复会报错",
+        "wx_preset_mode_choose_entries" to "选择条目…",
+        "wx_preset_mode_entries_count" to "已启用 %1\$d/%2\$d",
+        "wx_preset_mode_picker_title" to "选择预设",
+        "wx_preset_mode_picker_empty" to "主预设库里还没有 OpenAI 分类的预设，请先到主设置 → 预设导入或新建",
+        "wx_preset_mode_picker_hint" to "需要新建、导入或编辑预设，请到主设置 → 预设",
+        "wx_preset_mode_select_ok" to "已选择「%1\$s」，聊天回复将走该预设",
+        "wx_preset_mode_select_fail" to "预设读取失败，请重试",
+        "wx_preset_mode_entries_title" to "选择条目",
+        "wx_preset_mode_entries_note" to "这里是微信专用副本的条目开关，只影响微信破限请求，不会改动主设置里的预设和正文聊天；重新选择预设会以主库最新内容覆盖副本（同一预设保留已调好的开关）",
+        "wx_preset_mode_entries_empty" to "这份预设里没有可选条目",
+        "wx_prompt_inject_max_group" to "注入群聊条数",
+        "wx_worlds_inject_all" to "条目全部注入",
+        "wx_worlds_inject_all_hint" to "开：勾选的条目不看关键词，每次请求全部带上。关：常驻条目必带，关键词条目要正文最近的消息命中关键词才带上；没有正文会话时只剩常驻条目。",
+        "wx_world_entry_view_cd" to "查看内容",
+        "wx_worlds_picked_chars" to "已生效 %1\$d 字",
+        "wx_worlds_picked_total" to "已选世界书已生效内容合计 %1\$d 字",
+        "wx_error_preset_mode_unreadable" to "强力破限模式的预设读不出（未选择或副本损坏），请重新选择，或在微信「提示词」设置里关闭强力破限模式",
+        "wx_avatar_pose_this" to "本次镜头：%1\$s",
+        "wx_avatar_pose_closeup_front" to "正面近景特写",
+        "wx_avatar_pose_closeup_side" to "侧面近景特写",
+        "wx_avatar_pose_half_front" to "正面半身",
+        "wx_avatar_pose_half_side" to "侧面半身",
+        "wx_rel_title" to "攻略进度",
+        "wx_rel_overview_title" to "攻略总览",
+        "wx_rel_overview_entry" to "攻略总览",
+        "wx_rel_entry" to "攻略进度",
+        "wx_rel_unanalyzed" to "未分析",
+        "wx_rel_progress" to "攻略进度",
+        "wx_rel_body" to "身",
+        "wx_rel_heart" to "心",
+        "wx_rel_complete_badge" to "已攻略",
+        "wx_rel_dims" to "分项",
+        "wx_rel_dim_trust" to "信任",
+        "wx_rel_dim_affection" to "动情",
+        "wx_rel_dim_intimacy" to "亲密",
+        "wx_rel_dim_devotion" to "独占",
+        "wx_rel_milestones" to "纪念日",
+        "wx_rel_milestones_empty" to "还没有够格的纪念日：第一次见面、表白这类改变关系的事件才会记在这里",
+        "wx_rel_empty_hint" to "AI 会读你和 TA 的聊天记录与正文剧情，生成攻略进度与纪念日。只给你看，不会进入对话上下文。",
+        "wx_rel_start" to "开始分析",
+        "wx_rel_reanalyze" to "重新分析",
+        "wx_rel_analyzing" to "正在翻聊天记录…",
+        "wx_rel_reanalyzing" to "正在重新分析…",
+        "wx_rel_stale" to "有新进展，结果可能过时",
+        "wx_rel_menu_clear" to "清除分析",
+        "wx_rel_clear_confirm" to "清除「%1\$s」的攻略分析？之后可以重新分析。",
+        "wx_rel_basis" to "基于 %1\$s 的 %2\$d 条聊天 · 正文提到 %3\$d 层",
+        "wx_rel_basis_no_story" to "基于 %1\$s 的 %2\$d 条聊天",
+        "wx_rel_overview_summary" to "已攻略 %1\$d / %2\$d 人 · %3\$d 人未分析",
+    )
+    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
+        "wx_rel_ms_meet" to "初遇",
+        "wx_rel_ms_chat" to "第一次联系",
+        "wx_rel_ms_date" to "约会",
+        "wx_rel_ms_gift" to "送礼",
+        "wx_rel_ms_kiss" to "亲吻",
+        "wx_rel_ms_night" to "同房",
+        "wx_rel_ms_confess" to "表白",
+        "wx_rel_ms_fight" to "争执",
+        "wx_rel_ms_promise" to "承诺",
+        "wx_rel_ms_other" to "纪念",
+        "wx_rel_ms_no_time" to "时间不详",
+        "wx_rel_source_wechat" to "来自微信",
+        "wx_rel_source_story" to "来自正文",
+        "wx_rel_user_turn" to "请按规则输出分析结果。",
+        "wx_rel_error_parse" to "分析结果解析失败，请重试",
+        "wx_rel_error_no_chat" to "没有找到这个联系人的聊天",
+        "wx_rel_settings_title" to "攻略分析设置",
+        "wx_rel_auto_mode" to "自动分析",
+        "wx_rel_auto_manual" to "手动",
+        "wx_rel_auto_floors" to "每 N 层自动分析",
+        "wx_rel_auto_floors_hint" to "正文每新增 N 层，自动重新分析已分析过的联系人",
+        "wx_rel_auto_floors_value" to "每 %1\$d 层",
+        "wx_rel_chat_limit" to "单聊注入条数",
+        "wx_rel_group_limit" to "群聊注入条数",
+        "wx_rel_moments_limit" to "朋友圈足迹条数",
+        "wx_rel_temperature" to "分析温度",
+        "wx_rel_milestone_replace" to "纪念日全量替换",
+        "wx_rel_milestone_replace_hint" to "关 = 注入已有纪念日，AI 只输出增量，不删除现有条目；开 = 不注入，AI 输出全部并替换",
+        "wx_rel_follow_story_hint" to "正文范围跟随「我」页的剧情上下文设置（层数 / 标签过滤）",
+        "wx_rel_preview" to "上下文预览",
+        "wx_rel_preview_story" to "正文",
+        "wx_rel_preview_world" to "世界书",
+        "wx_rel_preview_wechat" to "微信内容",
+        "wx_rel_preview_chars" to "%1\$d 字",
+        "wx_rel_logs" to "分析记录",
+        "wx_rel_logs_empty" to "还没有分析记录",
+        "wx_rel_log_manual" to "手动",
+        "wx_rel_log_auto" to "自动",
+        "wx_rel_log_ok" to "成功",
+        "wx_rel_log_fail" to "失败",
+        "wx_rel_select" to "选择",
+        "wx_rel_batch_analyze" to "分析 %1\$d 人",
+        "wx_rel_batch_analyze_confirm" to "继续分析",
+        "wx_rel_batch_max" to "一次最多分析 %1\$d 人",
+        "wx_rel_batch_running" to "正在批量分析…",
+        "wx_rel_batch_partial" to "批量完成：成功 %1\$d 人，失败 %2\$d 人",
+        "wx_rel_batch_male_confirm" to "勾选的联系人里有男性：%1\$s。确定要一并分析吗？",
+        "wx_rel_batch_missing" to "没有解析出 TA 的结果",
+        "wx_rel_filter_male" to "过滤男性",
+        "wx_rel_filter_male_hint" to "开 = 总览不展示男性联系人，顶部统计也不计入；关 = 全部展示",
+        "wx_plus_redpacket" to "红包",
+        "wx_plus_transfer" to "转账",
+        "wx_plus_ai_compose" to "AI 代发",
+        "wx_plus_regenerate" to "重新生成",
+        "wx_redpacket_send_title" to "发红包",
+        "wx_redpacket_amount_hint" to "输入金额",
+        "wx_redpacket_count_hint" to "份数（最多 %1\$s）",
+        "wx_redpacket_note_default" to "恭喜发财，大吉大利",
+        "wx_redpacket_send" to "塞钱进红包",
+        "wx_transfer_send_title" to "转账",
+        "wx_transfer_amount_hint" to "输入转账金额",
+        "wx_transfer_note_hint" to "转账说明（选填）",
+        "wx_transfer_pick_recipient" to "选择收款人",
+        "wx_transfer_send" to "确认转账",
+        "wx_compose_title" to "AI 代发",
+        "wx_compose_hint" to "例：生成一张我的证明自拍照发给对方，顺便回复两句",
+        "wx_compose_note" to "生成的消息会直接发出，发出后可长按编辑或删除；之后再点「生成回复」让对方回应。",
+        "wx_compose_run" to "生成",
+        "wx_compose_running" to "正在代写…",
+        "wx_compose_none" to "没有生成可发送的消息",
+        "wx_compose_dropped" to "%1\$d 条没发出：%2\$s",
+        "wx_compose_drop_not_me" to "替对方写了消息",
+        "wx_compose_drop_amount" to "金额无效",
+        "wx_compose_drop_balance" to "零钱不足",
+        "wx_compose_drop_no_wallet" to "钱包未初始化",
+        "wx_prompt_proxy_send_label" to "AI 代发",
+        "wx_error_amount_invalid" to "金额格式不对",
+        "wx_error_insufficient" to "零钱不足（当前 %1\$s）",
+        "wx_error_wallet_not_initialized" to "钱包还没初始化，先到「我」页钱包里建账再发红包/转账",
+        "wx_error_redpacket_split" to "金额太小，不够拆 %1\$s 份（每份至少 0.01 元）",
+        "wx_wallet_balance_short" to "零钱 %1\$s",
+        "wx_wallet_not_initialized" to "钱包未初始化，先到「我」页钱包建账再发",
+        "wx_error_compose_empty" to "指令是空的",
+        "wx_compose_user_turn" to "【代发指令】",
+        "wx_wallet_entry" to "钱包",
+        "wx_wallet_entry_uninit" to "资产未初始化",
+        "wx_wallet_title" to "钱包",
+        "wx_wallet_balance" to "零钱",
+        "wx_wallet_total_assets" to "总资产",
+        "wx_wallet_debt" to "负债",
+        "wx_wallet_init" to "AI 初始化",
+        "wx_wallet_reinit" to "重新初始化",
+        "wx_wallet_reinit_confirm" to "重新初始化会替换零钱、总资产、负债和历史明细；之后的红包、转账记录保留。",
+        "wx_wallet_init_running" to "正在初始化…",
+        "wx_wallet_manual_note" to "零钱随红包、转账自动增减；手动修改只调整基数。",
+        "wx_wallet_ledger" to "收支明细",
+        "wx_wallet_empty" to "还没有资产信息，点上面的 AI 初始化。",
+        "wx_wallet_edit_title" to "修改%1\$s",
+        "wx_wallet_user_turn" to "请按规则建立资产档案。",
+        "wx_wallet_error_parse" to "资产信息解析失败",
+        "wx_wallet_no_time" to "更早",
+        "wx_wallet_in_redpacket" to "收到红包",
+        "wx_wallet_out_redpacket" to "发出红包",
+        "wx_wallet_pending_redpacket" to "待领取的红包",
+        "wx_wallet_in_transfer" to "收到转账",
+        "wx_wallet_returned_transfer" to "已退回的转账",
+        "wx_wallet_pending_transfer" to "待收款的转账",
+        "wx_wallet_out_transfer" to "转账",
+        "wx_wallet_out_transfer_to" to "转账给 %1\$s",
+        "wx_settings_inject" to "微信上下文",
+        "wx_inject_moments_section" to "朋友圈",
+        "wx_inject_single_section" to "私聊",
+        "wx_inject_single_window" to "私聊聊天窗口",
+        "wx_inject_single_window_hint" to "私聊回复和 AI 代发共用的聊天记录条数，超出留最新的（1-2000）。",
+        "wx_inject_group_section" to "群聊",
+        "wx_inject_group_window" to "群聊聊天窗口",
+        "wx_inject_group_window_hint" to "群聊回复和 AI 代发共用的聊天记录条数，超出留最新的（1–2000）。",
+        "wx_inject_moments_window" to "朋友圈记录时间范围",
+        "wx_inject_moments_window_hint" to "朋友圈刷新和互动会带上各窗口距微信当前时间这个范围内的聊天记录：先按时间过滤，再按每窗口条数截断。",
+        "wx_inject_time_unlimited" to "不限",
+        "wx_inject_time_days" to "%1\$d 天",
+        "wx_inject_time_hours" to "%1\$d 小时",
+        "wx_inject_time_days_hours" to "%1\$d 天 %2\$d 小时",
+        "wx_inject_moments_limit" to "每个聊天窗口条数",
+        "wx_inject_moments_limit_hint" to "每个窗口注入的最大记录条数（1–2000）。",
+        "wx_inject_story_section" to "微信 → 正文",
+        "wx_inject_story_window" to "注入记录时间范围",
+        "wx_inject_story_window_hint" to "正文请求里注入的聊天记录和朋友圈只导入距微信当前时间这个范围内的内容，范围外的不带（私聊、群聊、朋友圈共用）；先按时间过滤，再按上面条数截断。选「不限」则不过滤时间。默认最近 3 天。",
+        "wx_inject_done" to "完成",
+        "wx_api_profile_label" to "配置",
+        "wx_api_profile_add" to "新建配置",
+        "wx_api_profile_name" to "配置名称",
+        "wx_api_profile_default" to "配置 %1\$d",
+        "wx_api_profile_delete" to "删除此配置",
+        "wx_api_profile_none" to "未创建配置",
+        "wx_api_profile_deleted" to "已删除配置",
+        "wx_inject_peer_section" to "TA 所在的群聊（群聊 → 私聊）",
+        "wx_inject_peer_window" to "时间范围",
+        "wx_inject_peer_window_hint" to "私聊请求里「TA 参加的群聊记录」只导入距微信当前时间这个范围内的消息，范围外的不带；选「不限」则不过滤时间。默认最近 2 天（48 小时）",
+        "wx_inject_peer_limit" to "每个群注入条数",
+        "wx_inject_peer_limit_hint" to "每个群最多带最近的这么多条消息；0 = 私聊不带群聊记录",
+        "wx_inject_peer_chats" to "最多注入群数",
+        "wx_inject_peer_chats_hint" to "按最近一条消息时间取最近的这么多群",
+        "wx_inject_peer_budget" to "群聊总字符预算",
+        "wx_inject_peer_budget_hint" to "整块群聊记录的字符上限，超出先丢最久没动静的整群；0 = 不限",
+        "wx_inject_member_section" to "群内成员的私聊（私聊 → 群聊）",
+        "wx_inject_member_window" to "时间范围",
+        "wx_inject_member_window_hint" to "群聊请求里「群成员与用户的私聊记录」只导入距微信当前时间这个范围内的消息，范围外的不带；选「不限」则不过滤时间。默认最近 2 天（48 小时）",
+        "wx_inject_member_limit" to "每个私聊注入条数",
+        "wx_inject_member_limit_hint" to "群里每位成员与用户的私聊各带最近的这么多条消息；0 = 群聊不带这块。私聊内容只有当事双方知道，块头已写明不要在群里复述",
+        "wx_inject_media_section" to "图片 / 视频提示词",
+        "wx_inject_media_switch" to "只保留最近几条的完整提示词",
+        "wx_inject_media_switch_hint" to "打开后，聊天记录和朋友圈里的图片 / 视频只保留最近几条的完整提示词，更早的只留开头一小段，节省 token；关闭则全部保留完整提示词。",
+        "wx_inject_media_count" to "完整提示词条数",
+        "wx_inject_media_count_hint" to "每个聊天窗口（本窗口、注入的群聊 / 私聊、朋友圈动态）各自保留最近这么多条完整提示词，图片和视频一起算（1–50）。默认 3。",
+        "wx_call_missed" to "未接来电",
+        "wx_call_duration" to "通话时长 %1\$s",
+        "wx_plus_video_call" to "视频通话",
+        "wx_call_dialing" to "等待对方接听…",
+        "wx_call_incoming" to "邀请你视频通话",
+        "wx_call_accept" to "接听",
+        "wx_call_decline" to "拒绝",
+        "wx_call_hangup" to "挂断",
+        "wx_call_ended" to "通话已结束",
+        "wx_call_input_hint" to "说点什么…",
+        "wx_call_close" to "关闭",
+        "wx_call_minimize" to "最小化",
+        "wx_call_mini_hint" to "点按恢复",
+        "wx_call_chat_locked" to "视频通话进行中，请先挂断后再发送消息",
+        "wx_call_view" to "查看通话",
+        "wx_media_library_title" to "媒体库",
+        "wx_media_library_entry_desc" to "%1\$d 张图片 · %2\$d 个视频",
+        "wx_media_library_stats" to "%1\$d 张图片 · %2\$d 个视频 · %3\$d 张头像",
+        "wx_media_library_tab_all" to "全部",
+        "wx_media_library_tab_story" to "正文",
+        "wx_media_library_tab_avatars" to "头像",
+        "wx_media_library_tab_private" to "私聊",
+        "wx_media_library_tab_groups" to "群聊",
+        "wx_media_library_tab_moments" to "朋友圈",
+        "wx_media_library_select" to "选择",
+        "wx_media_library_selected" to "已选 %1\$d 项",
+        "wx_media_library_select_all" to "全选",
+        "wx_media_library_deselect_all" to "取消全选",
+        "wx_media_library_delete_count" to "删除 %1\$d 项",
+        "wx_media_library_delete_confirm" to "选中的文件会被永久删除，聊天或朋友圈里原来的位置显示「已删除」。此操作不可恢复。",
+        "wx_media_library_delete_avatar_confirm" to "选中的头像文件会被永久删除。正在使用的头像被删后，会回退到角色卡或首字头像。此操作不可恢复。",
+        "wx_media_library_empty" to "这里还没有图片或视频",
+        "wx_media_library_current_session" to "当前会话",
+        "wx_media_library_other_session" to "其他会话 · %1\$s",
+        "wx_media_library_scanning" to "正在汇总其他会话的头像…",
+        "wx_media_library_avatar_original" to "原图",
+        "wx_media_library_me" to "我",
+        "wx_media_library_in_use" to "在用",
+        "wx_media_library_set_contact_avatar" to "设为联系人头像",
+        "wx_media_library_set_me_avatar" to "设为我的头像",
+        "wx_media_library_pick_contact" to "设为谁的头像",
+        "wx_media_library_pick_contact_empty" to "通讯录里还没有联系人",
+        "wx_media_library_avatar_saved" to "头像已更新",
+        "wx_media_library_view" to "查看",
+        "wx_media_library_count_summary" to "%1\$d 张图片 · %2\$d 个视频",
+        "wx_media_library_chat_media" to "聊天图片",
+        "wx_media_library_call_group" to "视频通话 · %1\$s",
+        "wx_media_library_today" to "今天",
+        "wx_media_library_yesterday" to "昨天",
+        "wx_media_deleted_image" to "该图片已删除",
+        "wx_media_deleted_video" to "该视频已删除",
+        "wx_voice_compose_title" to "发送语音",
+        "wx_voice_compose_hint" to "输入这段语音要说的话：发送后显示为语音条，点开可以看文字（「我」没有音色，不朗读）。",
+        "wx_voice_compose_placeholder" to "想说的话…",
+        "wx_voice_compose_duration" to "显示为 %1\$d 秒的语音条",
+        "wx_call_open_title" to "发起视频通话",
+        "wx_call_open_hint" to "可以先说第一句话：接通后由你开口，对方接着回应。留空则接通后对方先开口。",
+        "wx_call_open_placeholder" to "第一句话（可留空）",
+        "wx_call_open_direct" to "直接拨打",
+        "wx_call_open_with_text" to "带话发起",
+        "wx_call_speaking" to "对方正在说话…",
+        "wx_call_frame_pending" to "等待画面…",
+        "wx_call_menu_daynight" to "画面时段",
+        "wx_call_menu_daynight_auto" to "跟随微信时间",
+        "wx_call_menu_daynight_day" to "固定白天",
+        "wx_call_menu_daynight_night" to "固定夜晚",
+        "wx_call_menu_topic_cards" to "话题卡",
+        "wx_call_menu_actions" to "通话动作…",
+        "wx_call_act_poke_label" to "戳一戳",
+        "wx_call_act_closeup_label" to "凑近",
+        "wx_call_act_closeup_text" to "（把脸凑近镜头）",
+        "wx_call_act_silent_label" to "沉默",
+        "wx_call_act_silent_text" to "（没说话，安静地看着你）",
+        "wx_call_fx_poked" to "戳了戳",
+        "wx_call_act_chip_count" to "%1\$s ×%2\$d",
+        "wx_call_act_editor_title" to "通话动作",
+        "wx_call_act_editor_hint" to "动作会把句子作为你的消息发进通话，下一轮 AI 会看到；句子不用输入括号，保存时自动补上。可增删改、排序，恢复默认回内置动作。",
+        "wx_call_act_add" to "添加动作",
+        "wx_call_act_restore" to "恢复默认",
+        "wx_call_act_field_label" to "名称",
+        "wx_call_act_field_text" to "句子",
+        "wx_call_act_field_emoji" to "表情",
+        "wx_call_act_move_up" to "上移",
+        "wx_call_act_move_down" to "下移",
+        "wx_call_act_delete" to "删除动作",
+        "wx_contact_set_profile" to "设置朋友资料",
+        "wx_contact_delete_menu" to "删除联系人",
+        "wx_profile_section_basic" to "基本信息",
+        "wx_profile_section_avatar_prompt" to "AI 头像提示词",
+        "wx_field_nickname_required" to "必填",
+        "wx_field_remark_hint" to "只在自己这边显示",
+        "wx_field_relation_hint" to "如：同事、大学室友",
+        "wx_field_persona_hint" to "性格、说话风格、与 TA 的来历等，AI 会按它来扮演",
+        "wx_tts_voice_label" to "音色",
+        "wx_profile_discard_title" to "放弃修改？",
+        "wx_profile_discard_text" to "有还没保存的修改，离开后会丢失。",
+        "wx_discard" to "放弃",
+        "wx_profile_keep_editing" to "继续编辑",
+        "wx_call_summary_lines" to "%1\$d 句对话",
+        "wx_menu_tts_voice_params" to "语音参数",
+        "wx_call_act_mic_off" to "（%1\$s关掉了麦克风——你听不见%1\$s说话了，只能看到画面和动作）",
+        "wx_call_act_mic_on" to "（%1\$s重新打开了麦克风，现在能听见%1\$s说话了）",
+        "wx_call_act_cam_rear" to "（%1\$s切换到了后置摄像头，然后镜头对准：%2\$s）",
+        "wx_call_act_cam_rear_default" to "周围的环境",
+        "wx_call_act_cam_front" to "（%1\$s把摄像头转了回来，重新对着自己）",
+        "wx_call_act_screenshot" to "（%1\$s截屏了你当前的画面）",
+        "wx_call_act_cover_on" to "（%1\$s用手挡住了摄像头——你看到的画面黑了，只能听见声音）",
+        "wx_call_act_cover_off" to "（%1\$s把手移开，摄像头重新亮了起来）",
+        "wx_call_muted_hint" to "已闭麦，发不了文字",
+        "wx_call_tool_mute" to "闭麦",
+        "wx_call_tool_rear" to "切后置镜头",
+        "wx_call_tool_shot" to "截屏",
+        "wx_call_tool_cover" to "遮挡镜头",
+        "wx_call_tool_lens" to "透视放大镜",
+        "wx_call_tools_collapse" to "收起工具栏",
+        "wx_call_tools_expand" to "展开工具栏",
+        "wx_call_hold_xray" to "按住查看整屏透视",
+        "wx_call_rear_title" to "切换后置摄像头对准什么？",
+        "wx_call_rear_hint" to "留空按「周围的环境」处理",
+        "wx_call_rear_confirm" to "切到后置",
+        "wx_call_rear_back" to "切回前置",
+        "wx_call_lens_exit" to "退出透视",
+        "wx_call_lens_empty" to "这一帧没有透视画面",
+        "wx_call_xray_once_desc" to "透视开关",
+        "wx_call_prop_title" to "道具",
+        "wx_call_prop_hammer" to "大锤",
+        "wx_call_prop_splash" to "水枪",
+        "wx_call_prop_lips" to "口红印",
+        "wx_call_menu_eye" to "透视按钮",
+        "wx_call_menu_dark_ui" to "深色界面",
+        "wx_call_xray_on_hint" to "透视已开启——之后每轮 AI 都会出一张透视画面，再点一下关闭",
+        "wx_call_xray_off_hint" to "透视已关",
+        "wx_call_act_heart_label" to "爱心",
+        "wx_tts_auto_generate" to "回复后自动生成语音",
+        "wx_tts_auto_generate_hint" to "每次回复后自动逐条合成新语音消息（含视频通话台词），点开即可播放；手动点的语音排到正在生成的那条之后优先合成。",
+        "wx_tts_auto_play" to "生成完自动播放",
+        "wx_tts_auto_play_hint" to "配合「回复后自动生成语音」：自动合成的语音完成后自动播放一次，默认关闭。",
+        "wx_call_menu_background_pick" to "更换通话背景图",
+        "wx_call_menu_background_reset" to "恢复默认背景",
+        "wx_call_tier_text_note" to "无画面（语音通话）",
+        "wx_call_tier_image_note" to "画面由生图生成",
+        "wx_call_lens_circle" to "显示或隐藏圆透镜",
+        "wx_call_snapshot_readonly" to "只读快照，无法发送消息",
+        "wx_profile_key_failure" to "无法读写此配置的 API 密钥，请重试。",
+        "wx_media_delete_failure" to "部分媒体未能删除，已刷新媒体库。",
+    )
+    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
+        "wx_api_invalid_endpoint" to "请检查接口地址。模型列表和对话接口须使用相同的协议、主机和端口。",
+        "wx_api_models_unavailable" to "未能读取模型列表，请检查接口地址和模型列表路径。",
     )
 }

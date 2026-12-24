@@ -23,8 +23,18 @@ class RepositoryChecks(unittest.TestCase):
         for path in ("debug.APK", "app/build/dump.txt", "config/.env.production",
                      "private/store.jks", "signing.properties", "dist/test.zip"):
             self.assertTrue(repo.forbidden(path), path)
-        for path in ("config/.env.example", "app/build.gradle.kts", "CLAUDE.md"):
+        for path in ("config/.env.example", "app/build.gradle.kts", "AGENTS.md"):
             self.assertFalse(repo.forbidden(path), path)
+
+    def test_agent_rules_are_self_contained(self):
+        path = self.root / "AGENTS.md"
+        rules = "## 架构与界面\n## 数据与兼容性\n## 验证与审查\n## 渠道边界\n## 发布更新指南\n"
+        path.write_text(rules, encoding="utf-8")
+        repo.check_agent_rules()
+        for text in ("", rules + "[旧文件](.agent/verification.md)", rules + "[错误](#缺失)"):
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                repo.check_agent_rules()
 
     def test_baseline_allows_moved_lines_but_not_extra_occurrences(self):
         issue = '<issue id="Test" message="example"><location file="a.kt" line="1"/></issue>'

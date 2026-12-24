@@ -8,6 +8,7 @@ internal data class PanelSizeKey(
     val density: Float,
     val fontScale: Float,
     val theme: String,
+    val viewportHeightPx: Int? = null,
 )
 
 internal class ChatPanelSizes(private val isBusy: () -> Boolean = { false }) {

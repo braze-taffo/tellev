@@ -26,7 +26,7 @@ import app.tellev.core.guide.GuideKind
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.plugin.capabilities.*
-import app.tellev.feature.chat.ChatUiState
+import app.tellev.feature.chat.ChatViewModel
 import app.tellev.feature.creation.NativeCreationPage
 import app.tellev.feature.settings.NativeSettingsPage
 import app.tellev.feature.update.UpdateViewModel
@@ -35,11 +35,24 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.util.Base64
 
+/** Both the selected phone and a delegated host panel go through the live chat writer. */
+@Composable
+internal fun ConnectWechatStory(phone: WechatViewModel, chat: ChatViewModel) {
+    DisposableEffect(phone, chat) {
+        phone.storyFloorRewriter = chat::rewriteFloorText
+        phone.storyMediaDeleter = chat::detachLibraryRecords
+        onDispose {
+            phone.storyFloorRewriter = null
+            phone.storyMediaDeleter = null
+        }
+    }
+}
+
 /** Keep the system-owned controls out of the plugin WebView, including all secret fields. */
 @Composable
 internal fun PluginWindowHost(
     updates: UpdateViewModel,
-    chat: ChatUiState,
+    chatViewModel: ChatViewModel,
     recovery: Boolean,
     onNavigate: (String) -> Unit,
     onOpenGuide: (GuideKind) -> Unit,
@@ -96,8 +109,11 @@ internal fun PluginWindowHost(
                                         factory = WechatViewModelFactory(
                                             graph.dataStore, graph.phoneFor(ctx), graph.wechatSettingsStore,
                                             graph.wechatStore, graph.secretStore, enabled = graph.wechatEnabledFlow,
+                                            ttsRuntime = graph.ttsRuntime, ttsPlayer = graph.ttsPlayer,
                                             may = item::allows,
                                         ))
+                                    ConnectWechatStory(phone, chatViewModel)
+                                    val chat by chatViewModel.uiState.collectAsState()
                                     val accent by graph.themeAccentFlow.collectAsState()
                                     LaunchedEffect(chat.currentSession?.id, chat.selectedPersona) {
                                         phone.bindTo(chat.currentSession, chat.selectedPersona)

@@ -252,6 +252,33 @@ class PermissionParityTest {
         }
     }
 
+    @Test fun voicePanelRequiresTheSameGrantsAsNativeSettingsAndClosesOnRevoke() = runBlocking {
+        with(ParityFixture(temp)) {
+            start()
+            install()
+            val route = """{"route":"settings/tts"}"""
+            val token = Any()
+            hub.windows.show(token, actor)
+            try {
+                val access = app.tellev.feature.settings.SettingsAccess(hub, actor, emptyList())
+                for (permission in listOf(SETTINGS_MANAGE, PROVIDER_MANAGE, SECRETS_MANAGE, MEDIA, NETWORK)) {
+                    assertTrue(access.tts)
+                    call(Services.HOST_PANEL, route)
+                    val request = requireNotNull(hub.windows.pending.value)
+                    assertTrue(request.valid())
+                    grants.revoke(actor, permission)
+                    assertFalse(request.valid())
+                    assertFalse(access.tts)
+                    request.finish()
+                    denied("PERMISSION_DENIED") { call(Services.HOST_PANEL, route) }
+                    grants.grant(actor, permission)
+                }
+            } finally {
+                hub.windows.hide(token)
+            }
+        }
+    }
+
     @Test fun networkSupportsRpcAndStreamsAndInterruptsStalledReadsOnRevoke() = runBlocking {
         with(ParityFixture(temp)) {
             start()

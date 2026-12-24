@@ -2,6 +2,7 @@ package app.tellev.feature.settings
 
 import app.tellev.core.media.MEDIA_TYPE_IMAGE
 import app.tellev.core.media.MEDIA_TYPE_VIDEO
+import app.tellev.core.media.MediaGenPreset
 import app.tellev.core.media.MediaGenSettings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.model.GenerationPreset
@@ -170,11 +171,18 @@ internal class SettingsDataCapabilities(
         put("videoDefaultSound", videoDefaultSound)
     }
 
-    private fun MediaGenSettings.edit(p: JsonObject) = when (p.textField("key")) {
+    private fun MediaGenSettings.edit(p: JsonObject): MediaGenSettings {
+        if (p.textField("key") == "activePresetName") {
+            val name = p.textField("value").takeIf { name -> presets.any { it.name == name } } ?: settingsNotFound()
+            return copy(activePresetName = name)
+        }
+        val active = activePreset() ?: settingsNotFound()
+        val edited = active.edit(p)
+        return copy(presets = presets.map { if (it === active) edited else it })
+    }
+
+    private fun MediaGenPreset.edit(p: JsonObject) = when (p.textField("key")) {
         "enabled" -> copy(enabled = p.boolField())
-        "activePresetName" -> copy(
-            activePresetName = p.textField("value").takeIf { name -> presets.any { it.name == name } } ?: settingsNotFound(),
-        )
         "activeBeautyPack" -> copy(
             activeBeautyPack = p.textField("value").takeIf { name -> beautyPacks.any { it.name == name } } ?: settingsNotFound(),
         )

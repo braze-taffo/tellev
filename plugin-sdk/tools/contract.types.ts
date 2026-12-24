@@ -1,5 +1,9 @@
 // Compile with tsc --strict --noEmit --lib ES2021,DOM plugin-sdk/tools/contract.types.ts
-import type { TellevPluginContext, TellevWebUiBridge, MessageTextPayload } from "../tellev-plugin-sdk";
+import type { HostPanelRoute, TellevPluginContext, TellevWebUiBridge, MessageTextPayload } from "../tellev-plugin-sdk";
+
+const voicePanel: HostPanelRoute = "settings/tts";
+// @ts-expect-error A panel route is not a free-form Android navigation path.
+const unsupportedPanel: HostPanelRoute = "settings/tts/secret";
 
 export function checkContract(ctx: TellevPluginContext, page: TellevWebUiBridge) {
   ctx.ui.register({id: "button", slot: "chat.header", label: "Hi", action: "invoke_action"});

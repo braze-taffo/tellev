@@ -49,8 +49,11 @@ class ChatViewModel(
     private val extensionHost: ExtensionHost,
     private val permissionManager: ExtensionPermissionManager,
     private val externalChatWritePort: MutableExternalChatWritePort? = null,
-    /** World books added to every request on top of the user's (the WeChat phone's story rules). */
-    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
+    /**
+     * World books added to every request on top of the user's (the WeChat phone's story rules);
+     * it receives the request's enabled books (see GenerationRuntimeResolver).
+     */
+    private val extraActiveWorldBooks: (suspend (String, List<WorldBook>) -> List<WorldBook>)? = null,
     /** Settings-screen media settings saves; a gate flip rescans the latest floor. */
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
     private val pluginHub: PluginHub? = null,
@@ -66,6 +69,51 @@ class ChatViewModel(
      * (the WeChat phone). Set by the root; it must not throw.
      */
     var onSessionDeleted: (suspend (String) -> Unit)? = null
+
+    /**
+     * 微信侧时间写回：把 [messageId] 楼层的正文原样替换成 [newContent]，同步写进当前
+     * swipe，返回更新后的会话。走 [ChatSessionRuntime.persistSessionMutation] 的存储纪律，
+     * 但不做 [ChatMessageActions.editMessage] 那套正则/宏重跑——那会对整层正文二次处理。
+     * 返回 null 的情况：会话不是当前打开的这个（微信绑定的就是当前会话，正常不会
+     * 发生）、楼层已不在或已被编辑、或正文正在生成（流式落盘和这个写回会抢同一层）。
+     */
+    suspend fun rewriteFloorText(
+        sessionId: String,
+        messageId: String,
+        previousContent: String,
+        newContent: String,
+    ): ChatSession? {
+        val state = _uiState.value
+        if (state.isGenerating) return null
+        val base = state.currentSession?.takeIf { it.id == sessionId } ?: return null
+        val index = base.messages.indexOfFirst { it.id == messageId }
+        if (index < 0) return null
+        val original = base.messages[index]
+        // Do not overwrite edits or a swipe selected while time inference was running.
+        if (original.content != previousContent) return null
+        // The tag rides the selected swipe: the floor's visible text is what carries the
+        // time; other swipes keep theirs (a swipe without the tag just dates nothing).
+        val swipes = original.swipes.ifEmpty { listOf(original.content) }.toMutableList()
+        val swipeIndex = original.swipeIndex.coerceIn(0, swipes.lastIndex)
+        swipes[swipeIndex] = newContent
+        val updated = base.copy(
+            messages = base.messages.toMutableList().also {
+                it[index] = original.copy(content = newContent, swipes = swipes.toList(), swipeIndex = swipeIndex)
+            },
+        )
+        return try {
+            sessionRuntime.persistSessionMutation(base, updated) { upd ->
+                _uiState.update {
+                    if (it.currentSession?.id == upd.id) it.copy(currentSession = upd, messages = upd.messages) else it
+                }
+            }
+            _uiState.value.currentSession?.takeIf { it.id == sessionId }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private val sessionRuntime = ChatSessionRuntime(
         dataStore = dataStore,
@@ -186,8 +234,27 @@ class ChatViewModel(
     fun mediaFloorTagsText(session: ChatSession, messageId: String, onReady: (String) -> Unit) =
         mediaCoordinator.floorTagsText(session, messageId, onReady)
 
-    fun deleteMediaRecords(records: List<app.tellev.core.media.MediaRecord>) =
-        mediaCoordinator.deleteMedia(records)
+    internal fun deleteMediaRecords(
+        records: List<app.tellev.core.media.MediaRecord>,
+        pruneMedia: suspend (Set<String>) -> Unit,
+    ) {
+        val owner = uiState.value.currentSession?.id ?: return
+        if (records.isEmpty() || records.any { it.sessionId != owner }) return
+        viewModelScope.launch {
+            try {
+                mediaCoordinator.deleteMedia(records, pruneMedia)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { state ->
+                    if (state.currentSession?.id == owner) state.copy(error = UiStrings.get(S.wx_media_delete_failure)) else state
+                }
+            }
+        }
+    }
+
+    internal suspend fun detachLibraryRecords(records: List<app.tellev.core.media.MediaRecord>) =
+        mediaCoordinator.detachLibraryRecords(records)
 
     private val generationCoordinator = ChatGenerationCoordinator(
         dataStore, providerRegistry, promptEngine, extensionHost, sessionRuntime, runtimeResolver, memoryService,
@@ -296,6 +363,16 @@ class ChatViewModel(
     suspend fun regenerateResponse(messageId: String): Boolean =
         engine.dispatch(ChatEngineCommand.Regenerate(messageId))
 
+    // Keep the target ID across dispatch so a delayed command cannot answer a different floor.
+    fun regenerateLatestReply() {
+        val target = _uiState.value.messages.lastOrNull()
+        if (target == null) {
+            _uiState.update { it.copy(error = UiStrings.get(S.chatgenco_regen_last_only)) }
+            return
+        }
+        engine.submit(ChatEngineCommand.Regenerate(target.id))
+    }
+
     fun stopGeneration() = engine.submit(ChatEngineCommand.Stop)
 
     // This is the endpoint of Tellev's official engine. Never route back to the public UI methods.
@@ -306,12 +383,14 @@ class ChatViewModel(
                 if (command.editMessageId != null) return editAndRegenerate(command)
                 return sendNative(command)
             }
-            is ChatEngineCommand.Regenerate -> return generationCoordinator.regenerateResponse(
-                messageId = command.messageId,
-                uiState = _uiState,
-                scope = viewModelScope,
-                characterScriptJob = tavern.characterScriptJob,
-            )
+            is ChatEngineCommand.Regenerate -> {
+                val last = _uiState.value.messages.lastOrNull()
+                return if (last?.id == command.messageId && last.role == MessageRole.User) {
+                    generationCoordinator.regenerateLatestReply(_uiState, viewModelScope, tavern.characterScriptJob)
+                } else {
+                    generationCoordinator.regenerateResponse(command.messageId, _uiState, viewModelScope, tavern.characterScriptJob)
+                }
+            }
             ChatEngineCommand.Stop -> generationCoordinator.stopGeneration(_uiState, viewModelScope)
             is ChatEngineCommand.SelectCharacter -> sessions.selectCharacter(command.characterId)
             is ChatEngineCommand.SwitchSession -> sessions.switchSession(command.sessionId)
@@ -504,7 +583,7 @@ class ChatViewModelFactory(
     private val extensionHost: ExtensionHost,
     private val permissionManager: ExtensionPermissionManager,
     private val externalChatWritePort: MutableExternalChatWritePort? = null,
-    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
+    private val extraActiveWorldBooks: (suspend (String, List<WorldBook>) -> List<WorldBook>)? = null,
     private val mediaSettingsChanges: Flow<app.tellev.core.media.MediaGenSettings>? = null,
     private val pluginHub: PluginHub? = null,
     private val sharedMemoryService: MemoryService? = null,

@@ -1,6 +1,7 @@
 package app.tellev.feature.world
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.model.WorldBook
 import app.tellev.core.model.WorldBookEntry
 import app.tellev.core.storage.FileStDataStore
@@ -67,7 +68,7 @@ class WorldViewModelTest {
         } finally {
             fixture.release.complete(Unit)
             fixture.readRelease.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()

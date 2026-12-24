@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonPrimitive
 
 object CharacterRegexApplier {
+    private val matchPlaceholder = Regex("""\{\{match\}\}""", RegexOption.IGNORE_CASE)
     private const val NORMAL_PROCESSING_VERSION = 1
     private const val NORMAL_PROCESSING_KEY = "tellev_regex_normal_versions"
     private const val USER_INPUT = 1
@@ -282,9 +283,12 @@ object CharacterRegexApplier {
         val flags = regexSource.flags
         val replacement = (script.stringValue("replaceString") ?: script.stringValue("replacement")).orEmpty()
         val trimStrings = script.stringArray("trimStrings")
+        // A replacement can contain a multi-megabyte frontend. Scan its fixed
+        // placeholder once on the first match, not once per capture expansion.
+        val template by lazy(LazyThreadSafetyMode.NONE) { matchPlaceholder.replace(replacement) { "$0" } }
         val replacer: (MatchResult) -> CharSequence = { match ->
             substituteMacros(expandReplacement(
-                replacement = replacement.replace("{{match}}", "$0", ignoreCase = true),
+                replacement = template,
                 match = match,
                 trimStrings = trimStrings,
                 trimExpand = { substituteMacros(it, characterName, userName, escaped = false, macroExpander) },

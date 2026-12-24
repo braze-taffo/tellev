@@ -106,6 +106,53 @@ class SharedPluginDataTest {
         }
     }
 
+    @Test fun nativeAndPluginPhoneEditsShareLegacyRepairsAndRetainCallMetadata() = runBlocking {
+        with(ready()) {
+            val store = WechatStore(f.dataStore.layout)
+            val phone = PhoneDocuments(store)
+            val file = f.dataStore.layout.root.resolve("wechat/upgraded.json").toFile()
+            requireNotNull(file.parentFile).mkdirs()
+            file.writeText("""
+                {
+                  "userInfo":{"nickname":"Me"},
+                  "contacts":[{"id":"p1","nickname":"Friend","callBackgroundPath":"private-bg.jpg"}],
+                  "chats":[{"id":"c1","type":"single","contactId":"p1","messages":[
+                    {"id":"u1","senderId":"me","type":"text","text":"Hello","createdAtMillis":1},
+                    {"id":"q1","senderId":"me","senderName":"Me","type":"quote","text":"Reply",
+                     "quoteText":"Hello","fromAi":true,"createdAtMillis":2}
+                  ]}],
+                  "sessionSettings":{"worldBookExtraEntries":{"book":["entry"]}},
+                  "relationships":{"p1":{"contactId":"p1","extra":true},"former":{"contactId":"former"}},
+                  "videoCalls":[{"id":"call","contactId":"p1","direction":"out","startedAtMillis":1,
+                    "endedAtMillis":2,"durationSec":1,"framePaths":["private-call.jpg"],
+                    "xrayFramePaths":["private-alternate.jpg"],"customNote":"retained"}]
+                }
+            """.trimIndent())
+            val initial = phone.read("upgraded")
+            val data = initial.obj("data")
+            assertFalse("private-" in data.toString())
+            assertEquals("p1", data.getValue("chats").jsonArray.single().jsonObject
+                .getValue("messages").jsonArray.last().jsonObject.string("senderId"))
+            val saved = phone.update("upgraded", buildJsonObject {
+                put("revision", initial.string("revision"))
+                put("patch", Json.parseToJsonElement("""{"userInfo":{"nickname":"New"}}"""))
+            })
+            assertEquals(saved.string("revision"), phone.read("upgraded").string("revision"))
+            store.patch("upgraded") {
+                it.copy(relationships = it.relationships - "former",
+                    sessionSettings = it.sessionSettings?.copy(worldBookExtraEntries = emptyMap()))
+            }
+            val persisted = requireNotNull(store.readRaw("upgraded"))
+            assertEquals("New", persisted.obj("userInfo").string("nickname"))
+            assertEquals(setOf("p1"), persisted.obj("relationships").keys)
+            assertTrue(persisted.obj("relationships").obj("p1").getValue("extra").jsonPrimitive.boolean)
+            assertTrue(persisted.obj("sessionSettings").obj("worldBookExtraEntries").isEmpty())
+            val video = persisted.getValue("videoCalls").jsonArray.single().jsonObject
+            assertEquals("retained", video.string("customNote"))
+            assertEquals("private-call.jpg", video.getValue("framePaths").jsonArray.single().jsonPrimitive.content)
+        }
+    }
+
     @Test fun phoneEditsKeepForeignDataAndNeverExposeOrAcceptDevicePaths() = runBlocking {
         with(ready()) {
             val store = WechatStore(f.dataStore.layout)

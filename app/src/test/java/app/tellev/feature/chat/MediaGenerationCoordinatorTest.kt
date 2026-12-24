@@ -69,19 +69,17 @@ class MediaGenerationCoordinatorTest {
     }
 
     private fun settings() = MediaGenSettings(
-        enabled = true,
-        mediaType = MEDIA_TYPE_IMAGE,
-        comfyUrl = "http://127.0.0.1:8188",
         presets = listOf(
             MediaGenPreset(
                 name = "p1",
+                comfyUrl = "http://127.0.0.1:8188",
                 workflowJson = """{"9": {"inputs": {"text": "%prompt%"}, "class_type": "SaveImage"}}""",
                 styles = listOf(PromptStyleEntry(name = "S1", prefix = "masterpiece", suffix = "detailed")),
                 activeStyleIndex = 0,
+                characterTags = mapOf("Lisa" to "1girl, chestnut hair"),
             ),
         ),
         activePresetName = "p1",
-        characterTags = mapOf("Lisa" to "1girl, chestnut hair"),
     )
 
     private fun message(content: String, id: String = "m1") = ChatMessage(
@@ -234,7 +232,7 @@ class MediaGenerationCoordinatorTest {
     fun `disabled settings never trigger`() {
         val root = Files.createTempDirectory("tellev-mediagen-off-")
         val adapter = FakeComfyAdapter(GenerateChunk.Completed(Base64.getEncoder().encodeToString(byteArrayOf(1)), "ok"))
-        val coordinator = newCoordinator(root, adapter, settings().copy(enabled = false))
+        val coordinator = newCoordinator(root, adapter, settings().copy(presets = settings().presets.map { it.copy(enabled = false) }))
         coordinator.loadSession("s1")
 
         coordinator.onMessageFinalized(session(message("[image]x[/image]")), "m1")

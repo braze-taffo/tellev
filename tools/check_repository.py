@@ -33,19 +33,24 @@ def forbidden(path):
     )
 
 
+def check_agent_rules():
+    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    sections = set(re.findall(r"^## (.+)$", rules, re.MULTILINE))
+    required = {"架构与界面", "数据与兼容性", "验证与审查", "渠道边界", "发布更新指南"}
+    require(required <= sections, f"Missing AGENTS.md sections: {sorted(required - sections)}")
+    for link in re.findall(r"\]\(([^)]+)\)", rules):
+        if link.startswith("#"):
+            require(link[1:] in sections, f"Missing AGENTS.md section: {link}")
+        elif "://" not in link:
+            require((ROOT / link.split("#")[0]).is_file(), f"Missing AGENTS.md link: {link}")
+
+
 def check_repository():
     paths = git("ls-files", "-z").decode("utf-8").split("\0")
     denied = [p for p in paths if p and forbidden(p)]
     require(not denied, f"Remove local files from the Git index: {denied!r}")
 
-    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    guides = re.findall(r"\]\((\.agent/[^)]+\.md)\)", rules)
-    require(set(guides) == {p.relative_to(ROOT).as_posix() for p in (ROOT / ".agent").glob("*.md")}
-            and guides, "Link all .agent/*.md guides from AGENTS.md")
-    for guide in guides:
-        require((ROOT / guide).is_file(), f"Missing guide: {guide}")
-    for entry in ("CLAUDE.md", "GEMINI.md", ".cursor/rules/tellev.mdc", ".github/copilot-instructions.md"):
-        require("AGENTS.md" in (ROOT / entry).read_text(encoding="utf-8"), f"Disconnected entry: {entry}")
+    check_agent_rules()
 
     compat = ROOT / "app/src/main/assets/compat"
     hashes = json.loads((compat / "manifest.json").read_text(encoding="utf-8"))["files"]

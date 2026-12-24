@@ -1,6 +1,7 @@
 package app.tellev.feature.creation
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.model.TellevError
 import app.tellev.core.model.WorldBook
 import app.tellev.core.model.WorldBookEntry
@@ -73,7 +74,7 @@ class CreationViewModelCancelTest {
                 assertEquals("唐玫的设定。", entry.content)
             }
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()
@@ -182,7 +183,7 @@ class CreationViewModelCancelTest {
                 assertEquals("海岛设定。", store.readWorldBook("saved-book").entries.single().content)
             }
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()
@@ -232,7 +233,7 @@ class CreationViewModelCancelTest {
                 assertEquals(1, repository.load(worldId).lore.size)
             }
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()
@@ -293,7 +294,7 @@ class CreationViewModelCancelTest {
                 assertTrue(vm.state.value.current!!.referenceBooks().isEmpty())
             }
         } finally {
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain(); main.close(); root.toFile().deleteRecursively()
         }
     }
@@ -353,7 +354,7 @@ class CreationViewModelCancelTest {
             }
         } finally {
             fixture.release.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()
@@ -397,7 +398,7 @@ class CreationViewModelCancelTest {
             }
         } finally {
             fixture.release.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()
@@ -441,7 +442,7 @@ class CreationViewModelCancelTest {
             }
         } finally {
             fixture.release.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()

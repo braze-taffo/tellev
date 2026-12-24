@@ -2,6 +2,8 @@ package app.tellev.core.wechat
 
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.model.Persona
+import app.tellev.core.model.WorldBook
+import app.tellev.core.model.WorldBookEntry
 import app.tellev.core.prompt.worldInfoBudgetFor
 import app.tellev.core.storage.StDirectoryLayout
 import kotlinx.coroutines.runBlocking
@@ -146,5 +148,35 @@ class WechatStoryBridgeTest {
         // 「跟随正文身份」拷贝一次之后，存档里的昵称就是注入值（无 persona 参数可传）。
         store.write("s1", phone().copy(userInfo = WxUserInfo(nickname = "")).withPersonaCopied(Persona(id = "p", name = "小陆", description = "骑手")))
         assertTrue(bridge.storyWorldBook()!!.entries.single { it.id == WechatStoryBridge.STORY_ENTRY_ID }.content.contains("小陆 在微信里的昵称：小陆"))
+    }
+
+    @Test fun `the picture wording follows what the story's own world books hold`() = runBlocking {
+        store.write("s1", phone())
+        bridge.sessionId = "s1"
+        settingsStore.save(settingsStore.load().copy(promptTiers = mapOf(WechatPromptSlot.STORY.id to WX_TIER_IMAGE)))
+        suspend fun rules(books: List<WorldBook>) = bridge.storyWorldBook(worldBookImageRules = WechatStoryBridge.booksHaveImageRules(books))!!
+            .entries.single { it.id == WechatStoryBridge.STORY_ENTRY_ID }.content
+        // No book with image rules: the universal placeholder wording.
+        assertFalse(rules(emptyList()).contains("英文生图提示词"))
+        assertTrue(rules(emptyList()).contains("GLOBAL_PROMPT"))
+        assertTrue(rules(emptyList()).contains("用中文、英文或标签写都可以"))
+        // A story book with image rules: the rules entry leaves the two tags' wording to it.
+        val book = WorldBook(
+            id = "wb", name = "文生图世界书",
+            entries = listOf(
+                WorldBookEntry(id = "e1", keys = emptyList(), content = "江城的设定。"),
+                WorldBookEntry(id = "e2", keys = listOf("自拍"), content = "[img_Declare][/img_Declare][image][%style%]…[/image]"),
+            ),
+        )
+        val byBook = rules(listOf(book))
+        assertFalse(byBook.contains("英文生图提示词") || byBook.contains("英文提示词"))
+        assertTrue(byBook.contains("世界书里有生图规则"))
+        assertTrue(byBook.contains("一律按它"))
+        assertTrue(byBook.contains("[image]" + "${'$'}{GLOBAL_PROMPT}" + "[/image]"))
+        // Read over every enabled entry, keyed ones too: the wording must not flip turn to turn.
+        assertTrue(WechatStoryBridge.booksHaveImageRules(listOf(book)))
+        assertFalse(WechatStoryBridge.booksHaveImageRules(listOf(book.copy(entries = book.entries.map { it.copy(content = "江城的设定。") }))))
+        val switchedOff = book.copy(entries = book.entries.map { if (it.id == "e2") it.copy(enabled = false) else it })
+        assertFalse(WechatStoryBridge.booksHaveImageRules(listOf(switchedOff)))
     }
 }

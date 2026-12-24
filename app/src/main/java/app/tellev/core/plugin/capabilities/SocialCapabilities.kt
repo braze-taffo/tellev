@@ -28,7 +28,7 @@ internal fun TellevGraph.phoneFor(ctx: PluginCallContext): WechatComms {
     val ids = (ctx.callerChain + ctx.callerPluginId).distinct()
     return WechatComms(
         dataStore, providerRegistry, secretStore, wechatSettingsStore, wechatStore, sharedMediaRunner,
-        sharedMediaSettingsStore, pluginHub = pluginHub, actor = ctx.callerPluginId, upstream = ctx,
+        sharedMediaSettingsStore, promptEngine = promptEngine, pluginHub = pluginHub, actor = ctx.callerPluginId, upstream = ctx,
         enabled = {
             wechatEnabledFlow.value && ids.all { id ->
                 pluginHub.isPluginEnabled(id) && listOf(WECHAT_READ, WECHAT_WRITE, SERVICE_CALL).all {
@@ -42,9 +42,9 @@ internal fun TellevGraph.phoneFor(ctx: PluginCallContext): WechatComms {
 /** The conversation owns the phone. Replacements can edit it without activating the native UI. */
 internal class PhoneDocuments(private val store: WechatStore) {
     // Stored data may be newer than the current runtime. RPC patches remain strict.
-    private val persistedJson = Json(libraryJson) { ignoreUnknownKeys = true }
+    private fun isPath(key: String) = key.endsWith("Path", true) || key.endsWith("Paths", true)
     private fun safe(value: JsonElement): JsonElement = when (value) {
-        is JsonObject -> JsonObject(value.filterKeys { !it.endsWith("Path", true) }.mapValues { safe(it.value) })
+        is JsonObject -> JsonObject(value.filterKeys { !isPath(it) }.mapValues { safe(it.value) })
         is JsonArray -> JsonArray(value.map(::safe))
         else -> value
     }
@@ -54,7 +54,7 @@ internal class PhoneDocuments(private val store: WechatStore) {
         is JsonObject -> {
             val fields = (old as? JsonObject).orEmpty().toMutableMap()
             for ((key, value) in patch) {
-                if (key.endsWith("Path", true) || key == "originalPath") invalid(key)
+                if (isPath(key)) invalid(key)
                 if (key == "id" || key.endsWith("Id")) {
                     if (value is JsonPrimitive && value.isString && value.content.isNotBlank()) patch.identifier(key)
                 }
@@ -79,8 +79,8 @@ internal class PhoneDocuments(private val store: WechatStore) {
     suspend fun read(id: String): JsonObject {
         val raw = store.readRaw(id)
         if (raw == null && store.exists(id)) throw PluginException("UNREADABLE", "phone")
-        val data = raw?.let { persistedJson.decodeFromJsonElement<WechatData>(it) } ?: WechatData()
-        return response(id, WechatMomentsOps.withCommentNos(data))
+        // The revision must describe the same normalized legacy data that patch() will see.
+        return response(id, raw?.let(store::decodeDocument) ?: WechatData())
     }
 
     private fun response(id: String, data: WechatData) = buildJsonObject {
@@ -135,7 +135,7 @@ internal fun registerSocialCapabilities(graph: TellevGraph) {
     graph.pluginHub.registerHostCapability(Services.HOST_WECHAT, ::phonePermissions) { ctx, p ->
         val action = p.string("action")
         if (action.startsWith("settings.")) return@registerHostCapability edits.withLock {
-            val settings = graph.wechatSettingsStore.loadStrict()
+            val settings = graph.wechatSettingsStore.loadForEdit()
             val before = settings.asRecord()
             val result = if (action == "settings.update") {
                 val patch = p.obj("patch").checkedInput().only(*keys.toTypedArray())

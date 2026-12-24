@@ -1,6 +1,7 @@
 package app.tellev.feature.chat
 
 import androidx.lifecycle.ViewModelStore
+import app.tellev.feature.clearAndJoin
 import app.tellev.core.extension.*
 import app.tellev.core.model.*
 import app.tellev.core.prompt.*
@@ -299,7 +300,7 @@ class OpenIssueRegressionTest {
             assertEquals("", vm.uiState.value.streamingText)
         } finally {
             completionGate.complete(Unit)
-            withContext(main) { models.clear() }
+            withContext(main) { models.clearAndJoin() }
             Dispatchers.resetMain()
             main.close()
             root.toFile().deleteRecursively()

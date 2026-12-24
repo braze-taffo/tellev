@@ -460,8 +460,11 @@ class DefaultPromptEngine(
             listOf(budgetedRaw.first().copy(channel = templatedMessages.firstOrNull()?.channel)) + budgetedRaw.drop(1)
         }
 
-        // 9.5. Splice in extension-injected prompts and character-card injections
-        val withInjections = PromptInjectionProcessor.applyExtensionInjections(budgetedMessages, allInjectionsForBudget)
+        // 9.5. Splice in extension-injected prompts and character-card injections.
+        // 连续历史（微信预设模式的「历史保持连续」）：IN_CHAT 注入整体挪到历史之前，
+        // 聊天历史保持一整块；正文不写这个 metadata key，走默认的逐深度散插。
+        val continuousHistory = request.metadata["continuousChatHistory"]?.jsonPrimitive?.booleanOrNull == true
+        val withInjections = PromptInjectionProcessor.applyExtensionInjections(budgetedMessages, allInjectionsForBudget, continuousHistory)
         val withControlPrompt = if (quietPrompt == null) withInjections else
             withInjections + PromptMessage(MessageRole.System, content = quietPrompt)
 

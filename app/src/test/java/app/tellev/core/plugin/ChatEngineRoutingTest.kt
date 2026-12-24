@@ -232,6 +232,19 @@ class ChatEngineRoutingTest {
             val calls = hub.call(uiId, "test.history").jsonArray.map { it.jsonObject }
             assertEquals(listOf("regenerate", "send", "send", "stop"), calls.map { it["action"]!!.jsonPrimitive.content }.sorted())
             assertEquals("m1", calls.single { it["text"]?.jsonPrimitive?.content == "replacement" }["edit"]!!.jsonPrimitive.content)
+            // Long-pressing send after deleting the reply targets the existing user floor.
+            // A replacement engine must receive the action, without a second native generation.
+            withContext(main) { vm.regenerateLatestReply() }
+            val latest = withTimeout(5000) {
+                var history = hub.call(uiId, "test.history").jsonArray
+                while (history.size == calls.size) {
+                    delay(10)
+                    history = hub.call(uiId, "test.history").jsonArray
+                }
+                history.drop(calls.size).single().jsonObject
+            }
+            assertEquals("regenerate", latest.getValue("action").jsonPrimitive.content)
+            assertEquals(original.id, latest.getValue("target").jsonPrimitive.content)
             assertEquals("untouched", disk.readChatSession("a").messages.single().content)
             hub.profileStore.setGlobalConnection(Services.CHAT_ENGINE, "tellev.chat-engine")
             withContext(main) { vm.createNewSession() }

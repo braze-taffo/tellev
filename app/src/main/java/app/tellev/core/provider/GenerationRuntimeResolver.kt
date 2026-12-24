@@ -29,9 +29,10 @@ class GenerationRuntimeResolver(
     /**
      * World books that ride along with every request without being in the user's list — the
      * WeChat phone's story rules (see WechatStoryBridge). Evaluated per resolve, since their
-     * content depends on the current conversation.
+     * content depends on the current conversation; it receives the conversation's enabled
+     * books, since what it writes may depend on what they hold.
      */
-    private val extraActiveWorldBooks: (suspend (String) -> List<WorldBook>)? = null,
+    private val extraActiveWorldBooks: (suspend (sessionId: String, enabledWorldBooks: List<WorldBook>) -> List<WorldBook>)? = null,
 ) {
     suspend fun resolve(selectedPersonaId: String? = null, sessionId: String? = null): GenerationRuntimeSnapshot {
         val storedProviderId = secretStore.readSecret(ProviderDefaults.SELECTED_PROVIDER_SECRET_ID)
@@ -66,6 +67,7 @@ class GenerationRuntimeResolver(
         val persona = personas.firstOrNull { it.id == selectedPersonaId } ?: personas.firstOrNull()
         val worldBooks = dataStore.listWorldBooks()
         val disabledWorldIds = dataStore.readDisabledWorldIds()
+        val enabledBooks = worldBooks.filterNot { it.id in disabledWorldIds }
 
         return GenerationRuntimeSnapshot(
             selectedProviderId = selectedProviderId,
@@ -77,8 +79,8 @@ class GenerationRuntimeResolver(
             persona = persona,
             worldBooks = worldBooks,
             disabledWorldIds = disabledWorldIds,
-            activeWorldBooks = (worldBooks.filterNot { it.id in disabledWorldIds } +
-                sessionId?.let { extraActiveWorldBooks?.invoke(it) }.orEmpty()).distinctBy { it.id },
+            activeWorldBooks = (enabledBooks +
+                sessionId?.let { extraActiveWorldBooks?.invoke(it, enabledBooks) }.orEmpty()).distinctBy { it.id },
         )
     }
 }

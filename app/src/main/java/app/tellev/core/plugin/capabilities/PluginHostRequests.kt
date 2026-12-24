@@ -72,6 +72,7 @@ internal class PluginHostRequests(private val hub: PluginHub) {
             setOf(UI_REGISTER, STORAGE) + when (p.string("route")) {
                 "settings" -> emptySet()
                 "settings/providers" -> setOf(PROVIDER_MANAGE, SECRETS_MANAGE)
+                "settings/tts" -> setOf(SETTINGS_MANAGE, PROVIDER_MANAGE, SECRETS_MANAGE, MEDIA, NETWORK)
                 "settings/imagegen" -> setOf(MEDIA_MANAGE, MEDIA, SECRETS_MANAGE, NETWORK)
                 "creation/home" -> setOf(CREATION_READ)
                 "wechat" -> phonePanelPermissions

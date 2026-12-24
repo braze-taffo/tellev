@@ -1,6 +1,7 @@
 package app.tellev.core.storage
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Lightweight app-level preferences backed by SharedPreferences, mirroring the
@@ -73,6 +74,28 @@ class AppPreferences(
     var chatFontSizeSp: Int
         get() = prefs.getInt(KEY_CHAT_FONT_SIZE, DEFAULT_CHAT_FONT_SIZE).coerceIn(14, 20)
         set(value) = prefs.edit().putInt(KEY_CHAT_FONT_SIZE, value.coerceIn(14, 20)).apply()
+
+    /**
+     * 聊天页选角网格每行卡数（1~5）。默认 2 与旧版 GridCells.Adaptive(148dp)
+     * 在手机上的实际列数一致，已有安装看不到变化。存储层只管数字，列数含义
+     * 由 UI 层解释。
+     */
+    var chatPickerColumns: Int
+        get() = prefs.getInt(KEY_CHAT_PICKER_COLUMNS, DEFAULT_CHAT_PICKER_COLUMNS).coerceIn(1, 5)
+        set(value) = prefs.edit { putInt(KEY_CHAT_PICKER_COLUMNS, value.coerceIn(1, 5)) }
+
+    /**
+     * 聊天页选角排序规则，存枚举名（ChatPickerSort.name），由 UI 层解析；
+     * 默认 NAME_ASC 与旧版按文件名排序的行为一致。
+     */
+    var chatPickerSortName: String
+        get() = prefs.getString(KEY_CHAT_PICKER_SORT, DEFAULT_CHAT_PICKER_SORT) ?: DEFAULT_CHAT_PICKER_SORT
+        set(value) = prefs.edit { putString(KEY_CHAT_PICKER_SORT, value) }
+
+    /** 聊天页选角置顶的角色卡 id 集合。 */
+    var chatPickerPinnedIds: Set<String>
+        get() = prefs.getStringSet(KEY_CHAT_PICKER_PINNED, emptySet()).orEmpty().toSet()
+        set(value) = prefs.edit { putStringSet(KEY_CHAT_PICKER_PINNED, value) }
 
     /**
      * UI language as a BCP-47 tag (e.g. "en", "ja", "ko", "zh-CN"). An empty
@@ -162,6 +185,15 @@ class AppPreferences(
         const val KEY_THEME_ACCENT = "theme_accent"
         const val KEY_CHAT_BUBBLE_ALPHA = "chat_bubble_alpha"
         const val KEY_CHAT_FONT_SIZE = "chat_font_size_sp"
+        const val KEY_CHAT_PICKER_COLUMNS = "chat_picker_columns"
+        const val KEY_CHAT_PICKER_SORT = "chat_picker_sort"
+        const val KEY_CHAT_PICKER_PINNED = "chat_picker_pinned_ids"
+
+        /** 与旧版 Adaptive(148dp) 在手机上的实际列数一致。 */
+        const val DEFAULT_CHAT_PICKER_COLUMNS = 2
+
+        /** 与旧版按文件名排序的行为一致。 */
+        const val DEFAULT_CHAT_PICKER_SORT = "NAME_ASC"
         const val KEY_LANGUAGE_TAG = "language_tag"
         const val KEY_WECHAT_ENABLED = "wechat_enabled"
         const val KEY_CHAT_IMMERSIVE = "chat_immersive"

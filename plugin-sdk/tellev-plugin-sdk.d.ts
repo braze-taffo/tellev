@@ -41,7 +41,7 @@ export type PluginPermission =
 // ───────────────────── 公共标准数据类型 ─────────────────────
 
 /** 由宿主检查调用链和用户授权。只能调用，不能接管。 */
-export type HostPanelRoute = "settings" | "settings/providers" | "settings/imagegen" | "creation/home" | "wechat";
+export type HostPanelRoute = "settings" | "settings/providers" | "settings/imagegen" | "settings/tts" | "creation/home" | "wechat";
 export type HostBytes = { text: string; base64?: never } | { base64: string; text?: never };
 export type HostRequestMap = {
   "host.panel": { route: HostPanelRoute };

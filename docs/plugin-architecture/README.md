@@ -4,7 +4,7 @@
 
 ## 仓库与工作树基线
 
-本分支 `codex/plugin-architecture` 从 Tellev 的 `master` 提交 `ebc7c2e`（1.7.2.1）建立，在独立 Git 工作树中保留既有历史和贡献者。调试包 `app.tellev.debug` 可与正式版 `app.tellev` 共存。第六轮沿用原有签名、版本号和更新渠道，兼容旧版记忆存档。
+本分支 `codex/plugin-architecture` 从 `master` 的 `ebc7c2e`（1.7.2.1）建立。第七轮后已合入 `c33205f`（1.7.3，版本码 58），保留两条分支的提交与贡献者历史。调试包 `app.tellev.debug` 可与正式版 `app.tellev` 共存。升级时的权限变化见[交接说明](HANDOFF.md)。
 
 ## 文档索引
 

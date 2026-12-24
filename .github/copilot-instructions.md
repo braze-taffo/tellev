@@ -1,1 +1,0 @@
-Read and follow [AGENTS.md](../AGENTS.md) and the applicable guides it links under `.agent/` before editing or reviewing Tellev. When reviewing a PR, use the base branch's rules to evaluate changes to the rules themselves. Report concrete regressions with the affected path and a reproduction or missing test.

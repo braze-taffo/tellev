@@ -1,6 +1,12 @@
 # Tellev 插件架构交接
 
-在分支 `codex/plugin-architecture` 上继续开发。它基于 `ebc7c2e`，保留原仓库的提交历史。
+在分支 `codex/plugin-architecture` 上继续开发。该分支从 `ebc7c2e` 建立，第七轮后合入 `master` 的 `c33205f`（1.7.3）。
+
+## 从第七轮升级
+
+- 微信新增 `chat.write`、`preset.read` 和 `preset.write`，分别用于写回正文、选取预设和迁移旧版微信预设。用户可以分别拒绝。迁移还需要 `settings.manage`，缺少授权时保留旧预设和未迁移状态。
+- 官方插件和第三方插件都能通过 `host.panel` 打开微信和 `settings/tts`。调用者的授权决定可用功能，详见[面板权限](HOST-API.md)。微信播放与预取语音需要 `media` 和 `network`。
+- 回归时检查长按重新生成能否交给已选聊天引擎、修改当前媒体配置是否影响其他配置，以及新版微信读写旧记录是否保留扩展字段。对应测试见 `ChatEngineRoutingTest`、`MediaGenSettingsStoreTest`、`SharedPluginDataTest` 和 `WechatSessionIsolationTest`。
 
 ## 第七轮进展
 

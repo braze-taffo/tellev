@@ -14,9 +14,9 @@ dist/
 __pycache__/
 *.pyc
 
-# Keep the shared entry point, ignore personal AI configuration.
+# Ignore personal AI configuration.
 CLAUDE.md
-!/CLAUDE.md
+/GEMINI.md
 CLAUDE.local.md
 .claude/
 .gemini/

@@ -197,7 +197,7 @@ internal object ChatMessageRenderCache {
      *
      * [allowIsolation] only gates the killable renderer process: when it is
      * `true` and [needsRenderIsolation] holds for [inputs], the compute runs
-     * inside [MessageRenderProcess.withCancellation] so a catastrophic
+     * inside [MessageRenderProcess.withPrepared] so a catastrophic
      * third-party regex can be killed. Streaming frames pass `false` and render
      * on the local workers instead, avoiding a JSON encode, a binder round trip
      * and possible process teardown/rebind on every 80 ms snapshot. The budget,
@@ -232,8 +232,7 @@ internal object ChatMessageRenderCache {
                     // Isolation is a finalized-message guarantee only: a streaming
                     // frame passes allowIsolation = false and renders locally.
                     if (allowIsolation && needsRenderIsolation(inputs)) {
-                        MessageRenderProcess.withCancellation(cancellation) {
-                            MessageRenderProcess.prepare(inputs)
+                        MessageRenderProcess.withPrepared(inputs, cancellation) {
                             startedAt.set(System.nanoTime().coerceAtLeast(1L))
                             compute()
                         }

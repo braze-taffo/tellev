@@ -48,7 +48,7 @@ object TavernRenderParser {
     }
 
     fun isTavernFrontendCode(content: String): Boolean =
-        listOf("html>", "<head>", "<body").any { content.contains(it, ignoreCase = true) }
+        listOf("<head>", "<body", "html>").any { content.contains(it, ignoreCase = true) }
 
     private fun parseFencedFrontendBlocks(text: String): List<TavernRenderSegment> {
         val segments = mutableListOf<TavernRenderSegment>()
@@ -63,7 +63,10 @@ object TavernRenderParser {
             if (!isTavernFrontendCode(code)) continue
 
             appendText(segments, text.substring(cursor, blockStart))
-            appendFrontend(segments, code)
+            // SillyTavern restores one ampersand layer in Markdown code before
+            // TavernHelper reads its text. WebView treats <script> as raw text,
+            // so skipping that step leaves operators such as &amp;&amp; invalid.
+            appendFrontend(segments, code.replace("&amp;", "&"))
             cursor = blockEnd
         }
 

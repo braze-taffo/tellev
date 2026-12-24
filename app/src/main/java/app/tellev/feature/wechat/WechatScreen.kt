@@ -3,6 +3,9 @@ package app.tellev.feature.wechat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,20 +22,26 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,15 +50,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.tellev.LocalTellevGraph
 import app.tellev.R
+import app.tellev.core.media.MediaRecord
 import app.tellev.core.wechat.WX_CHAT_GROUP
 import app.tellev.core.wechat.WX_CHAT_SINGLE
+import app.tellev.core.wechat.WX_CALL_DAYNIGHT_DAY
+import app.tellev.core.wechat.WX_CALL_DAYNIGHT_NIGHT
 import app.tellev.core.wechat.WX_MSG_IMAGE
 import app.tellev.core.wechat.WX_MSG_LOCATION
 import app.tellev.core.wechat.WX_MSG_QUOTE
@@ -59,10 +76,14 @@ import app.tellev.core.wechat.WX_MSG_TRANSFER
 import app.tellev.core.wechat.WX_MSG_VOICE
 import app.tellev.core.wechat.WX_MSG_TEXT
 import app.tellev.core.wechat.WX_MSG_VIDEO
+import app.tellev.core.wechat.WechatComms
 import app.tellev.core.wechat.WechatData
 import app.tellev.ui.theme.ThemeAccent
 import app.tellev.core.wechat.WechatTimeFormat
+import app.tellev.core.wechat.CallDayPart
+import app.tellev.core.wechat.normalizeCallDayNight
 import app.tellev.core.wechat.WxChat
+import java.io.File
 import java.util.Locale
 
 /**
@@ -92,18 +113,25 @@ fun WechatScreen(
         restoreNavBar = appNavBar,
         restoreDark = appDark,
     )
-    androidx.compose.runtime.CompositionLocalProvider(LocalWxPalette provides palette) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalWxPalette provides palette,
+        LocalWechatVoiceAccess provides viewModel::canUseVoice,
+    ) {
         androidx.compose.material3.MaterialTheme(colorScheme = palette.toMaterialScheme()) {
             WechatScreenContent(viewModel, onOpenAppSettings, onExit)
         }
     }
 }
 
+// Audio bubbles may run inside a delegated panel. Check the originating caller at play time.
+internal val LocalWechatVoiceAccess = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
 @Composable
 private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: () -> Unit, onExit: () -> Unit) {
     // App 级「使用微信」总开关：关闭时整页遮罩（不透明——功能关了底下没有内容可透），
     // 正文上下文也不注入任何微信内容。
     val enabled by viewModel.enabled.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     if (!enabled) {
         WxBlockMask(
             message = stringResource(R.string.wx_mask_disabled),
@@ -136,7 +164,15 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
         )
     }
     val data by viewModel.data.collectAsState()
-    val busyChatId by viewModel.busyChatId.collectAsState()
+    val busyChats by viewModel.busyChats.collectAsState()
+    val activeCall by viewModel.videoCall.collectAsState()
+    val callBusyChatId by viewModel.videoCallBusyChatId.collectAsState()
+    val callFrameBusy by viewModel.videoCallFrameBusy.collectAsState()
+    val callXrayBusy by viewModel.videoCallXrayBusy.collectAsState()
+    val callPropFxQueue by viewModel.callPropFxQueue.collectAsState()
+    val callReplyDurations by viewModel.callReplyDurations.collectAsState()
+    val graph = LocalTellevGraph.current
+    val dataRoot = remember(graph) { graph.dataStore.layout.root.toFile() }
     val error by viewModel.error.collectAsState()
     val timeSync by viewModel.timeSync.collectAsState()
 
@@ -146,14 +182,32 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
     val meSubPage = rememberSaveable { mutableStateOf("") }
     var openChatId by rememberSaveable { mutableStateOf<String?>(null) }
     var showMoments by rememberSaveable { mutableStateOf(false) }
+    // 发现 · 媒体库：与朋友圈同级的全屏推入层，back 先关它。
+    var showMediaLibrary by rememberSaveable { mutableStateOf(false) }
     var showTimeDialog by rememberSaveable { mutableStateOf(false) }
+    // 攻略总览 / 单联系人攻略页：屏幕级推入层（盖住 tab，back 逐层退）。
+    var crushOverview by rememberSaveable { mutableStateOf(false) }
+    var crushContactId by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastCrushContactId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 详情页 ⋯ 的上下文预览（推在详情层之上）与总览 ⋯ 的攻略分析设置。
+    var crushPreview by rememberSaveable { mutableStateOf(false) }
+    var crushPreviewLoading by rememberSaveable { mutableStateOf(false) }
+    var crushPreviewData by remember { mutableStateOf<WechatComms.RelationshipPreview?>(null) }
+    var crushSettings by rememberSaveable { mutableStateOf(false) }
+    // 联系人资料页：屏幕级推入层（通讯录点头像 / 长按、聊天窗口 ⋯、顶栏「＋」新建），盖住 tab 与聊天窗口。
+    var profileContactId by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastProfileContactId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val skippedNotice by viewModel.skippedNotice.collectAsState()
 
     // One notice at a time: a new one replaces what is showing instead of queuing behind it
     // (a sticky one below would otherwise hold every later message back).
-    LaunchedEffect(error) {
+    // 聊天窗口开着时这里的 snackbar 会被窗口推入层盖住：错误交给窗口层的 SnackbarHost
+    // 显示并消费（WechatChatWindow），此处直接让路——两边抢同一个错误流，先消费方会把
+    // 另一方还没显示的协程取消掉，表现就是「报错时有时无」。
+    LaunchedEffect(error, openChatId) {
         error?.let {
+            if (openChatId != null) return@LaunchedEffect
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(it)
             viewModel.consumeError()
@@ -176,7 +230,7 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
     // Manual clock entry, reachable from the chat list's time row and the window's subtitle.
     WechatTimeDialog(
         visible = showTimeDialog,
-        initialText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
+        initialMillis = timeSync.clockMillis,
         onDismiss = { showTimeDialog = false },
         onConfirm = { millis ->
             viewModel.setTimeManually(millis)
@@ -185,14 +239,42 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
     )
 
     val chat = openChatId?.let { id -> data.chat(id) }
+    // 窗口开没开以这里为准，同步给 VM：VM 据此决定新到的消息算已读还是未读。进窗口的
+    // 路径有好几条（列表、顶栏「+」发消息、通讯录资料页、全局横幅），以前各调各的
+    // openChat，漏调的那几条让 VM 以为窗口关着——窗口里生成的回复全记成未读。
+    LaunchedEffect(openChatId) {
+        val id = openChatId
+        if (id == null) viewModel.closeChat() else viewModel.openChat(id)
+    }
     // The chat window is in-page state, not a nav destination: system back closes it first.
     // Leaving it means what arrives next is unread again.
-    BackHandler(enabled = chat != null) {
-        viewModel.closeChat()
-        openChatId = null
-    }
+    BackHandler(enabled = chat != null) { openChatId = null }
     // 朋友圈与聊天窗口同级：全屏接管（盖住顶栏和 tab 栏），back 先关它。
     BackHandler(enabled = showMoments) { showMoments = false }
+    // 媒体库同级；页面内部的预览/选择层自己再注册更靠后的 BackHandler，先关内层。
+    BackHandler(enabled = showMediaLibrary) { showMediaLibrary = false }
+    // 攻略各层在朋友圈之后组合：后组合的 BackHandler 优先——从聊天窗口进攻略页时
+    // back 先关攻略页，再关聊天窗口。链：预览 → 详情 → 总览；设置页最优先关闭。
+    BackHandler(enabled = crushContactId != null) { crushContactId = null }
+    BackHandler(enabled = crushPreview) { crushPreview = false }
+    BackHandler(enabled = crushOverview && crushContactId == null) { crushOverview = false }
+    BackHandler(enabled = crushSettings) { crushSettings = false }
+
+    // 预览子页打开时加载一次（与正式请求同一条拼装路径，不发请求）。
+    LaunchedEffect(crushPreview) {
+        if (!crushPreview) return@LaunchedEffect
+        val id = crushContactId ?: lastCrushContactId
+        if (id == null) {
+            crushPreview = false
+            return@LaunchedEffect
+        }
+        crushPreviewLoading = true
+        crushPreviewData = null
+        viewModel.loadRelationshipPreview(id) { result ->
+            crushPreviewData = result
+            crushPreviewLoading = false
+        }
+    }
     // 全局横幅点了朋友圈动态：跳进微信并直接打开朋友圈子页。
     val openMomentsRequest by viewModel.openMomentsRequest.collectAsState()
     LaunchedEffect(openMomentsRequest) {
@@ -200,6 +282,13 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
             showMoments = true
             viewModel.consumeOpenMomentsRequest()
         }
+    }
+    // 全局横幅点了某聊天的消息：跳进微信并直接打开那个窗口（清未读走下面的 openChatId 同步）。
+    val openChatRequest by viewModel.openChatRequest.collectAsState()
+    LaunchedEffect(openChatRequest) {
+        val id = openChatRequest ?: return@LaunchedEffect
+        openChatId = id
+        viewModel.consumeOpenChatRequest()
     }
 
     // 推入层在 Scaffold 之上：进窗口 / 朋友圈从右滑入，退出滑回（WxSlideOver）。
@@ -249,8 +338,16 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
                 titleAnnotated = titleAnnotated,
                 actions = {
                     when (tab) {
-                        0 -> WechatChatListMenu(viewModel, data, onOpenChat = { openChatId = it })
-                        1 -> WechatChatListMenu(viewModel, data, onOpenChat = { openChatId = it })
+                        0 -> WechatChatListMenu(
+                            viewModel, data,
+                            onOpenChat = { openChatId = it },
+                            onOpenProfile = { profileContactId = it },
+                        )
+                        1 -> WechatChatListMenu(
+                            viewModel, data,
+                            onOpenChat = { openChatId = it },
+                            onOpenProfile = { profileContactId = it },
+                        )
                         else -> Unit
                     }
                 },
@@ -301,8 +398,19 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
             ) { page ->
                 when (page) {
                     0 -> WechatChatListPage(viewModel, data, onOpen = { openChatId = it }, onSetTime = { showTimeDialog = true })
-                    1 -> WechatContactsPage(viewModel, data, onOpen = { openChatId = it })
-                    2 -> WechatDiscoverPage(viewModel, onOpenMoments = { showMoments = true })
+                    1 -> WechatContactsPage(
+                        viewModel = viewModel,
+                        data = data,
+                        onOpen = { openChatId = it },
+                        onOpenOverview = { crushOverview = true },
+                        onOpenRelationship = { crushContactId = it },
+                        onOpenProfile = { profileContactId = it },
+                    )
+                    2 -> WechatDiscoverPage(
+                        viewModel,
+                        onOpenMoments = { showMoments = true },
+                        onOpenMediaLibrary = { showMediaLibrary = true },
+                    )
                     else -> WechatMePage(viewModel, meSubPage)
                 }
             }
@@ -319,7 +427,6 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     onClick = {
                         viewModel.dismissNotice()
-                        viewModel.openChat(current.chatId)
                         openChatId = current.chatId
                     },
                 )
@@ -364,21 +471,151 @@ private fun WechatScreenContent(viewModel: WechatViewModel, onOpenAppSettings: (
                     viewModel = viewModel,
                     data = data,
                     chat = shown,
-                    generating = busyChatId == shown.id,
-                    onBack = {
-                        viewModel.closeChat()
-                        openChatId = null
-                    },
+                    generating = shown.id in busyChats,
+                    onBack = { openChatId = null },
                     onSetTime = { showTimeDialog = true },
-                    onOpenChat = { id ->
-                        viewModel.openChat(id)
-                        openChatId = id
-                    },
+                    onOpenProfile = { profileContactId = it },
+                    onOpenRelationship = { crushContactId = it },
                 )
             }
         }
         WxSlideOver(visible = showMoments) {
             WechatMomentsPage(viewModel, data, onBack = { showMoments = false })
+        }
+        // 媒体库：同上，全屏推入层。
+        WxSlideOver(visible = showMediaLibrary) {
+            WechatMediaLibraryPage(viewModel, data, onBack = { showMediaLibrary = false })
+        }
+        // 视频通话全屏页：排在聊天窗口/朋友圈/媒体库之上、资料页之下——通话页里点头像
+        // 打开的资料页要能盖住通话页；最小化小窗留在最后单独组合（浮在资料页之上）。
+        activeCall?.let { call ->
+            if (!call.minimized) {
+                WechatVideoCallPage(
+                    state = VideoCallPageState.InCall(
+                        callId = call.callId,
+                        contactId = call.contactId,
+                        startedElapsed = call.startedElapsed,
+                        endedNotice = call.endedNotice,
+                        summary = call.summary,
+                        topicCards = call.topicCards,
+                        muted = call.muted,
+                        camRear = call.camRear,
+                        covered = call.covered,
+                        xrayOn = call.xrayOn,
+                    ),
+                    data = data,
+                    chat = data.chat(call.chatId),
+                    dataRoot = dataRoot,
+                    generating = callBusyChatId == call.chatId,
+                    frameBusy = callFrameBusy,
+                    xrayBusy = callXrayBusy,
+                    propFxQueue = callPropFxQueue,
+                    onConsumePropFx = { viewModel.consumeCallPropFx(it) },
+                    settings = settings,
+                    onSaveSettings = { viewModel.saveSettings(it) },
+                    onSend = { viewModel.sendCallMessage(it) },
+                    onCallAction = { viewModel.sendCallAction(it) },
+                    onGenerateReply = { viewModel.generateCallReply() },
+                    onCancelReply = { viewModel.cancelCallRound() },
+                    callReplyDurationSec = callReplyDurations[call.callId],
+                    onDismissCallReplyDuration = { viewModel.dismissCallReplyDuration(call.callId) },
+                    onHangUp = { viewModel.hangUpVideoCall() },
+                    onMinimize = { viewModel.minimizeVideoCall() },
+                    onToggleMute = { viewModel.setCallMuted(it) },
+                    onRearCamera = { rear, target -> viewModel.setCallCameraRear(rear, target) },
+                    onScreenshot = { viewModel.sendCallScreenshot() },
+                    onToggleCover = { viewModel.setCallCovered(it) },
+                    onSendProp = { id, count -> viewModel.sendCallProp(id, count) },
+                    onToggleXrayOn = { viewModel.toggleCallXray() },
+                    onSaveCallBackground = { bytes, ext -> viewModel.saveCallBackground(call.contactId, bytes, ext) },
+                    onClearCallBackground = { viewModel.clearCallBackground(call.contactId) },
+                    onEditMessage = { id, text, inner -> viewModel.editMessage(call.chatId, id, text, inner) },
+                    onDeleteMessage = { viewModel.deleteMessage(call.chatId, it) },
+                    onOpenProfile = { profileContactId = it },
+                )
+            }
+        }
+        // 联系人资料页：推在攻略各层之前——资料页里的「攻略进度」打开的攻略页盖在资料页上，
+        // back 退回资料页时未保存的草稿还在。退场动画期间用最后一次的非空 id 撑住滑完。
+
+        if (profileContactId != null) lastProfileContactId = profileContactId
+        WxSlideOver(visible = profileContactId != null) {
+            val shownContactId = profileContactId ?: lastProfileContactId
+            if (shownContactId != null) {
+                WechatContactProfilePage(
+                    viewModel = viewModel,
+                    data = data,
+                    contactId = shownContactId,
+                    onBack = { profileContactId = null },
+                    onOpenChat = { openChatId = it },
+                    onOpenRelationship = { crushContactId = it },
+                    // 攻略各层盖在资料页上时，back 先给它们（根层的 BackHandler 组合在更早，资料页的会抢）。
+                    backEnabled = crushContactId == null && !crushPreview && !crushSettings,
+                )
+            }
+        }
+        // 攻略总览 → 单联系人详情：两层各自滑入滑出；详情后组合盖在上面。
+        WxSlideOver(visible = crushOverview && crushContactId == null) {
+            WechatCrushOverviewPage(
+                viewModel = viewModel,
+                data = data,
+                onBack = { crushOverview = false },
+                onOpen = { crushContactId = it },
+                onOpenSettings = { crushSettings = true },
+            )
+        }
+        // 攻略分析设置：从总览 ⋯ 进入，组合在总览层之后（盖住它）。
+        WxSlideOver(visible = crushSettings) {
+            WechatRelSettingsPage(
+                viewModel = viewModel,
+                settings = settings,
+                onBack = { crushSettings = false },
+            )
+        }
+        // 退场动画期间目标已清空，用最后一次的非空 id 把页面撑住滑完（照聊天窗口的写法）。
+        if (crushContactId != null) lastCrushContactId = crushContactId
+        WxSlideOver(visible = crushContactId != null) {
+            val shownContact = (crushContactId ?: lastCrushContactId)?.let { data.contact(it) }
+            if (shownContact != null) {
+                WechatCrushPage(
+                    viewModel = viewModel,
+                    data = data,
+                    contact = shownContact,
+                    onBack = { crushContactId = null },
+                    onOpenPreview = { crushPreview = true },
+                )
+            }
+        }
+        // 上下文预览：推在详情层之后（盖住详情），back 先关预览再关详情。
+        WxSlideOver(visible = crushPreview) {
+            val shownContact = (crushContactId ?: lastCrushContactId)
+            WechatRelPreviewPage(
+                contactName = shownContact?.let { data.contact(it) }?.displayName().orEmpty(),
+                loading = crushPreviewLoading,
+                preview = crushPreviewData,
+                onBack = { crushPreview = false },
+            )
+        }
+        // 视频通话最小化悬浮小窗：留在最上层（盖住 tab/聊天/资料页等所有微信页面），
+        // 点它回全屏；离开聊天窗口不挂断。
+        activeCall?.let { call ->
+            if (call.minimized) {
+                // 小窗缩略图与全屏页同款昼夜滤镜（§8.4）：auto 按微信时间，固定值照设置。
+                val miniDayPart = when (normalizeCallDayNight(settings.callDayNight)) {
+                    WX_CALL_DAYNIGHT_DAY -> CallDayPart.DAY
+                    WX_CALL_DAYNIGHT_NIGHT -> CallDayPart.NIGHT
+                    else -> WechatTimeFormat.callDayPart(data.nowMillis)
+                }
+                WechatMinimizedCall(
+                    call = call,
+                    data = data,
+                    dataRoot = dataRoot,
+                    dayPart = miniDayPart,
+                    onExpand = { viewModel.expandVideoCall() },
+                    onHangUp = { viewModel.hangUpVideoCall() },
+                    onReplySeen = { viewModel.clearCallReplyNotice() },
+                )
+            }
         }
     }
 }
@@ -471,51 +708,79 @@ internal fun WechatChatListPage(
     onSetTime: () -> Unit = {},
 ) {
     val timeSync by viewModel.timeSync.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
+    // 点聊天列表头像看大图：复用聊天图片的全屏查看器。
+    val graph = LocalTellevGraph.current
+    val dataRoot = remember(graph) { graph.dataStore.layout.root.toFile() }
+    var lightboxRecord by remember { mutableStateOf<MediaRecord?>(null) }
+    lightboxRecord?.let { record ->
+        app.tellev.feature.chat.MediaLightbox(
+            record = record,
+            dataRoot = dataRoot,
+            defaultSound = false,
+            onDismiss = { lightboxRecord = null },
+        )
+    }
     val yesterday = stringResource(R.string.wx_time_yesterday)
     val locale = Locale.getDefault()
     // 「现在」一律用手机的共享时钟；未同步时回退系统时间。
     val nowMillis = timeSync.clockMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
-    val chats = data.chats
-        .filter { query.isBlank() || data.chatDisplayName(it).contains(query.trim(), ignoreCase = true) }
-        .sortedWith(
-            compareByDescending<WxChat> { it.pinned }
-                .thenByDescending { it.messages.lastOrNull()?.createdAtMillis ?: 0L },
-        )
-    if (chats.isEmpty() && query.isBlank()) {
+    val chats = data.chats.sortedWith(
+        compareByDescending<WxChat> { it.pinned }
+            .thenByDescending { it.messages.lastOrNull()?.createdAtMillis ?: 0L },
+    )
+    if (chats.isEmpty()) {
         Column(Modifier.fillMaxSize().background(Wx.bg0)) {
-            WxSearchBar(query, { query = it }, placeholder = stringResource(R.string.wx_search))
             WechatClockHeader(timeSync, viewModel, onSetTime, data.contacts.isNotEmpty(), Modifier.padding(vertical = 6.dp))
             EmptyHint(stringResource(R.string.wx_empty_chats))
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize().background(Wx.bg0)) {
-        item(key = "search") {
-            WxSearchBar(query, { query = it }, placeholder = stringResource(R.string.wx_search))
-        }
         item(key = "phone-clock") {
             WechatClockHeader(timeSync, viewModel, onSetTime, data.contacts.isNotEmpty(), Modifier.padding(vertical = 6.dp))
         }
-        items(chats, key = { it.id }) { chat ->
-            WechatChatRow(data, chat, locale, yesterday, nowMillis) {
-                viewModel.openChat(chat.id)
-                onOpen(chat.id)
+        itemsIndexed(chats, key = { _, chat -> chat.id }) { index, chat ->
+            WechatChatRow(
+                data, chat, locale, yesterday, nowMillis,
+                onAvatarClick = {
+                    // 单聊头像点开看大图；群头像是九宫格没有单张图，点了照旧进聊天。
+                    if (chat.type == WX_CHAT_SINGLE) {
+                        data.contact(chat.contactId)?.let { contact ->
+                            wxAvatarMediaRecord(contact)?.let { lightboxRecord = it }
+                        }
+                    } else {
+                        onOpen(chat.id)
+                    }
+                },
+                // 长按列表行弹深色小菜单「删除」，二次确认后删整段聊天记录（联系人保留）。
+                onDelete = { viewModel.deleteChat(chat.id) },
+            ) { onOpen(chat.id) }
+            // 分割线从头像右缘（64dp）开始，只在行与行之间（最后一行不画）
+            if (index != chats.lastIndex) {
+                Box(
+                    Modifier
+                        .padding(start = 64.dp)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Wx.line),
+                )
             }
-            // 分割线从头像右缘（64dp）开始
-            Box(
-                Modifier
-                    .padding(start = 64.dp)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Wx.line),
-            )
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun WechatChatRow(data: WechatData, chat: WxChat, locale: Locale, yesterdayLabel: String, nowMillis: Long, onClick: () -> Unit) {
+private fun WechatChatRow(
+    data: WechatData,
+    chat: WxChat,
+    locale: Locale,
+    yesterdayLabel: String,
+    nowMillis: Long,
+    onAvatarClick: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val name = data.chatDisplayName(chat).ifBlank { stringResource(R.string.wx_chat_unnamed) }
     val last = chat.messages.lastOrNull()
     val preview = when (last?.type) {
@@ -528,7 +793,7 @@ private fun WechatChatRow(data: WechatData, chat: WxChat, locale: Locale, yester
         // A quote replies with ordinary text: show that, with a marker in front.
         WX_MSG_QUOTE -> stringResource(R.string.wx_preview_quote) + last.text
         WX_MSG_SYSTEM -> last.text
-        WX_MSG_TEXT, null -> last?.text ?: ""
+        WX_MSG_TEXT, null -> last?.text?.takeIf { it.isNotBlank() } ?: stringResource(R.string.wx_preview_none)
         else -> last.text
     }
     val senderPrefix = if (chat.type == WX_CHAT_GROUP && last != null && last.type in listOf(WX_MSG_TEXT, WX_MSG_QUOTE, WX_MSG_VOICE)) {
@@ -544,9 +809,16 @@ private fun WechatChatRow(data: WechatData, chat: WxChat, locale: Locale, yester
     // 按压态：整行灰底（正版的按压反馈），不用 ripple 叠加。
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // 长按弹「删除」小菜单（与通讯录行长按同一套）：菜单贴着手指按压点出现。
+    var menuOpen by remember { mutableStateOf(false) }
+    var deleteConfirm by remember { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var pressX by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { rowBounds = it.boundsInRoot() }
             .heightIn(min = WxDim.CHAT_ROW_HEIGHT.dp)
             .background(
                 when {
@@ -555,12 +827,28 @@ private fun WechatChatRow(data: WechatData, chat: WxChat, locale: Locale, yester
                     else -> Wx.bg2
                 },
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    pressX = down.position.x
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.all { !it.pressed }) break
+                    }
+                }
+            }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = { menuOpen = true },
+            )
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 未读徽标压在头像右上角，带白描边、微微探出角外（真微信的位置）。
-        Box {
+        // 头像自己吃掉点击（看大图），整行的点击进聊天互不打架。
+        Box(Modifier.clickable(onClick = onAvatarClick)) {
             WxAvatarBox(data = data, chat = chat, size = WxDim.AVATAR_LIST.dp)
             if (chat.unread > 0) {
                 Box(modifier = Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp)) {
@@ -595,12 +883,47 @@ private fun WechatChatRow(data: WechatData, chat: WxChat, locale: Locale, yester
                 color = Wx.fg2,
             )
             // Sent but not answered yet: the user has to ask for the reply (or wait for the story).
-            val pending = app.tellev.core.wechat.WechatPromptKit.latestUserMessages(chat).size
+            // 视频通话消息全不计入私聊待回复。
+            val pending = app.tellev.core.wechat.WechatPromptKit.latestPrivateUserMessages(chat).size
             if (pending > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(R.string.wx_pending_marker, pending), fontSize = 11.sp, color = Wx.orange)
             }
         }
+        // 菜单锚点取手指按下点附近的一小段（整行 bounds 的上下高度不变），贴在指尖上方。
+        WxBubbleMenu(
+            expanded = menuOpen,
+            anchor = rowBounds?.let {
+                with(density) {
+                    androidx.compose.ui.geometry.Rect(
+                        it.left + pressX - 12.dp.toPx(), it.top, it.left + pressX + 12.dp.toPx(), it.bottom,
+                    )
+                }
+            },
+            mine = false,
+            onDismiss = { menuOpen = false },
+        ) {
+            WxBubbleMenuItem(stringResource(R.string.wx_delete), dangerous = true) {
+                menuOpen = false
+                deleteConfirm = true
+            }
+        }
+    }
+    if (deleteConfirm) {
+        WxDialog(
+            onDismiss = { deleteConfirm = false },
+            text = stringResource(
+                R.string.wx_delete_chat_confirm,
+                name,
+            ),
+            confirmText = stringResource(R.string.wx_delete),
+            onConfirm = {
+                deleteConfirm = false
+                onDelete()
+            },
+            dismissText = stringResource(R.string.wx_cancel),
+            destructive = true,
+        )
     }
 }
 
@@ -617,10 +940,11 @@ internal fun EmptyHint(text: String) {
 
 /**
  * The clock header of the phone, per [WechatViewModel.TimeSync]: the synced time (a tap
- * sets it by hand), or the loud banner that asks for a story round — or offers the same
- * manual setting — when the story has not dated the phone (S0) or its newest floor carries no
- * time tag (S1). An empty phone has no contact generation behind it yet, and the banner says
- * that first ([hasContacts]).
+ * sets it by hand), or the loud banner that asks for a story round — and offers the ways
+ * out (manual setting, AI inference, resync) — when the story has not dated the phone (S0)
+ * or its newest floor carries no time tag (S1). An empty phone has no contact generation
+ * behind it yet, and the banner says that first ([hasContacts]) — the buttons stay anyway:
+ * the clock is the one thing a story-less phone can still be given.
  */
 @Composable
 internal fun WechatClockHeader(
@@ -642,23 +966,30 @@ internal fun WechatClockHeader(
                 .clickable(onClick = onSetTime)
                 .padding(vertical = 6.dp),
         )
-        else -> WechatTimeBanner(
-            stale = timeSync.state == WechatViewModel.TimeSyncState.STALE,
-            clockText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
-            hasContacts = hasContacts,
-            onSetTime = onSetTime,
-            onResync = { viewModel.resyncStory() },
-            modifier = modifier,
-        )
+        else -> {
+            val aiBusy by viewModel.aiTimeBusy.collectAsState()
+            WechatTimeBanner(
+                stale = timeSync.state == WechatViewModel.TimeSyncState.STALE,
+                clockText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
+                hasContacts = hasContacts,
+                busy = aiBusy,
+                onSetTime = onSetTime,
+                onInferTime = { viewModel.inferTime() },
+                onResync = { viewModel.resyncStory() },
+                modifier = modifier,
+            )
+        }
     }
 }
 
 /**
- * The orange banner: what is off about the phone's time, then the two ways out. Shown only
- * when the newest floor carries no dating at all — a floor dated by wechat/moments blocks
- * alone is synced quietly (the clock rule already takes the newest of the three tags).
- * Without contacts there is nothing to chat about yet, so the banner points at contact
- * generation first (no manual-setting way out — the clock is not the missing piece).
+ * The orange banner: what is off about the phone's time, then the ways out — 手动设置时间
+ * (primary), AI生成时间 (asks the model to date the story from its world books and floors)
+ * and 重新同步. Shown only when the newest floor carries no dating at all — a floor dated by
+ * wechat/moments blocks alone is synced quietly (the clock rule already takes the newest of
+ * the three tags). Without contacts the text points at contact generation first; the buttons
+ * stay: dating the phone by hand also writes the tag back into the story, so contacts can
+ * come after. [busy] (AI inference running) swaps the buttons for a spinner.
  */
 @Composable
 internal fun WechatTimeBanner(
@@ -666,8 +997,10 @@ internal fun WechatTimeBanner(
     clockText: String,
     hasContacts: Boolean,
     onSetTime: () -> Unit,
+    onInferTime: () -> Unit,
     onResync: () -> Unit,
     modifier: Modifier = Modifier,
+    busy: Boolean = false,
 ) {
     WxNoticeBar(
         text = when {
@@ -676,49 +1009,56 @@ internal fun WechatTimeBanner(
             else -> stringResource(R.string.wx_time_unsynced_banner)
         },
         modifier = modifier,
-        actionText = if (hasContacts) stringResource(R.string.wx_time_set_manually) else null,
-        onAction = if (hasContacts) onSetTime else null,
-        secondaryText = stringResource(R.string.wx_time_resync),
-        onSecondary = onResync,
+        actionText = stringResource(R.string.wx_time_set_manually),
+        onAction = onSetTime,
+        secondaryText = stringResource(R.string.wx_time_ai_action),
+        onSecondary = onInferTime,
+        tertiaryText = stringResource(R.string.wx_time_resync),
+        onTertiary = onResync,
+        busy = busy,
     )
 }
 
 /**
- * Manual clock entry (the banner's / time row's dialog). The story's next dated floor wins
- * over a hand-set time and may move the clock backwards — the note in the dialog says so.
+ * Manual clock entry (the banner's / time row's dialog), picker-driven: a date row and a
+ * time row, each opening the Material picker — no typing, no format errors. The story's
+ * next dated floor wins over a hand-set time and may move the clock backwards; the set time
+ * is also written back as the story's last AI floor's tag (the note says so).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WechatTimeDialog(
     visible: Boolean,
-    initialText: String,
+    initialMillis: Long,
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
     if (!visible) return
-    var text by remember { mutableStateOf(initialText) }
-    var invalid by remember { mutableStateOf(false) }
+    // 从当前手机时钟（没有就是现实此刻）出发：控件只改它，不再手打格式。
+    val seed = remember { java.util.Calendar.getInstance().apply {
+        if (initialMillis > 0L) timeInMillis = initialMillis
+    } }
+    var dateMillis by remember {
+        mutableLongStateOf(utcDateMillis(seed.get(java.util.Calendar.YEAR), seed.get(java.util.Calendar.MONTH), seed.get(java.util.Calendar.DAY_OF_MONTH)))
+    }
+    var hour by remember { mutableIntStateOf(seed.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var minute by remember { mutableIntStateOf(seed.get(java.util.Calendar.MINUTE)) }
+    var showDate by remember { mutableStateOf(false) }
+    var showTime by remember { mutableStateOf(false) }
+    val dateText = remember(dateMillis) {
+        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = dateMillis }
+        String.format(java.util.Locale.US, "%04d-%02d-%02d",
+            utc.get(java.util.Calendar.YEAR), utc.get(java.util.Calendar.MONTH) + 1, utc.get(java.util.Calendar.DAY_OF_MONTH))
+    }
+    val timeText = String.format(java.util.Locale.US, "%02d:%02d", hour, minute)
+
     WxDialog(
         onDismiss = onDismiss,
         title = stringResource(R.string.wx_time_dialog_title),
         content = {
             Column {
-                WxTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        invalid = false
-                    },
-                    singleLine = true,
-                    placeholder = "2026-12-05 23:20",
-                )
-                if (invalid) {
-                    Text(
-                        stringResource(R.string.wx_time_dialog_invalid),
-                        fontSize = 12.sp,
-                        color = Wx.red,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
+                TimePickRow(stringResource(R.string.wx_time_pick_date), dateText) { showDate = true }
+                TimePickRow(stringResource(R.string.wx_time_pick_time), timeText) { showTime = true }
                 Text(
                     stringResource(R.string.wx_time_dialog_note),
                     fontSize = 12.sp,
@@ -729,25 +1069,78 @@ internal fun WechatTimeDialog(
             }
         },
         confirmText = stringResource(R.string.wx_save),
-        onConfirm = {
-            val millis = parseManualTime(text)
-            if (millis != null) onConfirm(millis) else invalid = true
-        },
+        onConfirm = { onConfirm(localMillis(dateMillis, hour, minute)) },
         dismissText = stringResource(R.string.wx_cancel),
     )
+
+    if (showDate) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { dateMillis = it }
+                    showDate = false
+                }) { Text(stringResource(R.string.wx_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDate = false }) { Text(stringResource(R.string.wx_cancel)) }
+            },
+        ) { androidx.compose.material3.DatePicker(state = state) }
+    }
+    if (showTime) {
+        WxClockWheelDialog(
+            title = stringResource(R.string.wx_time_pick_time),
+            hour = hour,
+            minute = minute,
+            hourLabel = stringResource(R.string.wx_time_wheel_hour),
+            minuteLabel = stringResource(R.string.wx_time_wheel_minute),
+            done = stringResource(R.string.wx_save),
+            cancel = stringResource(R.string.wx_cancel),
+            onConfirm = { h, m ->
+                hour = h
+                minute = m
+                showTime = false
+            },
+            onDismiss = { showTime = false },
+        )
+    }
 }
 
-/** `yyyy-MM-dd HH:mm` (also with `/`) → epoch millis; null when it is not a real time. */
-internal fun parseManualTime(raw: String): Long? {
-    val text = raw.trim()
-    for (pattern in listOf("yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm")) {
-        val format = java.text.SimpleDateFormat(pattern, Locale.getDefault()).apply { isLenient = false }
-        val parsed = runCatching { format.parse(text) }.getOrNull() ?: continue
-        // `parse` stops at the pattern's end: the formatted round trip must match exactly,
-        // so trailing junk and sloppy one-digit fields are refused.
-        if (format.format(parsed) == text) return parsed.time
+/** 时间弹窗里的一行：标签 + 当前值，整行可点开对应的选择器。 */
+@Composable
+private fun TimePickRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+    ) {
+        Text(label, fontSize = 15.sp, color = Wx.fg1, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 15.sp, color = Wx.fg0, fontWeight = FontWeight.Medium)
+        Text(" ›", fontSize = 15.sp, color = Wx.fg2)
     }
-    return null
+}
+
+/** 本地年月日 → Material DatePicker 的 UTC 午夜毫秒（它的选中值按 UTC 记）。 */
+private fun utcDateMillis(year: Int, month: Int, day: Int): Long =
+    java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        clear()
+        set(year, month, day, 12, 0, 0)
+    }.timeInMillis
+
+/** DatePicker 的 UTC 毫秒 + 时分 → 本地毫秒。 */
+private fun localMillis(dateMillis: Long, hour: Int, minute: Int): Long {
+    val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = dateMillis }
+    return java.util.Calendar.getInstance().apply {
+        clear()
+        set(
+            utc.get(java.util.Calendar.YEAR), utc.get(java.util.Calendar.MONTH), utc.get(java.util.Calendar.DAY_OF_MONTH),
+            hour, minute, 0,
+        )
+    }.timeInMillis
 }
 
 // ----------------------------------------------------------------------
