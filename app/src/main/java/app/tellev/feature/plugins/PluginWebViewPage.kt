@@ -67,6 +67,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
 import java.net.URI
@@ -418,18 +419,15 @@ private class PluginWebViewBridge(
                     "call" -> {
                         val svc = payload["serviceName"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val paramsObj = (payload["params"] as? JsonObject) ?: JsonObject(emptyMap())
-                        val timeout = when (svc) {
-                            "host.audio", "host.files", "host.clipboard", "host.network", "host.wechat",
-                            "llm.generate", "media.generate", "image.generate" -> 120_000L
-                            else -> null // Let the hub distinguish a normal request from a memory batch.
-                        }
+                        val requestedSession = payload["sessionId"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                        val timeout = payload["timeoutMs"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
                         val progress: ((String) -> Unit)? = if (payload["progress"] != JsonPrimitive(true)) null else { stage ->
                             if (accessible()) {
                                 val text = JsonPrimitive(stage.take(256))
                                 dispatchJs("window.__tellevUiProgress && window.__tellevUiProgress('$callId', $text);")
                             }
                         }
-                        pluginManager.hub.call(pluginId, svc, paramsObj, timeoutMs = timeout, onProgress = progress)
+                        pluginManager.hub.call(pluginId, svc, paramsObj, requestedSession, timeoutMs = timeout, onProgress = progress)
                     }
 
                     "emit" -> {
@@ -518,13 +516,17 @@ private class PluginWebViewBridge(
     }
 
     @JavascriptInterface
-    fun startStream(streamId: String, serviceName: String, paramsJson: String) {
+    fun startStream(streamId: String, serviceName: String, paramsJson: String) =
+        startSessionStream(streamId, serviceName, paramsJson, "")
+
+    @JavascriptInterface
+    fun startSessionStream(streamId: String, serviceName: String, paramsJson: String, sessionId: String) {
         if (!accessible() || !VALID_REQUEST_ID.matches(streamId)) return
         val paramsObj = runCatching { json.parseToJsonElement(paramsJson).jsonObject }
             .getOrElse { JsonObject(emptyMap()) }
         val job = scope.launch(Dispatchers.Default) {
             try {
-                pluginManager.hub.stream(pluginId, serviceName, paramsObj).collect { chunk ->
+                pluginManager.hub.stream(pluginId, serviceName, paramsObj, sessionId.takeIf(String::isNotBlank)).collect { chunk ->
                     val chunkStr = json.encodeToString(PluginStreamChunk.serializer(), chunk)
                     val escaped = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(chunkStr))
                     dispatchJs("window.__tellevUiStreamChunk && window.__tellevUiStreamChunk('$streamId', $escaped);")
@@ -569,7 +571,7 @@ private class PluginWebViewBridge(
 
     @JavascriptInterface
     fun openHostRoute(route: String) {
-        if (route !in ALLOWED_HOST_ROUTES) return
+        if (!allowedHostRoute(route)) return
         scope.launch { withContext(Dispatchers.Main) { if (accessible()) onOpenHostRoute(route) } }
     }
 
@@ -651,12 +653,13 @@ private class PluginWebViewBridge(
                 plugin: $metaJson,
                 call: (serviceName, params, options) => {
                   const onProgress = options && options.onProgress;
-                  return invoke('call', { serviceName, params, progress: typeof onProgress === 'function' }, onProgress);
+                  return invoke('call', { serviceName, params, sessionId: options && options.sessionId,
+                timeoutMs: options && options.timeoutMs, progress: typeof onProgress === 'function' }, onProgress);
                 },
-                stream: (serviceName, params, callbacks) => {
+                stream: (serviceName, params, callbacks, options) => {
                   const sid = 's-' + (++seq);
                   streams[sid] = callbacks || {};
-                  tellevPluginUi.startStream(sid, serviceName, JSON.stringify(params || {}));
+                  tellevPluginUi.startSessionStream(sid, serviceName, JSON.stringify(params || {}), String((options && options.sessionId) || ""));
                   return { cancel: () => { delete streams[sid]; tellevPluginUi.cancelStream(sid); } };
                 },
                 emit: (eventName, payload) => invoke('emit', { eventName, payload }),
@@ -691,9 +694,4 @@ private class PluginWebViewBridge(
         """.trimIndent()
     }
 
-    companion object {
-        private val ALLOWED_HOST_ROUTES = setOf(
-            "chat", "characters", "world", "extensions", "plugins", "settings", "wechat", "recovery",
-        )
-    }
 }

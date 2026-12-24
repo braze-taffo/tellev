@@ -1,14 +1,16 @@
 package app.tellev.core.wechat
 
 import app.tellev.core.security.SecretStore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Keys stay in the device keystore. A copied profile id must not transfer a key to a new server. */
 internal class WechatApiCredentials(private val secrets: SecretStore) {
-    private val mutex = Mutex()
-
     suspend fun load(profileId: String, baseUrl: String): String = mutex.withLock {
         val id = customApiSecretId(profileId)
         val value = secrets.readSecret(id) ?: return@withLock ""
@@ -23,34 +25,73 @@ internal class WechatApiCredentials(private val secrets: SecretStore) {
         if (bound.substringBefore('\n') == endpoint) bound.substringAfter('\n', "") else ""
     }
 
+    private fun encode(baseUrl: String, key: String): String? {
+        val endpoint = baseUrl.trim().trimEnd('/')
+        val normalized = key.trim()
+        if (normalized.isEmpty()) return null
+        require(validEndpoint(endpoint))
+        return PREFIX + endpoint + "\n" + normalized
+    }
+
+    private suspend fun replace(id: String, value: String?) {
+        if (value == null) secrets.deleteSecret(id) else secrets.putSecret(id, value)
+    }
+
     suspend fun save(profileId: String, baseUrl: String, key: String) = mutex.withLock {
         require(profileId.isNotBlank())
         val id = customApiSecretId(profileId)
-        val endpoint = baseUrl.trim().trimEnd('/')
-        val normalized = key.trim()
-        val bound = if (normalized.isEmpty()) null else {
-            require(validEndpoint(endpoint))
-            PREFIX + endpoint + "\n" + normalized
-        }
-        if (secrets.readSecret(id) == bound) return@withLock
-        if (bound == null) secrets.deleteSecret(id) else secrets.putSecret(id, bound)
+        val value = encode(baseUrl, key)
+        if (secrets.readSecret(id) != value) replace(id, value)
     }
 
     suspend fun saveEdits(
         previous: List<WxCustomApiProfile>,
         current: List<WxCustomApiProfile>,
         editedKeys: Map<String, String>,
-    ) {
-        for (profile in current) {
-            val key = editedKeys[profile.id] ?: continue
-            save(profile.id, profile.baseUrl, key)
+        commitSettings: suspend () -> Unit = {},
+    ) = mutex.withLock {
+        val before = previous.associateBy { it.id }
+        val after = current.associateBy { it.id }
+        require(after.size == current.size)
+        val changes = linkedMapOf<String, Pair<String?, String?>>()
+        for (id in before.keys + after.keys) {
+            val old = before[id]
+            val next = after[id]
+            if (old?.baseUrl == next?.baseUrl && id !in editedKeys) continue
+            val secret = customApiSecretId(id)
+            val key = secrets.readSecret(secret)
+            val replacement = when {
+                next == null -> null
+                id in editedKeys -> encode(next.baseUrl, editedKeys.getValue(id))
+                key == null || key.startsWith(PREFIX) -> key
+                // Bind a legacy key before an endpoint change. An orphan cannot be claimed by id.
+                old != null -> encode(old.baseUrl, key)
+                else -> throw IllegalStateException("Unbound credential")
+            }
+            if (key != replacement) changes[secret] = key to replacement
         }
-        for (removed in previous) {
-            if (current.none { it.id == removed.id }) save(removed.id, "", "")
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            val applied = mutableListOf<String>()
+            try {
+                for ((id, change) in changes) {
+                    applied.add(id)
+                    replace(id, change.second)
+                }
+                commitSettings()
+            } catch (failure: Throwable) {
+                for (id in applied.asReversed()) {
+                    runCatching { replace(id, changes.getValue(id).first) }.onFailure(failure::addSuppressed)
+                }
+                throw failure
+            }
         }
     }
 
     companion object {
+        // One store is accessed through both the settings UI and multiple service controllers.
+        private val mutex = Mutex()
+
         /** A full override must not move the profile key, chat or model probe to another origin. */
         fun validEndpoint(baseUrl: String, vararg paths: String): Boolean {
             val base = baseUrl.trim()

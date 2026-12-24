@@ -1,5 +1,6 @@
 package app.tellev.core.plugin.capabilities
 
+import app.tellev.core.plugin.PluginCallContext
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginPermission.*
@@ -60,7 +61,7 @@ internal class DraftLibrary(
         return buildJsonObject { put("id", session.id); put("revision", version) }
     }
 
-    override suspend fun perform(p: JsonObject, sessionId: String?): JsonObject {
+    override suspend fun perform(p: JsonObject, ctx: PluginCallContext): JsonObject {
         val action = p.string("action")
         when (action) {
             "list" -> return p.page(drafts.list().map { summary -> buildJsonObject {

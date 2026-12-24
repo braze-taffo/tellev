@@ -43,6 +43,7 @@ class UpdateViewModel(
     private val checker: UpdateChecker,
     private val preferences: AppPreferences,
     private val currentVersion: String,
+    private val lookup: suspend (automatic: Boolean) -> UpdateInfo?,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -64,7 +65,7 @@ class UpdateViewModel(
         if (launchCheckDone) return
         launchCheckDone = true
         if (!preferences.autoUpdateCheckEnabled) return
-        checkNow()
+        check(automatic = true)
     }
 
     /**
@@ -77,17 +78,22 @@ class UpdateViewModel(
         _uiState.update { it.copy(autoCheckEnabled = enabled) }
     }
 
-    fun checkNow() {
+    fun checkNow() = check(automatic = false)
+
+    private fun check(automatic: Boolean) {
+        if (_uiState.value.checking) return
         viewModelScope.launch {
             _uiState.update { it.copy(checking = true, error = null, upToDate = false) }
             try {
-                val latest = checker.fetchLatest(UpdateChecker.DEFAULT_MIRRORS)
-                preferences.lastUpdateCheckEpochMs = System.currentTimeMillis()
+                val latest = lookup(automatic)
                 if (latest != null && checker.isUpdateAvailable(currentVersion, latest)) {
                     _uiState.update { it.copy(checking = false, pendingUpdate = latest) }
                 } else {
                     _uiState.update { it.copy(checking = false, pendingUpdate = null, upToDate = true) }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _uiState.update { it.copy(checking = false) }
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(checking = false, error = e.message ?: UiStrings.get(S.updvm_check_failed)) }
             }
@@ -102,6 +108,11 @@ class UpdateViewModel(
      */
     fun downloadAndInstall() {
         val info = _uiState.value.pendingUpdate ?: return
+        downloadAndInstall(info)
+    }
+
+    internal fun downloadAndInstall(info: UpdateInfo) {
+        if (_uiState.value.downloading) return
         viewModelScope.launch {
             _uiState.update { it.copy(downloading = true, progress = 0f, error = null) }
             try {
@@ -133,11 +144,12 @@ class UpdateViewModelFactory(
     private val checker: UpdateChecker,
     private val preferences: AppPreferences,
     private val currentVersion: String,
+    private val lookup: suspend (automatic: Boolean) -> UpdateInfo?,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(UpdateViewModel::class.java)) {
-            return UpdateViewModel(appContext, checker, preferences, currentVersion) as T
+            return UpdateViewModel(appContext, checker, preferences, currentVersion, lookup) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")
     }

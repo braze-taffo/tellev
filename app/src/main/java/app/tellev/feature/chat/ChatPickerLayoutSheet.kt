@@ -42,9 +42,11 @@ import app.tellev.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatPickerLayoutSheet(
+    actor: String,
     onDismiss: () -> Unit,
 ) {
     val graph = LocalTellevGraph.current
+    val update = app.tellev.feature.settings.rememberPickerUpdate(actor)
     val columns by graph.chatPickerColumnsFlow.collectAsState()
     val sort by graph.chatPickerSortFlow.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -72,7 +74,7 @@ internal fun ChatPickerLayoutSheet(
                     ColumnPreviewOption(
                         count = count,
                         selected = columns == count,
-                        onClick = { graph.setChatPickerLayout(columns = count) },
+                        onClick = { update("columns", kotlinx.serialization.json.JsonPrimitive(count)) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -85,13 +87,13 @@ internal fun ChatPickerLayoutSheet(
                 SortOption(
                     label = stringResource(R.string.chat_picker_sort_import_newest),
                     selected = sort == ChatPickerSort.IMPORT_NEWEST,
-                    onClick = { graph.setChatPickerLayout(sort = ChatPickerSort.IMPORT_NEWEST) },
+                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.IMPORT_NEWEST.name)) },
                     modifier = Modifier.weight(1f),
                 )
                 SortOption(
                     label = stringResource(R.string.chat_picker_sort_import_oldest),
                     selected = sort == ChatPickerSort.IMPORT_OLDEST,
-                    onClick = { graph.setChatPickerLayout(sort = ChatPickerSort.IMPORT_OLDEST) },
+                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.IMPORT_OLDEST.name)) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -99,13 +101,13 @@ internal fun ChatPickerLayoutSheet(
                 SortOption(
                     label = stringResource(R.string.chat_picker_sort_name_asc),
                     selected = sort == ChatPickerSort.NAME_ASC,
-                    onClick = { graph.setChatPickerLayout(sort = ChatPickerSort.NAME_ASC) },
+                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.NAME_ASC.name)) },
                     modifier = Modifier.weight(1f),
                 )
                 SortOption(
                     label = stringResource(R.string.chat_picker_sort_name_desc),
                     selected = sort == ChatPickerSort.NAME_DESC,
-                    onClick = { graph.setChatPickerLayout(sort = ChatPickerSort.NAME_DESC) },
+                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.NAME_DESC.name)) },
                     modifier = Modifier.weight(1f),
                 )
             }

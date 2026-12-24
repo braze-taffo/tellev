@@ -135,3 +135,12 @@ fun ChatMessage.selectReasoningSwipe(index: Int): ChatMessage {
         metadata = JsonObject((metadata - reasoningKeys) + (extra?.filterKeys { it in reasoningKeys } ?: emptyMap())),
     )
 }
+
+internal fun ChatMessage.withRegeneratedSwipe(newContent: String): ChatMessage {
+    val previousSwipes = swipes.ifEmpty { listOf(content) }
+    return preserveReasoningSwipe().copy(
+        content = newContent,
+        swipes = previousSwipes + newContent,
+        swipeIndex = previousSwipes.size,
+    )
+}

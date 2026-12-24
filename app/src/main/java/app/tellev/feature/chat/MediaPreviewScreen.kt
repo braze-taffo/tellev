@@ -80,9 +80,8 @@ import kotlinx.coroutines.launch
  * Fullscreen media preview (plugin media preview modal, rewritten as a Material 3 fullscreen
  * dialog): floors newest→oldest, per-floor copy/regenerate actions, meta row with style badge /
  * timestamp / dual prompt copy, declare above the media, plus the「只看未生成/失败」filter whose
- * entries include record-less dormant tags (retry creates the slot). When WeChat is off,
- * [sessionMedia] keeps the current chat's library accessible here. Otherwise the shared
- * library is in Discover, and the preview has no extra tab bar.
+ * entries include record-less dormant tags (retry creates the slot).
+ * The gallery tab remains reachable regardless of which phone provider is active.
  */
 @Composable
 fun MediaPreviewScreen(
@@ -99,8 +98,8 @@ fun MediaPreviewScreen(
     onRetryPending: (MediaPreviewItem.Pending) -> Unit,
     onRegenerateFloor: (MediaPreviewFloor) -> Unit,
     onCopyFloor: (MediaPreviewFloor) -> Unit,
-    sessionMedia: List<MediaRecord>?,
-    onDeleteMedia: (List<MediaRecord>) -> Unit,
+    sessionId: String?,
+    sessionMedia: List<MediaRecord>,
     onClose: () -> Unit,
 ) {
     Dialog(
@@ -131,7 +130,7 @@ fun MediaPreviewScreen(
                             Icon(Icons.Filled.Close, contentDescription = null)
                         }
                     }
-                    if (sessionMedia != null) TabRow(selectedTabIndex = tab) {
+                    if (sessionId != null) TabRow(selectedTabIndex = tab) {
                         Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = {
                             Text(stringResource(R.string.mediagen_preview))
                         })
@@ -139,7 +138,7 @@ fun MediaPreviewScreen(
                             Text(stringResource(R.string.mediagen_gallery))
                         })
                     }
-                    if (tab == 0 || sessionMedia == null) {
+                    if (tab == 0 || sessionId == null) {
                         PreviewList(
                             model = model,
                             pendingOnly = pendingOnly,
@@ -153,12 +152,16 @@ fun MediaPreviewScreen(
                             onCopyFloor = onCopyFloor,
                         )
                     } else {
-                        GalleryTab(
-                            sessionMedia = sessionMedia,
-                            dataRoot = dataRoot,
-                            videoDefaultSound = videoDefaultSound,
-                            onDeleteMedia = onDeleteMedia,
-                        )
+                        app.tellev.feature.plugins.GalleryModule("chat/media", sessionId, "story", onClose) { album, delete ->
+                            val byId = remember(sessionMedia) { sessionMedia.associateBy { it.id } }
+                            val entries = remember(album) { album.entries.associateBy { it.recordId } }
+                            GalleryTab(
+                                sessionMedia = album.entries.mapNotNull { byId[it.recordId]?.takeIf { record -> record.relativePath == it.path } },
+                                dataRoot = dataRoot,
+                                videoDefaultSound = videoDefaultSound,
+                                onDeleteMedia = { rows -> delete(rows.mapNotNull { entries[it.id] }) },
+                            )
+                        }
                     }
                 }
                 SnackbarHost(
@@ -655,7 +658,6 @@ private fun GalleryTab(
     // 最新生成的排前面，方便刚出的图直接可见。
     val done = sessionMedia
         .filter { it.status == MediaGenStatus.DONE && WechatMediaFiles.owned(it.relativePath.orEmpty()) }
-        .sortedByDescending { it.createdAtMillis }
     if (done.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxSize().padding(32.dp),

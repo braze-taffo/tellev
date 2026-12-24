@@ -30,6 +30,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlin.coroutines.coroutineContext
 
+internal class ModelListHttpFailure(val status: Int) : java.io.IOException("HTTP $status")
+
 class OpenAiCompatibleAdapter(
     private val client: OkHttpClient = OkHttpClient(),
     private val json: Json = Json { ignoreUnknownKeys = true },
@@ -149,30 +151,36 @@ class OpenAiCompatibleAdapter(
     }
 
     override suspend fun listModels(config: ProviderConfig): List<ProviderModel> {
-        val fallbackModels = fallbackModels(config)
-        if (!supportsModelListing(config)) return fallbackModels
-
-        val request = Request.Builder()
-            .url(config.endpoint(effectiveModelsPath(config)))
-            .applyHeaders(config)
-            .get()
-            .build()
-
-        // Guard the network call + JSON parse the same way probeModelsEndpoint does:
-        // a connection failure or a non-JSON 200 body would otherwise propagate as
-        // an uncaught exception into the settings screen and crash it.
-        return runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching fallbackModels
-                val body = response.body?.string().orEmpty()
-                val data = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: JsonArray(emptyList())
-                val models = data.mapNotNull { item ->
-                    val modelId = item.jsonObject["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    ProviderModel(id = modelId, capabilities = capabilities)
+        // An explicit list button needs the server's actual list. A connection probe and the
+        // traditional settings picker still support servers with no model-list endpoint.
+        val exact = config.optionBoolean("requireModelsResponse") == true
+        val fallback = if (exact) emptyList() else fallbackModels(config)
+        if (!exact && !supportsModelListing(config)) return fallback
+        return try {
+            val request = Request.Builder()
+                .url(config.endpoint(effectiveModelsPath(config)))
+                .applyHeaders(config)
+                .get()
+                .build()
+            client.newCall(request).executeCancellable { response ->
+                if (!response.isSuccessful) {
+                    if (exact) throw ModelListHttpFailure(response.code)
+                    return@executeCancellable fallback
                 }
-                models.ifEmpty { fallbackModels }
+                val body = response.body?.string().orEmpty()
+                val data = json.parseToJsonElement(body).jsonObject["data"] as? JsonArray ?: return@executeCancellable fallback
+                data.mapNotNull { item ->
+                    val id = ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull
+                        ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ProviderModel(id = id, capabilities = capabilities)
+                }.ifEmpty { fallback }
             }
-        }.getOrElse { fallbackModels }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (exact) throw failure
+            fallback
+        }
     }
 
     override fun streamGenerate(config: ProviderConfig, request: GenerateRequest): Flow<GenerateChunk> = flow {

@@ -27,8 +27,8 @@ import app.tellev.core.plugin.QuickJsPluginRuntimeFactory
 import app.tellev.core.plugin.builtin.LiveChatStateBridge
 import app.tellev.core.plugin.builtin.OfficialBuiltinPlugins
 import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.capabilities.phoneFor
 import kotlinx.serialization.json.JsonObject
-import app.tellev.core.wechat.WechatComms
 import app.tellev.core.wechat.WechatSettingsStore
 import app.tellev.core.wechat.WechatStore
 import app.tellev.core.wechat.WechatStoryBridge
@@ -103,6 +103,7 @@ class TellevGraph private constructor(
     val pluginPageRequests: MutableSharedFlow<Triple<String, String, JsonObject>>,
     val ttsCache: TtsCache,
 ) {
+    internal val releases = app.tellev.feature.plugins.ReleaseOffers()
     val importedCardSignal = MutableStateFlow(0L)
 
     /**
@@ -117,6 +118,9 @@ class TellevGraph private constructor(
     // comms engine (built lazily since it owns its own MediaGenerationRunner).
     val wechatSettingsStore by lazy { WechatSettingsStore(extensionSettingsStore) }
     val wechatStore by lazy { WechatStore(dataStore.layout) }
+    internal val gallery by lazy {
+        app.tellev.core.plugin.capabilities.Gallery(pluginHub, dataStore, wechatStore) { liveChatState.current().session }
+    }
     val wechatStoryBridge by lazy {
         WechatStoryBridge(
             wechatStore,
@@ -126,24 +130,6 @@ class TellevGraph private constructor(
             },
         )
     }
-    val wechatComms by lazy {
-        WechatComms(
-            dataStore = dataStore,
-            providerRegistry = providerRegistry,
-            pluginHub = pluginHub,
-            secretStore = secretStore,
-            settingsStore = wechatSettingsStore,
-            store = wechatStore,
-            mediaRunner = sharedMediaRunner,
-            mediaSettingsStore = sharedMediaSettingsStore,
-            promptEngine = promptEngine,
-            enabled = {
-                appPreferences.wechatEnabled && wechatPluginActiveFlow.value &&
-                    app.tellev.core.plugin.capabilities.nativeWechatAccessible(pluginHub)
-            },
-        )
-    }
-
     /**
      * TTS 语音（本地 IndexTTS-2.5，OpenAI 兼容音频接口）：设置存储、客户端、落盘缓存与
      * 单例播放器。runtime 第一次被设置页 / 微信语音入口读取时在后台载入设置。
@@ -166,6 +152,7 @@ class TellevGraph private constructor(
                     .build(),
             ),
             cache = ttsCache,
+            hub = pluginHub,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         )
     }
@@ -176,25 +163,10 @@ class TellevGraph private constructor(
      */
     val wechatEnabledFlow = MutableStateFlow(appPreferences.wechatEnabled)
 
-    /**
-     * `tellev.wechat` 插件启用态镜像：仅由插件启停驱动，绝不覆盖用户原有关闭偏好。
-     */
-    val wechatPluginActiveFlow = MutableStateFlow(false)
-
-    /** 微信实际生效开关 = 用户设置开关 && 插件启用态。 */
-    val wechatEffectiveEnabledFlow = MutableStateFlow(false)
-
     /** Persist the WeChat master switch and push it to every reader. */
     fun setWechatEnabled(value: Boolean) {
         appPreferences.wechatEnabled = value
         wechatEnabledFlow.value = value
-        wechatEffectiveEnabledFlow.value = value && wechatPluginActiveFlow.value
-    }
-
-    /** 更新微信插件运行时状态，保留用户原有关闭/开启设置不被覆盖。 */
-    fun setWechatPluginActive(active: Boolean) {
-        wechatPluginActiveFlow.value = active
-        wechatEffectiveEnabledFlow.value = appPreferences.wechatEnabled && active
     }
 
     /**
@@ -426,6 +398,7 @@ class TellevGraph private constructor(
                 persistenceDir = layout.extensions.resolve("_permissions"),
             )
             val apiRouter = VirtualApiRouter(dataStore, providerRegistry, secretStore, extensionSettingsStore,
+                hubProvider = { pluginHubRef },
                 onMessagesCommitted = { id, before, after -> pluginHubRef?.postMessageChanges(id, before, after) },
             )
             val variableStore = VariableStore(
@@ -561,8 +534,8 @@ class TellevGraph private constructor(
                 sharedMediaSettingsStore = sharedMediaSettingsStore,
                 memoryService = sharedMemoryService,
                 wechatStore = graph.wechatStore,
-                wechatComms = graph.wechatComms,
-                onWechatPluginActiveChanged = { active -> graph.setWechatPluginActive(active) },
+                phoneClient = graph::phoneFor,
+                phoneEnabled = { graph.wechatEnabledFlow.value },
                 themeStateProvider = { graph.themeModeFlow.value.name to graph.themeAccentFlow.value.name },
             )
 
@@ -570,6 +543,12 @@ class TellevGraph private constructor(
             app.tellev.feature.settings.registerSettingsCapabilities(graph, context.applicationContext)
             app.tellev.core.plugin.capabilities.registerLibraryCapabilities(graph, context.applicationContext)
             app.tellev.core.plugin.capabilities.registerSocialCapabilities(graph)
+            app.tellev.feature.extensions.registerExtensionCapabilities(graph, context.applicationContext)
+            app.tellev.core.plugin.capabilities.registerGallery(graph)
+            app.tellev.feature.plugins.registerBusinessPages(
+                graph, app.tellev.core.i18n.AppLocale.wrap(context.applicationContext),
+            )
+            app.tellev.core.plugin.capabilities.registerAudioCapabilities(graph, extensionScope)
             app.tellev.core.plugin.capabilities.NetworkCapability().register(pluginHub)
             app.tellev.core.plugin.capabilities.registerCompatCapability(pluginHub, context.applicationContext)
             templatePlugins.register(pluginManager)

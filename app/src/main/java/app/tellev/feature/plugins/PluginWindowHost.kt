@@ -35,19 +35,6 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.util.Base64
 
-/** Both the selected phone and a delegated host panel go through the live chat writer. */
-@Composable
-internal fun ConnectWechatStory(phone: WechatViewModel, chat: ChatViewModel) {
-    DisposableEffect(phone, chat) {
-        phone.storyFloorRewriter = chat::rewriteFloorText
-        phone.storyMediaDeleter = chat::detachLibraryRecords
-        onDispose {
-            phone.storyFloorRewriter = null
-            phone.storyMediaDeleter = null
-        }
-    }
-}
-
 /** Keep the system-owned controls out of the plugin WebView, including all secret fields. */
 @Composable
 internal fun PluginWindowHost(
@@ -57,6 +44,7 @@ internal fun PluginWindowHost(
     onNavigate: (String) -> Unit,
     onOpenGuide: (GuideKind) -> Unit,
     onSaved: (Boolean) -> Unit,
+    activePhone: WechatViewModel? = null,
 ) {
     val graph = LocalTellevGraph.current
     val hub = graph.pluginHub
@@ -94,6 +82,7 @@ internal fun PluginWindowHost(
                         }
                         Box(Modifier.fillMaxWidth().weight(1f)) {
                             when {
+                                path == "settings/logs" -> app.tellev.feature.settings.RunLogDialog(onDismiss = back)
                                 path.startsWith("settings") -> NativeSettingsPage(
                                     owner, path, updates, 0, onOpenGuide = { close(); onOpenGuide(it) },
                                     onNavigate = {
@@ -104,7 +93,19 @@ internal fun PluginWindowHost(
                                     owner, path, null, back, onOpenEditor = { path = "creation/editor" },
                                     onSaved = onSaved, actingPluginId = item.id, actingChain = ctx.callerChain,
                                 )
-                                path == "wechat" -> {
+                                (path == "wechat" || path.startsWith("wechat/")) && activePhone != null &&
+                                    item.participants == listOf(selectedPhone(hub)) -> {
+                                    val accent = app.tellev.ui.theme.LocalThemeAccent.current
+                                    val call by activePhone.videoCall.collectAsState()
+                                    LaunchedEffect(call?.callId) {
+                                        if (path == "wechat/video" && call?.minimized == true) activePhone.expandVideoCall()
+                                    }
+                                    WechatScreen(activePhone, accent, onExit = close, initialRoute = path,
+                                        initialChatId = item.params.optionalString("chatId")
+                                            ?: call?.chatId?.takeIf { path == "wechat/video" },
+                                        onOpenAppSettings = { close(); onNavigate("settings") })
+                                }
+                                path == "wechat" || path.startsWith("wechat/") -> {
                                     val phone = viewModel<WechatViewModel>(viewModelStoreOwner = owner,
                                         factory = WechatViewModelFactory(
                                             graph.dataStore, graph.phoneFor(ctx), graph.wechatSettingsStore,
@@ -112,18 +113,27 @@ internal fun PluginWindowHost(
                                             ttsRuntime = graph.ttsRuntime, ttsPlayer = graph.ttsPlayer,
                                             may = item::allows,
                                         ))
-                                    ConnectWechatStory(phone, chatViewModel)
                                     val chat by chatViewModel.uiState.collectAsState()
-                                    val accent by graph.themeAccentFlow.collectAsState()
-                                    LaunchedEffect(chat.currentSession?.id, chat.selectedPersona) {
-                                        phone.bindTo(chat.currentSession, chat.selectedPersona)
+                                    val accent = app.tellev.ui.theme.LocalThemeAccent.current
+                                    // A panel opened by another actor keeps its own grants. It must not start
+                                    // a second automatic sync or close the main controller's live call as stale.
+                                    val mirror = activePhone != null
+                                    LaunchedEffect(chat.currentSession?.id, chat.selectedPersona, mirror) {
+                                        phone.bindTo(chat.currentSession, chat.selectedPersona, mirror = mirror)
                                     }
-                                    LaunchedEffect(chat.currentSession) { phone.onStoryChanged(chat.currentSession) }
+                                    if (mirror) LaunchedEffect(phone, chat.currentSession?.id) {
+                                        hub.events.collect { event ->
+                                            if (event.name == app.tellev.core.plugin.PluginPlatformConstants.Events.WECHAT_CHANGED &&
+                                                event.sessionId == chat.currentSession?.id
+                                            ) event.sessionId?.let { phone.refreshPhone(it) }
+                                        }
+                                    } else LaunchedEffect(chat.currentSession) { phone.onStoryChanged(chat.currentSession) }
                                     DisposableEffect(phone) {
                                         phone.setTabActive(true)
                                         onDispose { phone.setTabActive(false) }
                                     }
                                     WechatScreen(viewModel = phone, themeAccent = accent, onExit = close,
+                                        initialRoute = path, initialChatId = item.params.optionalString("chatId"),
                                         onOpenAppSettings = { close(); onNavigate("settings") })
                                 }
                             }

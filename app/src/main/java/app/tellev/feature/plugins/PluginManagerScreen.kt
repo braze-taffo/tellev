@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -33,8 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -64,12 +63,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginPermission
-import app.tellev.core.plugin.PluginPlatformConstants
 import app.tellev.core.plugin.PluginSourceType
 import app.tellev.core.plugin.PluginState
 import app.tellev.core.plugin.PluginStatusSnapshot
@@ -107,6 +106,7 @@ fun PluginManagerScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var permissionFocus by remember { mutableStateOf<String?>(null) }
+    var serviceQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("all") } // all | third_party | official
     var advancedMode by remember { mutableStateOf(false) }
     var uninstallTarget by remember { mutableStateOf<PluginStatusSnapshot?>(null) }
@@ -194,6 +194,9 @@ fun PluginManagerScreen(
                 )
 
                 1 -> ServiceConnectionsTab(
+                    query = serviceQuery,
+                    onQuery = { serviceQuery = it },
+                    onReview = { permissionFocus = it; selectedTab = 3 },
                     plugins = plugins,
                     services = services,
                     globalConnections = activeProfile?.globalConnections.orEmpty(),
@@ -202,7 +205,7 @@ fun PluginManagerScreen(
                         pluginManager.hub.profileStore.setGlobalConnection(service, providerId)
                         scope.launch {
                             val msg = if (providerId != null && !pluginManager.hub.canProvideService(providerId, service)) {
-                                context.getString(R.string.plugins_conn_needs_replace_perm, providerId)
+                                context.getString(R.string.plugins_conn_unavailable, providerId)
                             } else {
                                 context.getString(R.string.plugins_conn_global_updated, service)
                             }
@@ -213,7 +216,7 @@ fun PluginManagerScreen(
                         pluginManager.hub.profileStore.setConsumerConnection(consumer, service, providerId)
                         scope.launch {
                             val msg = if (providerId != null && !pluginManager.hub.canProvideService(providerId, service)) {
-                                context.getString(R.string.plugins_conn_needs_replace_perm, providerId)
+                                context.getString(R.string.plugins_conn_unavailable, providerId)
                             } else {
                                 context.getString(R.string.plugins_conn_consumer_updated, consumer, service)
                             }
@@ -482,168 +485,6 @@ private fun PluginsListTab(
 }
 
 @Composable
-private fun ServiceConnectionsTab(
-    plugins: List<PluginStatusSnapshot>,
-    services: List<app.tellev.core.plugin.RegisteredServiceInfo>,
-    globalConnections: Map<String, String>,
-    consumerConnections: Map<String, Map<String, String>>,
-    onSetGlobal: (service: String, providerPluginId: String?) -> Unit,
-    onSetConsumer: (consumerPluginId: String, service: String, providerPluginId: String?) -> Unit,
-) {
-    val grouped = remember(services, globalConnections, consumerConnections) {
-        val providers = services.groupBy { it.serviceName }.toMutableMap()
-        // Missing providers must still allow a user to remove a stale binding.
-        for (name in globalConnections.keys + consumerConnections.values.flatMap { it.keys }) {
-            providers.putIfAbsent(name, emptyList())
-        }
-        providers.toSortedMap(
-            compareBy<String> {
-                when (it) {
-                    PluginPlatformConstants.Services.APP_HOME -> 0
-                    PluginPlatformConstants.Services.CHAT_UI -> 1
-                    PluginPlatformConstants.Services.WECHAT_UI -> 2
-                    PluginPlatformConstants.Services.CREATION_UI -> 3
-                    PluginPlatformConstants.Services.SETTINGS_UI -> 4
-                    PluginPlatformConstants.Services.PROMPT_BUILD -> 5
-                    PluginPlatformConstants.Services.LLM_GENERATE -> 6
-                    PluginPlatformConstants.Services.IMAGE_GENERATE -> 7
-                    else -> 10
-                }
-            }.thenBy { it },
-        )
-    }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Text(
-                    text = stringResource(R.string.plugins_connections_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
-
-        items(grouped.entries.toList(), key = { it.key }) { (serviceName, providers) ->
-            val currentGlobal = globalConnections[serviceName]
-            var expanded by remember(serviceName) { mutableStateOf(false) }
-            val distinctProviders = providers.distinctBy { it.pluginId }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = serviceFriendlyTitle(serviceName),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = stringResource(R.string.plugins_service_meta, serviceName, distinctProviders.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-
-                    Box {
-                        val autoLabel = stringResource(R.string.plugins_auto_select)
-                        val selected = distinctProviders.firstOrNull { it.pluginId == currentGlobal }
-                        val selectedLabel = when {
-                            currentGlobal == null -> autoLabel
-                            selected?.eligible == true -> selected.pluginName
-                            else -> stringResource(R.string.plugins_provider_unavailable, selected?.pluginName ?: currentGlobal)
-                        }
-                        OutlinedButton(onClick = { expanded = true }) {
-                            Text(stringResource(R.string.plugins_global_default, selectedLabel))
-                        }
-                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text(autoLabel) },
-                                onClick = {
-                                    expanded = false
-                                    onSetGlobal(serviceName, null)
-                                },
-                            )
-                            distinctProviders.forEach { prov ->
-                                DropdownMenuItem(
-                                    text = { Text("${prov.pluginName} (${prov.pluginId})") },
-                                    onClick = {
-                                        expanded = false
-                                        onSetGlobal(serviceName, prov.pluginId)
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    val consumerCandidates = remember(plugins, serviceName, consumerConnections) {
-                        plugins.filter { consumer ->
-                            val m = consumer.manifest
-                            val saved = consumerConnections[consumer.id]?.containsKey(serviceName) == true
-                            val declared = serviceName in m.requires || serviceName in m.optional
-                            saved || (consumer.enabled && declared)
-                        }
-                    }
-                    if (consumerCandidates.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.plugins_consumer_binding),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        val followGlobalLabel = stringResource(R.string.plugins_follow_global)
-                        consumerCandidates.forEach { consumer ->
-                            var cExpanded by remember(serviceName, consumer.id) { mutableStateOf(false) }
-                            val boundId = consumerConnections[consumer.id]?.get(serviceName)
-                            val bound = distinctProviders.firstOrNull { it.pluginId == boundId }
-                            val boundLabel = when {
-                                boundId == null -> followGlobalLabel
-                                bound?.eligible == true -> bound.pluginName
-                                else -> stringResource(R.string.plugins_provider_unavailable, bound?.pluginName ?: boundId)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(consumer.manifest.name, style = MaterialTheme.typography.bodySmall)
-                                Box {
-                                    TextButton(onClick = { cExpanded = true }) { Text(boundLabel) }
-                                    DropdownMenu(expanded = cExpanded, onDismissRequest = { cExpanded = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text(followGlobalLabel) },
-                                            onClick = {
-                                                cExpanded = false
-                                                onSetConsumer(consumer.id, serviceName, null)
-                                            },
-                                        )
-                                        distinctProviders.forEach { prov ->
-                                            DropdownMenuItem(
-                                                text = { Text(prov.pluginName) },
-                                                onClick = {
-                                                    cExpanded = false
-                                                    onSetConsumer(consumer.id, serviceName, prov.pluginId)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ProfilesTab(
     activeProfileId: String,
     profiles: List<app.tellev.core.plugin.PluginProfile>,
@@ -760,6 +601,7 @@ private fun PermissionsAndRecoveryTab(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .toggleable(granted, role = Role.Switch) { onTogglePermission(plugin.id, perm, it) }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -769,40 +611,13 @@ private fun PermissionsAndRecoveryTab(
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                            Switch(
-                                checked = granted,
-                                onCheckedChange = { onTogglePermission(plugin.id, perm, it) },
-                            )
+                            Switch(checked = granted, onCheckedChange = null)
                         }
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun serviceFriendlyTitle(serviceName: String): String = when (serviceName) {
-    PluginPlatformConstants.Services.WECHAT_UI -> stringResource(R.string.plugins_service_wechat_ui)
-    PluginPlatformConstants.Services.SETTINGS_UI -> stringResource(R.string.plugins_service_settings_ui)
-    PluginPlatformConstants.Services.CREATION_UI -> stringResource(R.string.plugins_service_creation_ui)
-    PluginPlatformConstants.Services.CREATION_GENERATE -> stringResource(R.string.plugins_service_creation_generate)
-    PluginPlatformConstants.Services.COMPAT_ST -> stringResource(R.string.plugins_service_compat_st)
-    PluginPlatformConstants.Services.COMPAT_TAVERN_HELPER -> stringResource(R.string.plugins_service_compat_tavern_helper)
-    PluginPlatformConstants.Services.COMPAT_MVU -> stringResource(R.string.plugins_service_compat_mvu)
-    PluginPlatformConstants.Services.COMPAT_EJS -> stringResource(R.string.plugins_service_compat_ejs)
-    PluginPlatformConstants.Services.SETTINGS_READ -> stringResource(R.string.plugins_perm_settings_read)
-    PluginPlatformConstants.Services.SETTINGS_WRITE -> stringResource(R.string.plugins_perm_settings_write)
-    PluginPlatformConstants.Services.APP_HOME -> stringResource(R.string.plugins_service_app_home)
-    PluginPlatformConstants.Services.CHAT_UI -> stringResource(R.string.plugins_service_chat_ui)
-    PluginPlatformConstants.Services.CHAT_ENGINE -> stringResource(R.string.plugins_service_chat_engine)
-    PluginPlatformConstants.Services.PROMPT_BUILD -> stringResource(R.string.plugins_service_prompt_build)
-    PluginPlatformConstants.Services.LLM_GENERATE -> stringResource(R.string.plugins_service_llm_generate)
-    PluginPlatformConstants.Services.IMAGE_GENERATE -> stringResource(R.string.plugins_service_image_generate)
-    PluginPlatformConstants.Services.QUICK_REPLY_LIST -> stringResource(R.string.plugins_service_quick_reply)
-    PluginPlatformConstants.Services.MEMORY_RETRIEVE -> stringResource(R.string.plugins_service_memory_retrieve)
-    PluginPlatformConstants.Services.MEMORY_RECORD -> stringResource(R.string.plugins_service_memory_record)
-    else -> serviceName
 }
 
 @Composable

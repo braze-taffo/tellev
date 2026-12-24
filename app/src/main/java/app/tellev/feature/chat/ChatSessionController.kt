@@ -11,7 +11,9 @@ import app.tellev.core.model.toSummary
 import app.tellev.core.prompt.PromptEngine
 import app.tellev.core.storage.StDataStore
 import app.tellev.feature.chat.ChatSessionInit.withCharacterGreetingSwipes
-import app.tellev.feature.chat.ChatSessionInit.withProcessedGreeting
+import app.tellev.feature.chat.ChatSessionInit.withRoutedGreeting
+import app.tellev.core.plugin.builtin.ChatEditor
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,8 +35,8 @@ internal class ChatSessionController(
     private val images: ChatImageActions,
     private val deleteRelatedData: suspend (String) -> Unit,
 ) {
-    fun selectCharacter(characterId: String) {
-        scope.launch {
+    fun selectCharacter(characterId: String, editor: ChatEditor? = null) {
+        scope.launch(editor ?: EmptyCoroutineContext) {
             sessionRuntime.sessionTransitions.withLock {
                 uiState.update { it.copy(isLoading = true, error = null) }
                 try {
@@ -51,7 +53,7 @@ internal class ChatSessionController(
 
                         val session = if (sessions.isNotEmpty()) {
                             val loaded = dataStore.readChatSession(sessions.first().id)
-                            loaded.withCharacterGreetingSwipes(character).withProcessedGreeting(
+                            loaded.withCharacterGreetingSwipes(character).withRoutedGreeting(
                                 character, uiState.value.selectedPersona?.name ?: "User", promptEngine, uiState.value.selectedPreset, dataStore.readGlobalRegexScripts(),
                             ).let { upgraded ->
                                 if (upgraded != loaded) dataStore.commitChatMutation(loaded, upgraded) else upgraded
@@ -142,8 +144,8 @@ internal class ChatSessionController(
         }
     }
 
-    fun createNewSession() {
-        scope.launch {
+    fun createNewSession(editor: ChatEditor? = null) {
+        scope.launch(editor ?: EmptyCoroutineContext) {
             sessionRuntime.sessionTransitions.withLock {
                 val character = uiState.value.selectedCharacter ?: return@withLock
                 uiState.update { it.copy(isLoading = true) }
@@ -185,15 +187,15 @@ internal class ChatSessionController(
         }
     }
 
-    fun switchSession(sessionId: String) {
-        scope.launch {
+    fun switchSession(sessionId: String, editor: ChatEditor? = null) {
+        scope.launch(editor ?: EmptyCoroutineContext) {
             sessionRuntime.sessionTransitions.withLock {
                 uiState.update { it.copy(isLoading = true) }
                 try {
                     tavern.retireSessionRuntime()
                     val loaded = dataStore.readChatSession(sessionId)
                     val upgraded = withContext(Dispatchers.Default) { uiState.value.selectedCharacter?.let { character ->
-                        loaded.withCharacterGreetingSwipes(character).withProcessedGreeting(
+                        loaded.withCharacterGreetingSwipes(character).withRoutedGreeting(
                             character, uiState.value.selectedPersona?.name ?: "User", promptEngine, uiState.value.selectedPreset, dataStore.readGlobalRegexScripts(),
                         )
                     } ?: loaded }
@@ -267,9 +269,9 @@ internal class ChatSessionController(
         }
     }
 
-    fun deleteSessions(sessionIds: Collection<String>) {
+    fun deleteSessions(sessionIds: Collection<String>, editor: ChatEditor? = null) {
         val ids = sessionIds.distinct()
-        scope.launch {
+        scope.launch(editor ?: EmptyCoroutineContext) {
             sessionRuntime.sessionTransitions.withLock {
                 uiState.update { it.copy(isLoading = true) }
                 val character = uiState.value.selectedCharacter
@@ -339,7 +341,7 @@ internal class ChatSessionController(
                             else -> {
                                 val loadedNext = dataStore.readChatSession(remaining.first().id)
                                 val upgradedNext = withContext(Dispatchers.Default) { character?.let {
-                                    loadedNext.withCharacterGreetingSwipes(it).withProcessedGreeting(it,
+                                    loadedNext.withCharacterGreetingSwipes(it).withRoutedGreeting(it,
                                         uiState.value.selectedPersona?.name ?: "User", promptEngine, uiState.value.selectedPreset, dataStore.readGlobalRegexScripts())
                                 } ?: loadedNext }
                                 val next = if (upgradedNext != loadedNext) dataStore.commitChatMutation(loadedNext, upgradedNext) else loadedNext

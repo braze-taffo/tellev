@@ -15,6 +15,8 @@ internal class SlashCommandBuiltins(
     private val executeScript: suspend (String) -> Result,
 ) {
 
+    private val globals = CommandGlobals(variableStore)
+
     private fun stubOk(name: String, output: String = ""): Result {
         if (reportedStubs.add(name)) onUnimplementedCommand?.invoke(name)
         return Result.ok(output)
@@ -44,7 +46,7 @@ internal class SlashCommandBuiltins(
                 val name = SlashCommandParser.varName(cmd)
                 val value = SlashCommandParser.varValue(cmd)
                 if (name.isBlank()) return Result.error("setglobalvar requires a variable name")
-                variableStore?.setGlobal(name, value)
+                globals.set(name, value)
                 Result.ok(value)
             }
 
@@ -57,7 +59,7 @@ internal class SlashCommandBuiltins(
             "getglobalvar" -> {
                 val name = SlashCommandParser.varName(cmd)
                 if (name.isBlank()) return Result.error("getglobalvar requires a variable name")
-                Result.ok(variableStore?.getGlobal(name) ?: "")
+                Result.ok(globals.get(name) ?: "")
             }
 
             "addvar", "addchatvar" -> {
@@ -71,7 +73,7 @@ internal class SlashCommandBuiltins(
                 val name = SlashCommandParser.varName(cmd)
                 val increment = SlashCommandParser.varValue(cmd)
                 if (name.isBlank()) return Result.error("addglobalvar requires a variable name")
-                Result.ok(variableStore?.addGlobal(name, increment) ?: "0")
+                Result.ok(globals.add(name, increment))
             }
 
             "incvar", "incchatvar" -> {
@@ -83,7 +85,7 @@ internal class SlashCommandBuiltins(
             "incglobalvar" -> {
                 val name = SlashCommandParser.varName(cmd)
                 if (name.isBlank()) return Result.error("incglobalvar requires a variable name")
-                Result.ok(variableStore?.incGlobal(name) ?: "0")
+                Result.ok(globals.add(name, "1"))
             }
 
             "decvar", "decchatvar" -> {
@@ -95,7 +97,7 @@ internal class SlashCommandBuiltins(
             "decglobalvar" -> {
                 val name = SlashCommandParser.varName(cmd)
                 if (name.isBlank()) return Result.error("decglobalvar requires a variable name")
-                Result.ok(variableStore?.decGlobal(name) ?: "0")
+                Result.ok(globals.add(name, "-1"))
             }
 
             "flushvar", "flushchatvar", "deletevar", "delvar" -> {
@@ -108,7 +110,7 @@ internal class SlashCommandBuiltins(
             "flushglobalvar" -> {
                 val name = SlashCommandParser.varName(cmd)
                 if (name.isBlank()) return Result.error("flushglobalvar requires a variable name")
-                variableStore?.deleteGlobal(name)
+                globals.delete(name)
                 Result.ok("")
             }
 
@@ -116,9 +118,9 @@ internal class SlashCommandBuiltins(
                 val scopeFilter = (cmd.namedArgs["scope"] ?: "all").lowercase()
                 val keys = when (scopeFilter) {
                     "local" -> variableStore?.listLocal() ?: emptyList()
-                    "global" -> variableStore?.listGlobal() ?: emptyList()
+                    "global" -> globals.keys()
                     else -> ((variableStore?.listLocal() ?: emptyList()) +
-                        (variableStore?.listGlobal() ?: emptyList())).distinct().sorted()
+                        globals.keys()).distinct().sorted()
                 }
                 Result.ok(keys.joinToString("\n"))
             }
@@ -130,7 +132,7 @@ internal class SlashCommandBuiltins(
 
             "hasglobalvar", "globalvarexists" -> {
                 val name = SlashCommandParser.varName(cmd)
-                Result.ok(if (variableStore?.hasGlobal(name) == true) "true" else "false")
+                Result.ok(if (globals.get(name) != null) "true" else "false")
             }
 
             "let" -> {

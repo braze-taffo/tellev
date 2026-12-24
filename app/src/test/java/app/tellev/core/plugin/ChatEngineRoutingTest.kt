@@ -157,6 +157,47 @@ class ChatEngineRoutingTest {
         manager.setPluginEnabled(engineId, false)
     }
 
+    @Test fun plainTextUsesSelectedSendProviderThenTheOriginalConsumersEngineExactlyOnce() = runBlocking {
+        val manager = setupEngine()
+        val hub = manager.hub
+        val id = "community.filter"
+        val dir = temp.newFolder()
+        dir.resolve("manifest.json").writeText("""
+            {"id":"$id","name":"Filter","version":"1.0.0","main":"main.js",
+             "provides":["chat.send"],"permissions":["service.replace","chat.write","service.call"]}
+        """.trimIndent())
+        dir.resolve("main.js").writeText("""
+            module.exports = {activate(ctx) {
+              ctx.provide("chat.send", (p,c) => {
+                if (c.sessionId !== "a") throw Error("missing session");
+                if (p.text === "skip") return {sent:false};
+                if (p.text === "bad") return {sent:true,forward:"duplicate"};
+                return {forward:"prepared " + p.text};
+              });
+            }};
+        """.trimIndent())
+        val installed = manager.installDirectory(dir.toPath(), autoEnable = false)
+        hub.permissionStore.grantAll(id, installed.manifest.permissions)
+        manager.setPluginEnabled(id, true)
+        hub.profileStore.setConsumerConnection(uiId, Services.CHAT_SEND, id)
+        hub.profileStore.setConsumerConnection(uiId, Services.CHAT_ENGINE, "tellev.chat-engine")
+        val entry = ChatEngineDispatch(hub, state, this) { error("native fallback") }
+        assertTrue(entry.dispatch(ChatEngineCommand.Send("hello")))
+        assertFalse(entry.dispatch(ChatEngineCommand.Send("skip")))
+        assertFalse(entry.dispatch(ChatEngineCommand.Send("bad")))
+        val edit = ChatEngineCommand.Send("edit", editMessageId = "m2")
+        assertTrue(entry.dispatch(edit))
+        hub.permissionStore.revoke(id, PluginPermission.SERVICE_CALL)
+        assertFalse(entry.dispatch(ChatEngineCommand.Send("blocked")))
+        hub.permissionStore.grant(id, PluginPermission.SERVICE_CALL)
+        hub.permissionStore.revoke(id, PluginPermission.CHAT_WRITE)
+        assertFalse(entry.dispatch(ChatEngineCommand.Send("blocked")))
+        assertEquals(listOf(ChatEngineCommand.Send("prepared hello"), edit), nativeCommands)
+        assertTrue(hub.call(uiId, "test.history").jsonArray.isEmpty())
+        manager.setPluginEnabled(id, false)
+        manager.setPluginEnabled(engineId, false)
+    }
+
     @Test fun lateAcceptanceDoesNotClearNextSessionsDraft() = runBlocking {
         val manager = setupEngine()
         val hub = manager.hub
@@ -245,6 +286,25 @@ class ChatEngineRoutingTest {
             }
             assertEquals("regenerate", latest.getValue("action").jsonPrimitive.content)
             assertEquals(original.id, latest.getValue("target").jsonPrimitive.content)
+            assertEquals("untouched", disk.readChatSession("a").messages.single().content)
+            withContext(main) {
+                vm.swipeMessage(0, 1)
+                vm.deleteMessage(0)
+                vm.renameSession("a", "title")
+                vm.deleteSessions(listOf("a"))
+                vm.selectPreset("sample")
+                vm.selectPersona("persona")
+            }
+            // This fixture has no persona/preset grants, so those two calls must fail before JS.
+            val routed = withTimeout(5000) {
+                var observed = hub.call(uiId, "test.history").jsonArray
+                while (observed.size < calls.size + 5) {
+                    delay(10)
+                    observed = hub.call(uiId, "test.history").jsonArray
+                }
+                observed.drop(calls.size + 1).map { it.jsonObject["action"]!!.jsonPrimitive.content }.toSet()
+            }
+            assertEquals(setOf("swipeMessage", "deleteMessage", "renameSession", "deleteSessions"), routed)
             assertEquals("untouched", disk.readChatSession("a").messages.single().content)
             hub.profileStore.setGlobalConnection(Services.CHAT_ENGINE, "tellev.chat-engine")
             withContext(main) { vm.createNewSession() }

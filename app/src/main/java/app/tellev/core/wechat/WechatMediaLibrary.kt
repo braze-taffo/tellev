@@ -488,7 +488,7 @@ object WechatMediaLibrary {
         if (path.isBlank()) return false
         if (data.userInfo.avatarPath == path) return true
         if (data.savedAvatars.any { it.path == path || it.originalPath == path }) return true
-        if (data.contacts.any { it.avatarPath == path || it.avatarOriginalPath == path }) return true
+        if (data.contacts.any { it.avatarPath == path || it.avatarOriginalPath == path || it.callBackgroundPath == path }) return true
         if (data.chats.any { chat -> chat.messages.any { it.mediaPath == path || it.posterPath == path } }) return true
         if (data.videoCalls.any { path in it.framePaths || path in it.xrayFramePaths || it.lastFramePath == path }) return true
         if (data.moments.any { post -> post.images.any { it.path == path || it.posterPath == path } }) return true

@@ -5,7 +5,9 @@ import app.tellev.core.i18n.UiStrings
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginHub
 import app.tellev.core.plugin.builtin.ChatEngineCommand
+import app.tellev.core.plugin.builtin.ChatReplyStream
 import app.tellev.core.plugin.builtin.LiveChatStateBridge
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,14 @@ internal class ChatEngineDispatch(
     private val hub: PluginHub?,
     private val state: MutableStateFlow<ChatUiState>,
     private val scope: CoroutineScope,
-    private val official: (ChatEngineCommand) -> Boolean,
+    private val official: suspend (ChatEngineCommand) -> Boolean,
 ) {
+    internal data class Preview(val generation: Long, val text: String, val reasoning: String)
+
+    private val turns = ConcurrentHashMap<String, ChatReplyStream>()
+    private val drafts = MutableStateFlow<Map<String, Preview>>(emptyMap())
+    val previews = drafts.asStateFlow()
+
     private val pending = MutableStateFlow(emptySet<String>())
     val pendingSessions = pending.asStateFlow()
 
@@ -46,13 +54,23 @@ internal class ChatEngineDispatch(
         if (generating && (current.isLoading || current.isGenerating)) return false
         // The non-plugin host is still used by isolated chat clients. A failed RPC never reaches it.
         if (hub == null) return official(command)
+        if (command == ChatEngineCommand.Stop && sessionId != null && turns[sessionId]?.stop() == true) return true
         val claimed = sessionId?.takeIf { generating }
         if (claimed != null && !claim(claimed)) return false
         fun stillCurrent(next: ChatUiState) =
             next.currentSession?.id == sessionId && next.runtimeGeneration == current.runtimeGeneration
         try {
-            val accepted = command.dispatch(hub, sessionId)
+            val accepted = if (claimed == null) command.dispatch(hub, sessionId) else {
+                val stream = ChatReplyStream(claimed, current.runtimeGeneration) { text, reasoning ->
+                    if (!stillCurrent(state.value)) throw ChatReplyStream.Stopped()
+                    drafts.update { it + (claimed to Preview(current.runtimeGeneration, text, reasoning)) }
+                }
+                turns[claimed] = stream
+                withContext(stream) { command.dispatch(hub, sessionId) }
+            }
             return accepted && (!generating || stillCurrent(state.value))
+        } catch (_: ChatReplyStream.Stopped) {
+            return false
         } catch (error: PluginException) {
             state.update {
                 if (!stillCurrent(it)) it
@@ -60,7 +78,11 @@ internal class ChatEngineDispatch(
             }
             return false
         } finally {
-            if (claimed != null) pending.update { it - claimed }
+            if (claimed != null) {
+                turns.remove(claimed)
+                drafts.update { it - claimed }
+                pending.update { it - claimed }
+            }
         }
     }
 
@@ -70,6 +92,9 @@ internal class ChatEngineDispatch(
         try {
             state.collect { current ->
                 val sessionId = current.currentSession?.id
+                turns.values.forEach { turn ->
+                    if (turn.sessionId != sessionId || turn.generation != current.runtimeGeneration) turn.stop()
+                }
                 bridge.update { prev ->
                     prev.copy(
                         character = current.selectedCharacter,

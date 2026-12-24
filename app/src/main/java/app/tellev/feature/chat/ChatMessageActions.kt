@@ -5,17 +5,19 @@ import app.tellev.core.model.ChatMessage
 import app.tellev.core.plugin.PluginHub
 import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
 import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.builtin.processForChat
 import app.tellev.core.plugin.processMessageText
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
-import app.tellev.core.model.preserveReasoningSwipe
 import app.tellev.core.model.selectReasoningSwipe
 import app.tellev.core.regex.CharacterRegexApplier
 import app.tellev.core.prompt.ChatTextProcessing
 import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.prompt.PromptEngine
-import app.tellev.feature.chat.ChatSessionInit.withProcessedGreeting
-import app.tellev.feature.chat.ChatSessionInit.withScriptRebuiltGreeting
+import app.tellev.feature.chat.ChatSessionInit.withRoutedGreeting
+import app.tellev.feature.chat.ChatSessionInit.withRoutedRebuiltGreeting
+import app.tellev.core.plugin.builtin.ChatEditor
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -48,12 +50,12 @@ internal class ChatMessageActions(
     private val actionOrder = Any()
     private var preparationTail: Job? = null
 
-    private fun prepare(onError: (String) -> Unit, action: suspend () -> Unit) {
+    private fun prepare(editor: ChatEditor?, onError: (String) -> Unit, action: suspend () -> Unit) {
         // Accepted edits outlive UI teardown just like accepted storage writes.
         val job: Job
         synchronized(actionOrder) {
             val previous = preparationTail
-            job = sessionRuntime.sessionWriteScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            job = sessionRuntime.sessionWriteScope.launch(editor ?: EmptyCoroutineContext, start = CoroutineStart.UNDISPATCHED) {
                 try { previous?.join(); action() }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) { onError(error.message.orEmpty()) }
@@ -84,7 +86,7 @@ internal class ChatMessageActions(
         source: String?,
     ): ChatSession {
         val character = state.selectedCharacter ?: return updated
-        fun process() = updated.withScriptRebuiltGreeting(
+        suspend fun process() = updated.withRoutedRebuiltGreeting(
             before, character, state.selectedPersona?.name ?: "User", promptEngine, state.selectedPreset, state.globalRegexScripts,
         )
         val text = updated.messages.firstOrNull()?.content.orEmpty()
@@ -116,12 +118,13 @@ internal class ChatMessageActions(
         onSessionUpdated: (ChatSession) -> Unit,
         onError: (String) -> Unit,
         onSwipeCommitted: suspend (updatedMessage: ChatMessage) -> Unit,
+        editor: ChatEditor? = null,
     ) {
         if (state.isLoading) return
         val messageId = state.messages.getOrNull(messageIndex)?.id ?: return
         val session = state.currentSession ?: return
         val token = sessionRuntime.currentRuntimeToken(session.id)
-        prepare(onError) {
+        prepare(editor, onError) {
             sessionRuntime.requireMessageRuntime(token, session.id)
             val current = getCurrentState?.invoke() ?: state
             val base = current.currentSession ?: return@prepare
@@ -135,9 +138,9 @@ internal class ChatMessageActions(
             }
             val messages = base.messages.toMutableList().also { it[index] = message.selectReasoningSwipe(newIndex) }
             val selected = base.copy(messages = messages)
-            fun processGreeting(): ChatSession =
+            suspend fun processGreeting(): ChatSession =
                 if (index == 0) current.selectedCharacter?.let {
-                    selected.withProcessedGreeting(it, current.selectedPersona?.name ?: "User", promptEngine, current.selectedPreset, current.globalRegexScripts)
+                    selected.withRoutedGreeting(it, current.selectedPersona?.name ?: "User", promptEngine, current.selectedPreset, current.globalRegexScripts)
                 } ?: selected else selected
             val updated = if (index == 0 && needsWorker(current, messages[index].content))
                 withContext(Dispatchers.Default) { processGreeting() } else processGreeting()
@@ -163,6 +166,7 @@ internal class ChatMessageActions(
             attachments: List<Attachment>,
             updatedMessage: ChatMessage,
         ) -> Unit,
+        editor: ChatEditor? = null,
     ) {
         if (state.isLoading) return
         val messages = state.messages.toMutableList()
@@ -181,15 +185,15 @@ internal class ChatMessageActions(
         }
 
         val token = sessionRuntime.currentRuntimeToken(session.id)
-        prepare(onError) {
+        prepare(editor, onError) {
             sessionRuntime.requireMessageRuntime(token, session.id)
             val current = getCurrentState?.invoke() ?: state
             val base = current.currentSession ?: return@prepare
             val index = base.messages.indexOfFirst { it.id == message.id }.takeIf { it >= 0 } ?: return@prepare
             val selected = base.messages[index]
             val character = current.selectedCharacter
-            fun processEdit() =
-                promptEngine.processChatText(newContent, selected.role, character, current.selectedPreset,
+            suspend fun processEdit() =
+                promptEngine.processForChat("edit", base.id, newContent, selected.role, character, current.selectedPreset,
                     character?.let { ChatTextProcessing.context(it, base, current.selectedPersona?.name ?: "User", current.selectedPersona, current.globalRegexScripts) }
                         ?: app.tellev.core.prompt.MacroContext(userName = current.selectedPersona?.name ?: "User",
                             localVariables = base.metadata["variables"] as? JsonObject, globalRegexScripts = current.globalRegexScripts),
@@ -366,13 +370,4 @@ internal fun visibleRegexDepths(messages: List<ChatMessage>): IntArray {
         if (!message.isHidden && message.role != MessageRole.System && message.role != MessageRole.Tool) depth++
     }
     return depths
-}
-
-internal fun ChatMessage.withRegeneratedSwipe(newContent: String): ChatMessage {
-    val previousSwipes = swipes.ifEmpty { listOf(content) }
-    return preserveReasoningSwipe().copy(
-        content = newContent,
-        swipes = previousSwipes + newContent,
-        swipeIndex = previousSwipes.size,
-    )
 }

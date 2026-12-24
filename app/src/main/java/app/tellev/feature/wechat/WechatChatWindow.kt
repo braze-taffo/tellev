@@ -1790,6 +1790,7 @@ private fun WxVoiceBubble(
     val (spoken, inlineInner) = remember(message.text) { WechatReplyParser.splitInnerThought(message.text) }
     val inner = listOf(message.inner, inlineInner).filter { it.isNotBlank() }.joinToString("\n")
     val speakText = remember(spoken) { TtsTextCleaner.speechText(spoken) }
+    val voiceCaller = LocalWechatVoiceCaller.current
     val mayUseVoice = LocalWechatVoiceAccess.current
     val voice = contact?.ttsVoice.orEmpty().takeIf {
         !mine && interactive && it.isNotBlank() && mayUseVoice() && ttsSettings.isReady()
@@ -1797,6 +1798,7 @@ private fun WxVoiceBubble(
     // 已生成进缓存（可立即播放）还是还在等合成：静态图标区分两种状态。
     val ready = remember(cacheRevision, ttsSettings, voice, spoken, contact?.ttsCfg, contact?.ttsTimesteps, contact?.ttsEmotion) {
         voice != null && graph.ttsRuntime.isCached(
+            context = voiceCaller,
             voice = voice,
             rawText = spoken,
             cfgValue = contact?.ttsCfg,
@@ -1831,6 +1833,7 @@ private fun WxVoiceBubble(
                                 synthesize = {
                                     check(mayUseVoice())
                                     graph.ttsRuntime.synthesizeInteractive(
+                                        context = voiceCaller,
                                         key = key,
                                         voice = voice,
                                         rawText = spoken,

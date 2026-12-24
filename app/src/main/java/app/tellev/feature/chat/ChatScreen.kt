@@ -1,5 +1,7 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -143,7 +145,13 @@ fun ChatScreen(
     onOpenPlugins: () -> Unit = {},
     onOpenProviderSettings: () -> Unit = {},
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val savedState by viewModel.uiState.collectAsState()
+    val previews by viewModel.enginePreviews.collectAsState()
+    val preview = savedState.currentSession?.id?.let(previews::get)
+        ?.takeIf { !savedState.isGenerating && it.generation == savedState.runtimeGeneration }
+    val state = if (preview == null) savedState else savedState.copy(
+        isGenerating = true, streamingText = preview.text, streamingReasoning = preview.reasoning,
+    )
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.error) {
@@ -172,26 +180,31 @@ fun ChatScreen(
         modifier = modifier,
     ) { padding ->
         if (state.selectedCharacter == null) {
-            // 选角网格的列数/排序/置顶是全局快捷偏好（长按底栏「聊天」弹层里改），
-            // 从依赖图镜像流读取，改动即时生效。
-            val graph = LocalTellevGraph.current
-            val pickerColumns by graph.chatPickerColumnsFlow.collectAsState()
-            val pickerSort by graph.chatPickerSortFlow.collectAsState()
-            val pickerPinned by graph.chatPickerPinnedFlow.collectAsState()
-            CharacterPickerScreen(
-                characters = state.characters,
-                avatarFiles = state.characterAvatarFiles,
-                isLoading = state.isLoading,
-                onCharacterSelected = { viewModel.selectCharacter(it) },
-                columns = pickerColumns,
-                sort = pickerSort,
-                pinnedIds = pickerPinned,
-                onTogglePinned = { id ->
-                    val current = graph.chatPickerPinnedFlow.value
-                    graph.setChatPickerPinned(if (id in current) current - id else current + id)
-                },
-                modifier = Modifier.padding(padding),
-            )
+            app.tellev.feature.plugins.EmbeddedModule(
+                app.tellev.core.plugin.PluginPlatformConstants.Services.CHAT_PICKER_UI, "chat/picker", onOpenPlugins,
+            ) { picker ->
+                // 选角网格的列数/排序/置顶是全局快捷偏好（长按底栏「聊天」弹层里改），
+                // 从依赖图镜像流读取，改动即时生效。
+                val graph = LocalTellevGraph.current
+                val pickerColumns by graph.chatPickerColumnsFlow.collectAsState()
+                val pickerSort by graph.chatPickerSortFlow.collectAsState()
+                val pickerPinned by graph.chatPickerPinnedFlow.collectAsState()
+                val updatePicker = app.tellev.feature.settings.rememberPickerUpdate(picker)
+                CharacterPickerScreen(
+                    actor = picker,
+                    characters = state.characters,
+                    avatarFiles = state.characterAvatarFiles,
+                    isLoading = state.isLoading,
+                    onCharacterSelected = { viewModel.selectCharacter(it) },
+                    columns = pickerColumns,
+                    sort = pickerSort,
+                    pinnedIds = pickerPinned,
+                    onTogglePinned = { id ->
+                        updatePicker("toggle", kotlinx.serialization.json.JsonPrimitive(id))
+                    },
+                    modifier = Modifier.padding(padding),
+                )
+            }
         } else {
             ChatContentScreen(
                 state = state,
@@ -302,7 +315,9 @@ private fun ChatContentScreen(
     var showQuickReplyEdit by remember { mutableStateOf(false) }
     var quickReplyPromptNode by remember { mutableStateOf<QuickReplyNode?>(null) }
     // 长按发送键：先确认再重新生成最近一次回复。
-    var showRegenerateConfirm by remember { mutableStateOf(false) }
+    var showRegenerateConfirm by remember(state.currentSession?.id, state.messages.lastOrNull()?.id) {
+        mutableStateOf(false)
+    }
     var showImageDialog by remember { mutableStateOf(false) }
     var showImageGallery by remember(state.currentSession?.id) { mutableStateOf(false) }
     // 画廊删空后必须复位标志：否则下次生成新图时对话框会凭空自动弹出。
@@ -702,8 +717,9 @@ private fun ChatContentScreen(
                                 showMoreMenu = false
                             },
                         )
-                        if (state.presets.isNotEmpty()) {
-                            state.presets.forEach { preset ->
+                        val choices = LibraryChoices.presets.visibleTo("tellev.chat-ui", state.presets)
+                        if (choices.isNotEmpty()) {
+                            choices.forEach { preset ->
                                 DropdownMenuItem(
                                     text = {
                                         Text(
@@ -1239,7 +1255,21 @@ private fun ChatContentScreen(
                 }
             },
             onStop = { viewModel.stopGeneration() },
-            onRegenerateLast = { showRegenerateConfirm = true },
+            onRegenerateLast = {
+                val session = state.currentSession?.id
+                val message = state.messages.lastOrNull()?.id
+                val actor = graph.pluginHub.resolveProviderId(app.tellev.core.plugin.PluginPlatformConstants.Services.CHAT_UI)
+                if (actor != null && session != null && message != null) scope.launch {
+                    try {
+                        if (graph.pluginHub.confirmLongPress(actor, session, message) &&
+                            viewModel.uiState.value.currentSession?.id == session &&
+                            viewModel.uiState.value.messages.lastOrNull()?.id == message
+                        ) showRegenerateConfirm = true
+                    } catch (failure: app.tellev.core.plugin.PluginException) {
+                        pageSnackbarHostState.showSnackbar(ctx.getString(R.string.plugins_recovery_action_failed, failure.code))
+                    }
+                }
+            },
             onStopImage = { viewModel.stopImageGeneration() },
             useDsh = useDsh,
             onOpenModelSettings = onOpenProviderSettings,
@@ -1330,13 +1360,12 @@ private fun ChatContentScreen(
             )
         }
         if (showMediaPreview) {
-            val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
             MediaPreviewScreen(
                 model = mediaPreviewModel,
-                tab = if (wechatEnabled) 0 else mediaPreviewTab,
+                tab = mediaPreviewTab,
                 onTabChange = { mediaPreviewTab = it },
-                sessionMedia = if (wechatEnabled) null else mediaRecords.filter { it.sessionId == state.currentSession?.id },
-                onDeleteMedia = { viewModel.deleteMediaRecords(it, graph.wechatStore::pruneMedia) },
+                sessionId = state.currentSession?.id,
+                sessionMedia = mediaRecords.filter { it.sessionId == state.currentSession?.id },
                 pendingOnly = mediaPreviewPendingOnly,
                 onPendingOnlyChange = { mediaPreviewPendingOnly = it },
                 dataRoot = dataRoot,

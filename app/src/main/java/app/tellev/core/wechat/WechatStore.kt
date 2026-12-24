@@ -3,6 +3,7 @@ package app.tellev.core.wechat
 import app.tellev.core.storage.JournaledFileWriter
 import app.tellev.core.storage.StDirectoryLayout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,15 +36,20 @@ class WechatStore(private val layout: StDirectoryLayout) {
     }
     private val writer = JournaledFileWriter(layout.root)
     private val mutex = Mutex()
+    internal var onCommit: ((String, WechatData, WechatData) -> Unit)? = null
+
+    internal fun documentKey(sessionId: String): String = sessionId.map { c ->
+        if (c.isLetterOrDigit() || c == '-' || c == '_' || c == '.') c else '_'
+    }.joinToString("")
 
     private fun fileFor(sessionId: String): Path {
-        val safe = sessionId.map { c ->
-            if (c.isLetterOrDigit() || c == '-' || c == '_' || c == '.') c else '_'
-        }.joinToString("")
+        val safe = documentKey(sessionId)
         val dir = layout.root.resolve(DIR_NAME)
         dir.toFile().mkdirs()
         return dir.resolve("$safe.json")
     }
+
+    internal fun sameDocument(a: String, b: String): Boolean = documentKey(a) == documentKey(b)
 
     suspend fun read(sessionId: String): WechatData = withContext(Dispatchers.IO) {
         val file = fileFor(sessionId)
@@ -92,7 +98,10 @@ class WechatStore(private val layout: StDirectoryLayout) {
     suspend fun write(sessionId: String, data: WechatData) {
         mutex.withLock {
             withContext(Dispatchers.IO) {
+                val before = if (onCommit != null) read(sessionId) else null
+                ensureActive()
                 save(fileFor(sessionId), null, data)
+                if (before != null && before != data) onCommit?.invoke(sessionId, before, data)
             }
         }
     }
@@ -103,14 +112,21 @@ class WechatStore(private val layout: StDirectoryLayout) {
      * transforming an empty stand-in instead would overwrite the user's whole phone.
      */
     suspend fun update(sessionId: String, transform: (WechatData) -> WechatData): WechatData =
-        modify(sessionId, keepUnknown = false, transform)
+        modify(sessionId, keepUnknown = false) { transform(it) }
 
     /** Partial edits from either UI must leave unrelated fields intact. */
     internal suspend fun patch(sessionId: String, transform: (WechatData) -> WechatData): WechatData =
-        modify(sessionId, keepUnknown = true, transform)
+        modify(sessionId, keepUnknown = true) { transform(it) }
+
+    /** Recheck both address books under the same lock before committing an inheritance. */
+    internal suspend fun patchFrom(
+        sessionId: String, sourceId: String, transform: (WechatData, WechatData) -> WechatData,
+    ): WechatData = modify(sessionId, keepUnknown = true) { current ->
+        transform(current, read(sourceId))
+    }
 
     private suspend fun modify(
-        sessionId: String, keepUnknown: Boolean, transform: (WechatData) -> WechatData,
+        sessionId: String, keepUnknown: Boolean, transform: suspend (WechatData) -> WechatData,
     ): WechatData {
         mutex.withLock {
             return withContext(Dispatchers.IO) {
@@ -131,7 +147,9 @@ class WechatStore(private val layout: StDirectoryLayout) {
                     WechatData()
                 }
                 val next = transform(current)
+                ensureActive()
                 save(file, raw.takeIf { keepUnknown }, next)
+                if (next != current) onCommit?.invoke(sessionId, current, next)
                 next
             }
         }

@@ -1,5 +1,6 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.model.withRegeneratedSwipe
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>随身相册</title>
+<style>
+:root{color-scheme:light dark;--paper:#f9f8f3;--ink:#233c3a;--muted:#56706c;--line:#d9e0da;--accent:#156758;--tint:#ddede3}
+@media(prefers-color-scheme:dark){:root{--paper:#142320;--ink:#e6f0e8;--muted:#a0b7b3;--line:#354941;--accent:#94d6ba;--tint:#284038}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 system-ui}
+main{max-width:740px;margin:auto;padding:14px 16px}
+header,nav,footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+h1{margin:0 auto 0 0;font-size:21px}button{font:inherit;color:var(--ink);background:transparent;border:0;padding:9px 10px;border-radius:12px;cursor:pointer}
+button:disabled{opacity:.4}button:active,button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+nav{margin:10px 0;border-bottom:1px solid var(--line);padding-bottom:10px}
+p,small{font-size:13px;color:var(--muted);margin:6px 0}
+.row{display:grid;grid-template-columns:42px 1fr auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);border-radius:0;text-align:left;width:100%;padding:10px 0}
+.row span:first-child{display:grid;place-items:center;border-radius:12px;color:var(--accent);background:var(--tint);height:42px}
+.row span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer{justify-content:space-between;margin-top:8px}
+#preview:not(:empty){text-align:center;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+img,video{display:block;width:100%;max-height:62vh;object-fit:contain}
+</style>
+</head>
+<body>
+<main>
+<header><h1>随身相册</h1><button id="refresh">刷新</button><button id="close">关闭</button></header>
+<nav aria-label="媒体来源">
+  <button data-source="story" aria-pressed="true">正文</button>
+  <button data-source="phone">聊天与动态</button>
+  <button data-source="avatars">头像</button>
+</nav>
+<div id="preview"></div>
+<p id="status" role="status">正在连接中枢…</p>
+<div id="rows"></div>
+<footer hidden id="pages"><button id="prev" disabled>上一页</button><span id="number"></span><button id="next" disabled>下一页</button></footer>
+</main>
+<script>
+"use strict";
+(function start() {
+  const api = window.tellev;
+  if (!api) return setTimeout(start, 50);
+  const get = id => document.getElementById(id);
+  let source = "story", offset = 0, rev = 0, url, selection = 0;
+  const limit = 20;
+  function reset() {
+    selection++;
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    get("preview").replaceChildren();
+  }
+  function explain(error) {
+    const message = {
+      NO_SESSION: "请先在聊天里选择一段故事。",
+      STALE_SESSION: "当前故事已切换，请刷新。",
+      PERMISSION_DENIED: "没有读取权限。请在插件管理里检查授权。",
+      SERVICE_NOT_FOUND: "请在插件管理里选择媒体库服务。"
+    };
+    return message[error.code] || "暂时无法打开，请刷新或检查插件连接。";
+  }
+  async function open(row) {
+    reset();
+    const seq = selection;
+    let handle;
+    try {
+      get("status").textContent = "正在读取…";
+      const item = await api.call("media.library", { action: "read", source, id: row.id, sessionId: row.sessionId });
+      handle = item.handle;
+      if (item.size > 12*1024*1024) {
+        if (seq === selection) get("status").textContent = "文件超过 12 MB，请在完整媒体库中预览。";
+        return;
+      }
+      let pos = 0;
+      const parts = [];
+      while (pos < item.size && seq === selection) {
+        const chunk = await api.call("host.resources", { action: "read", handle, offset: pos });
+        if (chunk.next <= pos || chunk.size !== item.size) throw Error("changed");
+        parts.push(Uint8Array.from(atob(chunk.base64), c => c.charCodeAt(0)));
+        pos = chunk.next;
+      }
+      if (seq !== selection) return;
+      const media = document.createElement(item.mime.startsWith("video/") ? "video" : "img");
+      media.controls = true;
+      media.alt = row.ownerName || "当前图片";
+      url = URL.createObjectURL(new Blob(parts, {type: item.mime}));
+      media.src = url;
+      const dismiss = document.createElement("button");
+      dismiss.textContent = "收起";
+      dismiss.onclick = reset;
+      get("preview").replaceChildren(media, dismiss);
+      window.scrollTo(0, 0);
+      get("status").textContent = row.sessionTitle || "本地媒体";
+    } catch (e) {
+      if (seq === selection) get("status").textContent = explain(e);
+    } finally {
+      if (handle) await api.call("host.resources", {action: "release", handle}).catch(() => {});
+    }
+  }
+  async function refresh() {
+    const seq = ++rev;
+    reset();
+    get("rows").replaceChildren();
+    get("status").textContent = "正在读取…";
+    get("next").disabled = true;
+    get("prev").disabled = offset === 0;
+    get("number").textContent = "";
+    try {
+      const data = await api.call("media.library", { action: "list", source, offset, limit });
+      if (seq !== rev) return;
+      if (offset && !data.items.length) { offset = 0; return refresh(); }
+      for (const row of data.items) {
+        const button = document.createElement("button");
+        button.className = "row";
+        const label = row.ownerName || (row.floor !== undefined ? "第 " + row.floor + " 楼" : row.sessionTitle);
+        const when = row.createdAtMillis ? new Date(row.createdAtMillis).toLocaleDateString() : "";
+        for (const value of [row.kind === "video" ? "视频" : "图片", label || "未命名", when]) {
+          const cell = document.createElement("span");
+          cell.textContent = value;
+          button.append(cell);
+        }
+        button.onclick = () => open(row);
+        get("rows").append(button);
+      }
+      get("status").textContent = data.total ? "共 " + data.total + " 项" : "这里还没有媒体。";
+      get("number").textContent = data.total ? "第 " + (1 + offset / limit) + " 页" : "";
+      get("next").disabled = !data.hasMore;
+    } catch (e) {
+      if (seq === rev) get("status").textContent = explain(e);
+    }
+  }
+  document.querySelectorAll("[data-source]").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll("[data-source]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+      source = btn.dataset.source;
+      offset = 0;
+      refresh();
+    };
+  });
+  get("pages").hidden = false;
+  get("close").onclick = () => api.ui.close();
+  get("prev").onclick = () => { offset = Math.max(0, offset - limit); refresh(); };
+  get("next").onclick = () => { offset += limit; refresh(); };
+  get("refresh").onclick = refresh;
+  api.on("chat.session.changed", () => { offset = 0; refresh(); });
+  api.on("media.library.changed", refresh);
+  window.addEventListener("pagehide", reset);
+  refresh();
+})();
+</script>
+</body>
+</html>

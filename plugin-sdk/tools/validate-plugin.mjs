@@ -24,10 +24,14 @@ const CHAT_EVENTS = new Set([
   "chat.message.saved", "chat.message.edited", "chat.message.deleted", "chat.session.changed",
   "chat.session.deleted", "generation.started", "generation.delta", "generation.ended",
 ]);
-const HOST_EVENTS = new Set([...CHAT_EVENTS, "character.changed", "plugin.enabled", "plugin.disabled",
+const PHONE_EVENTS = new Set([
+  "social.wechat.changed", "social.wechat.wallet.changed", "social.wechat.relationship.changed", "social.wechat.call.changed",
+]);
+const MEDIA_EVENTS = new Set(["audio.tts.changed", "media.library.changed"]);
+const HOST_EVENTS = new Set([...CHAT_EVENTS, ...PHONE_EVENTS, ...MEDIA_EVENTS, "character.changed", "plugin.enabled", "plugin.disabled",
   "plugin.installed", "plugin.uninstalled", "ui.notification"]);
 const VALID_UI_TYPES = new Set([
-  "button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry",
+  "button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry", "widget",
 ]);
 
 function checkRelPath(rootDir, rel, pointer, diagnostics) {
@@ -163,6 +167,8 @@ export function validatePluginDir(pluginDir) {
     };
     if (listens.length) requireSubscription("events");
     if (listens.some(name => CHAT_EVENTS.has(name))) requireSubscription("chat.read");
+    if (listens.some(name => PHONE_EVENTS.has(name))) requireSubscription("wechat.read");
+    if (listens.some(name => MEDIA_EVENTS.has(name))) requireSubscription("media");
     if (listens.includes("character.changed")) requireSubscription("character.read");
   }
   const seenUiIds = new Set();
@@ -194,6 +200,12 @@ export function validatePluginDir(pluginDir) {
     }
     const target = ui.target ?? "";
     if (typeof target !== "string") return;
+    if (ui.type === "widget") {
+      if (ui.action !== "open_ui") error("action", "内嵌组件需要 open_ui");
+      if (ui.slot === "chat.message.menu" || ui.slot === "chat.background") {
+        error("slot", "请给内嵌组件选择可展开的插槽");
+      }
+    }
     switch (ui.action ?? "") {
       case "open_ui":
         if (!target && !manifest.ui) error("target", "请指定插件页面路径或声明 ui");

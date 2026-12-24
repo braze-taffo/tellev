@@ -8,6 +8,7 @@ import app.tellev.core.model.ChatSession
 import app.tellev.core.model.MessageRole
 import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.plugin.builtin.OfficialBuiltinPlugins
+import app.tellev.core.plugin.builtin.MemoryFlush
 import app.tellev.core.provider.GenerateChunk
 import app.tellev.core.provider.GenerateRequest
 import app.tellev.core.provider.OpenAiCompatibleAdapter
@@ -55,6 +56,76 @@ class MemoryRoutingTest {
         f.dataStore.bootstrap()
         f.manager.bootstrap(OfficialBuiltinPlugins.officialDefaultProfile(f.manager))
         f
+    }
+
+    @Test fun statusRevocationClearsPreviouslyVisibleRecordsAndRegrantReadsThemAgain() = runBlocking {
+        val f = fixture()
+        val hub = f.manager.hub
+        val session = ChatSession("session", "Title", "fixture", null, emptyList())
+        val state = MutableStateFlow(ChatUiState(currentSession = session))
+        val runtime = ChatSessionRuntime(f.dataStore)
+        val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        try {
+            hub.provideService(provider, Services.MEMORY_STATUS) { ctx, _ ->
+                assertEquals("tellev.chat-ui", ctx.callerPluginId)
+                record("""{"enabled":true,"records":[{"id":"m","text":"A saved event"}]}""")
+            }
+            f.manager.setPluginEnabled(caller, false)
+            val actions = ChatMemoryActions(scope, state, runtime, f.memoryService, hub)
+            actions.observeConnections()
+            actions.refreshMemory()
+            withTimeout(5000) {
+                state.first { it.memoryRecords.singleOrNull()?.text == "A saved event" }
+                hub.permissionStore.revoke(provider, PluginPermission.CHAT_READ)
+                state.first { it.memoryRecords.isEmpty() && !it.memoryPluginEnabled }
+                hub.permissionStore.grant(provider, PluginPermission.CHAT_READ)
+                state.first { it.memoryRecords.singleOrNull()?.text == "A saved event" }
+                hub.profileStore.setConsumerConnection("tellev.chat-ui", Services.MEMORY_STATUS, "community.unavailable")
+                state.first { it.memoryRecords.isEmpty() && !it.memoryPluginEnabled }
+            }
+            assertFalse(state.value.memoryPluginEnabled)
+        } finally {
+            scope.cancel()
+            runtime.sessionWriteScope.cancel()
+        }
+    }
+
+    @Test fun idleRecordingRetainsItsCallerAndIgnoresSupersededOrRevokedWrites() {
+        val f = fixture()
+        val hub = f.manager.hub
+        val origin = "tellev.chat-ui"
+        val service = Services.MEMORY_RECORD
+        val ctx = PluginCallContext(origin, service, callerChain = listOf(caller, origin))
+        val seen = mutableListOf<PluginCallContext>()
+        hub.provideService(provider, service) { current, params ->
+            assertEquals("true", params["flushIdle"].toString())
+            seen.add(current)
+            buildJsonObject { put("processed", true) }
+        }
+        val tasks = MemoryFlush()
+        runTest {
+            tasks.schedule(this, hub, provider, ctx, "A")
+            delay(20_000)
+            tasks.schedule(this, hub, provider, ctx, "A")
+            tasks.schedule(this, hub, provider, ctx, "B")
+            tasks.cancel("B")
+            delay(41_000)
+            assertTrue(seen.isEmpty())
+            delay(20_000)
+            assertEquals("A", seen.single().sessionId)
+            assertEquals(origin, seen.single().callerPluginId)
+            assertEquals(listOf(caller, origin), seen.single().callerChain)
+            tasks.schedule(this, hub, provider, ctx, "C")
+            hub.permissionStore.revoke(caller, PluginPermission.CHAT_WRITE)
+            delay(61_000)
+            assertEquals(1, seen.size)
+            hub.permissionStore.grant(caller, PluginPermission.CHAT_WRITE)
+            tasks.schedule(this, hub, provider, ctx, "D")
+            hub.profileStore.setConsumerConnection(origin, service, "community.offline")
+            delay(61_000)
+            assertEquals(1, seen.size)
+            tasks.close()
+        }
     }
 
     @Test fun longBatchesKeepMakingProgressAndShortOperationsKeepTheirLimit() {

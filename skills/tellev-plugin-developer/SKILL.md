@@ -1,13 +1,13 @@
 ---
 name: tellev-plugin-developer
-description: 开发、校验、打包并测试 Tellev 插件（插件架构分支，含第七轮插槽、事件和消息处理管线）。用于帮助普通用户或开发者从零创建功能插件、自定义服务插件、可替换核心引擎插件（提示词/模型/聊天/主界面）或独立多页面应用插件。
+description: 开发、校验、打包并测试 Tellev 插件（插件架构分支，含可替换业务页面、模拟微信、媒体和语音、插槽、事件和消息处理管线）。用于帮助普通用户或开发者从零创建功能插件、自定义服务插件、可替换核心引擎插件（提示词/模型/聊天/主界面）或独立多页面应用插件。
 ---
 
 # Tellev 官方插件开发 Skill（插件架构分支）
 
 本 Skill 面向 AI Coding Agent（Codex / Claude Code / Antigravity 等）与开发者，用于在不修改 Tellev 主程序、不重新编译 APK 的前提下，独立开发可安装的 Tellev 插件包（`.tvplugin` / `.zip`）。
 
-本版以插件分支第七轮为准。清单的 `minHostVersion` 只比较版本号，同版本的旧构建可能缺少入口。请在目标构建安装验证。需要接入聊天时先读 [事件与管线](references/events.md) 和 [11 个界面插槽](references/ui.md)。
+本版以插件分支第八轮为准。替换现有功能或接入共用存档时，先定位[页面与业务服务](references/modules.md)和[宿主接口](references/host-api.md)。清单的 `minHostVersion` 只比较版本号，同版本的旧构建可能缺少入口。请在目标构建安装验证。需要接入聊天时先读 [事件与管线](references/events.md) 和 [11 个界面插槽](references/ui.md)。
 
 ## 一、核心原则
 

@@ -1,5 +1,6 @@
 package app.tellev.core.plugin.capabilities
 
+import app.tellev.core.plugin.PluginCallContext
 import app.tellev.core.model.*
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginPermission
@@ -101,7 +102,7 @@ internal class ContentLibrary(private val store: StDataStore) : LibraryOperation
         }
     }
 
-    override suspend fun perform(p: JsonObject, sessionId: String?): JsonObject {
+    override suspend fun perform(p: JsonObject, ctx: PluginCallContext): JsonObject {
         val kind = p.string("action").substringBefore('.')
         val action = p.string("action").substringAfter('.')
         if (action == "list") return list(kind, p)

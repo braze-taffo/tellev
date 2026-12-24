@@ -91,7 +91,7 @@
           "slot": { "type": "string", "enum": ["app.navigation", "app.settings", "app.overlay", "chat.header", "chat.message.before", "chat.message.after", "chat.message.menu", "chat.input.top", "chat.input.tools", "chat.background", "character.detail"] },
           "type": {
             "type": "string",
-            "enum": ["button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry"],
+            "enum": ["button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry", "widget"],
             "default": "button"
           },
           "label": { "type": "string", "minLength": 1 },

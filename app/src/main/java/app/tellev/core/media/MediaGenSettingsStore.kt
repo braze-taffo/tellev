@@ -3,6 +3,8 @@ package app.tellev.core.media
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.security.SecretStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -24,9 +26,11 @@ class MediaGenSettingsStore(
     }
 
     // Editors and migrations must never write a fallback over unreadable settings.
-    internal suspend fun loadForEdit(): MediaGenSettings = mutex.withLock {
+    internal suspend fun loadForEdit(): MediaGenSettings = mutex.withLock { readForEdit() }
+
+    private suspend fun readForEdit(): MediaGenSettings {
         val root = settingsStore.getSettings(EXTENSION_ID)
-        val element = root[SETTINGS_KEY]?.jsonObject ?: return@withLock MediaGenSettings()
+        val element = root[SETTINGS_KEY]?.jsonObject ?: return MediaGenSettings()
         val settings = decodeSettings(element)
         val raw = element["presets"] as? JsonArray
         val saved = secrets?.readSecret(AUTH_KEY)?.let { settingsJson.decodeFromString<Map<String, String>>(it) }.orEmpty()
@@ -41,13 +45,44 @@ class MediaGenSettingsStore(
             settingsStore.saveSettings(EXTENSION_ID, withoutLegacyAuth(root))
             settingsStore.redactOriginal(EXTENSION_ID, ::withoutLegacyAuth)
         }
-        loaded
+        return loaded
     }
 
     suspend fun save(settings: MediaGenSettings) = mutex.withLock {
         val root = settingsStore.getSettings(EXTENSION_ID)
         saveCredentials(settings)
         writeSettings(root, settings)
+    }
+
+    /** UI edits and plugin edits share the lock, conflict check, credential bindings and schema. */
+    internal suspend fun editProfiles(
+        renamedFrom: Pair<String, String>? = null,
+        edit: (MediaGenSettings) -> MediaGenSettings,
+    ): MediaGenSettings = mutex.withLock {
+        val before = readForEdit()
+        val after = edit(before)
+        if (before == after) return@withLock before
+        val root = settingsStore.getSettings(EXTENSION_ID)
+        val old = root[SETTINGS_KEY]?.jsonObject ?: JsonObject(emptyMap())
+        val raw = old["presets"] as? JsonArray
+        val previous = before.presets.mapIndexed { index, p -> p.name to raw?.getOrNull(index) }.toMap()
+        val rows = after.presets.map { preset ->
+            val source = renamedFrom?.takeIf { it.second == preset.name }?.first ?: preset.name
+            val original = (previous[source] as? JsonObject).orEmpty() - "comfyAuth"
+            val encoded = settingsJson.encodeToJsonElement(MediaGenPreset.serializer(), preset).jsonObject
+            JsonObject(original + encoded)
+        }
+        val next = JsonObject((old - LEGACY_GLOBAL_KEYS) + mapOf(
+            "activePresetName" to JsonPrimitive(after.activePresetName), "presets" to JsonArray(rows),
+        ))
+        currentCoroutineContext().ensureActive()
+        // Keep credentials for the old name until the renamed document is durable. Never attach
+        // another profile's auth when creating, duplicating or changing an endpoint.
+        val merged = (before.presets + after.presets).associateBy(::keyFor).values.toList()
+        saveCredentials(after.copy(presets = merged))
+        settingsStore.saveSettings(EXTENSION_ID, JsonObject(root + (SETTINGS_KEY to next)))
+        saveCredentials(after)
+        after
     }
 
     // A plugin only edits the selected non-secret options. Read and write under

@@ -125,6 +125,11 @@ object TtsTextCleaner {
  * playback is one seamless clip.
  */
 object WavConcat {
+    internal fun checkChunk(bytes: ByteArray) {
+        val parsed = parseWav(bytes)
+        require(parsed.fmt.size >= 16 && parsed.data.isNotEmpty()) { "Invalid WAV chunk" }
+    }
+
     fun concat(chunks: List<ByteArray>): ByteArray {
         if (chunks.isEmpty()) return ByteArray(0)
         if (chunks.size == 1) return chunks[0]

@@ -2,10 +2,18 @@
 
 在分支 `codex/plugin-architecture` 上继续开发。该分支从 `ebc7c2e` 建立，第七轮后合入 `master` 的 `c33205f`（1.7.3）。
 
-## 从第七轮升级
+## 第八轮升级与回退
+
+- 插件配置从版本 1 迁移到 2。旧的标准方案补齐 `tellev.module.*`，将原先指向 `tellev.wechat` 的同步和状态连接迁往对应服务。聊天页接管记忆管理时沿用原先给聊天引擎指定的 `memory.status`、`memory.manage`，优先保留用户单独为页面设置的连接。既有权限决定和自定义方案保持原样。自定义方案可自行开启新模块。程序版本与插件配置版本分开管理。
+- 服务启用和敏感授权分开处理。升级时检查新增权限建议。拒绝某项权限后可从插件中心重新开启。关闭一个业务页面与停用同名后台服务各自独立。用户关闭微信总开关后应停止微信写入、生成和正文联动。
+- 保存前的开场白、输入、回复和编辑由 `chat.text.process` 处理。使用替代聊天引擎时，可在其连接中单独选择文本处理器。聊天页管理记忆，聊天引擎保留正文的检索和记录调用。撤销记忆读取授权后页面会清空已有记录。
+- 正文与微信预设都调用选中的 `prompt.build`。第三方替换整个引擎时可按需申请 `worldbook.read`、`preset.read`、`character.read`、`chat.read`、`settings.read`、`media`。模型列表 `llm.models` 和文本生成 `llm.generate` 分开连接。旧扩展查询使用全局模型列表。
+- 先在测试方案切换单项服务，再切换整页。换回时恢复对应连接，保留存档。若页面不可用，从插件中心调整授权或进入恢复模式。不要删除插件配置文件或用重建存档代替迁移。
+
+## 第七轮合入 1.7.3 时的升级记录
 
 - 微信新增 `chat.write`、`preset.read` 和 `preset.write`，分别用于写回正文、选取预设和迁移旧版微信预设。用户可以分别拒绝。迁移还需要 `settings.manage`，缺少授权时保留旧预设和未迁移状态。
-- 官方插件和第三方插件都能通过 `host.panel` 打开微信和 `settings/tts`。调用者的授权决定可用功能，详见[面板权限](HOST-API.md)。微信播放与预取语音需要 `media` 和 `network`。
+- 官方插件和第三方插件都能通过 `host.panel` 打开微信和 `settings/tts`。调用者的授权决定可用功能，详见[面板权限](HOST-API.md)。第八轮起微信播放与预取需要 `media`，内置联网语音还需 `network`。
 - 回归时检查长按重新生成能否交给已选聊天引擎、修改当前媒体配置是否影响其他配置，以及新版微信读写旧记录是否保留扩展字段。对应测试见 `ChatEngineRoutingTest`、`MediaGenSettingsStoreTest`、`SharedPluginDataTest` 和 `WechatSessionIsolationTest`。
 
 ## 第七轮进展

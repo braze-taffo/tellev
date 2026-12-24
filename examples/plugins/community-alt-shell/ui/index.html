@@ -86,9 +86,21 @@
       color: #fff;
       border-color: transparent;
     }
+    .guides { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+    #reader { max-width: 660px; margin: 0 auto; padding: 18px 0; }
+    #reader h1 { font-size: 22px; line-height: 1.4; margin: 20px 0 12px; }
+    #reader p, #reader li { line-height: 1.65; font-size: 15px; }
+    #reader ol { padding-left: 22px; }
+    #reader li + li { margin-top: 10px; }
+    #reader header, #reader footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #reader footer { margin-top: 28px; }
+    #where, #progress { font-size: 13px; color: var(--muted); }
+    #reader button { min-height: 40px; }
+    button:disabled { opacity: .45; }
   </style>
 </head>
 <body>
+  <main id="home">
   <div class="header">
     <div>
       <div style="font-size: 20px; font-weight: 700;">Tellev 工作台</div>
@@ -104,7 +116,7 @@
     </div>
     <div class="card" onclick="openRoute('wechat')">
       <h3>模拟微信</h3>
-      <p>打开原生微信模块</p>
+      <p>打开当前选择的微信页面</p>
     </div>
     <div class="card" onclick="openRoute('characters')">
       <h3>角色库</h3>
@@ -124,6 +136,10 @@
     </div>
   </div>
 
+  <div class="guides">
+    <button onclick="openRoute('guide/onboarding')">新手引导</button>
+    <button id="updates" onclick="openRoute('guide/update')">更新指引</button>
+  </div>
   <div class="section-title">已安装的独立应用插件</div>
   <div id="pluginApps" class="plugin-list">
     <div class="row"><span style="color:var(--muted);font-size:13px;">正在读取插件列表...</span></div>
@@ -138,7 +154,56 @@
     <button onclick="openRoute('recovery')">恢复模式</button>
   </div>
 
+  </main>
+  <main id="reader" hidden>
+    <header><span id="progress" class="badge"></span><button id="close">关闭</button></header>
+    <h1 id="title">正在读取指引…</h1>
+    <p id="summary"></p><div id="where"></div><ol id="steps"></ol>
+    <footer><button id="previous" disabled>上一页</button><button id="next" disabled>下一页</button></footer>
+  </main>
   <script>
+    const byId = id => document.getElementById(id);
+    async function readGuide(route) {
+      byId("home").hidden = true;
+      byId("reader").hidden = false;
+      byId("close").onclick = () => window.tellev.ui.close();
+      try {
+        const { version, pages, languageTag } = await window.tellev.call("host.app", { action: "guide.read", route });
+        if (!pages?.length) throw new Error("empty");
+        const lang = (languageTag || "zh").split("-")[0];
+        const [close, previous, next, done] = ({
+          en: ["Close", "Previous", "Next", "Done"],
+          ja: ["閉じる", "前へ", "次へ", "完了"],
+          ko: ["닫기", "이전", "다음", "완료"],
+          zh: ["关闭", "上一页", "下一页", "完成"]
+        })[lang] || ["Close", "Previous", "Next", "Done"];
+        document.documentElement.lang = languageTag;
+        byId("close").textContent = close;
+        byId("previous").textContent = previous;
+        function show(index) {
+          const page = pages[index];
+          byId("progress").textContent = "Tellev " + version + "  ·  " + (index + 1) + " / " + pages.length;
+          byId("title").textContent = page.title;
+          byId("summary").textContent = page.summary;
+          byId("where").textContent = page.where.join(" › ");
+          byId("steps").replaceChildren(...page.steps.map(value => {
+            const li = document.createElement("li");
+            li.textContent = value;
+            return li;
+          }));
+          byId("previous").disabled = index === 0;
+          byId("previous").onclick = () => show(index - 1);
+          const last = index + 1 === pages.length;
+          byId("next").disabled = false;
+          byId("next").textContent = last ? done : next;
+          byId("next").onclick = () => last ? window.tellev.ui.close() : show(index + 1);
+          window.scrollTo(0, 0);
+        }
+        show(0);
+      } catch (error) {
+        byId("title").textContent = error.code === "PERMISSION_DENIED" ? "请先授予设置读取权限" : "无法读取指引";
+      }
+    }
     function openRoute(route) {
       if (window.tellev && window.tellev.ui) {
         window.tellev.ui.openHostRoute(route);
@@ -158,7 +223,13 @@
         for (const p of apps) {
           const row = document.createElement("div");
           row.className = "row";
-          row.innerHTML = `<div><div style="font-size:14px;font-weight:600;">${p.name}</div><div style="font-size:12px;color:var(--muted);">${p.id} · v${p.version}</div></div>`;
+          const info = document.createElement("div");
+          const name = document.createElement("strong");
+          const id = document.createElement("div");
+          name.textContent = p.name;
+          id.textContent = p.id + " · v" + p.version;
+          info.append(name, id);
+          row.appendChild(info);
           const btn = document.createElement("button");
           btn.className = "primary";
           btn.textContent = "打开";
@@ -167,10 +238,12 @@
           box.appendChild(row);
         }
       } catch (e) {
-        box.innerHTML = `<div class="row"><span style="color:#d92d20;font-size:13px;">读取失败：${e.message || e}</span></div>`;
+        box.textContent = "读取失败 — " + (e.message || e);
       }
     }
-    loadPlugins();
+    const route = window.tellev?.plugin?.params?.route;
+    if (route?.startsWith("guide/") || route?.startsWith("notice/") || route === "welcome") readGuide(route);
+    else loadPlugins();
   </script>
 </body>
 </html>

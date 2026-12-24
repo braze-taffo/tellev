@@ -7,11 +7,14 @@ import app.tellev.core.memory.MemoryRecord
 import app.tellev.core.memory.MemoryService
 import app.tellev.core.memory.withMemoryMode
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginPlatformConstants
-import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.builtin.ChatEngineCommand
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -62,6 +65,30 @@ internal class ChatMemoryActions(
     private val memoryService: MemoryService,
     private val pluginHub: PluginHub? = null,
 ) {
+    private data class StatusRoute(val provider: String? = null, val retrievalOnly: Boolean = false)
+
+    private fun PluginHub.statusRoute(): StatusRoute {
+        val actor = ChatEngineCommand.CHAT_UI
+        if (!isPluginEnabled(actor) || !permissionStore.isGranted(actor, PluginPermission.CHAT_READ) ||
+            !permissionStore.isGranted(actor, PluginPermission.SERVICE_CALL)
+        ) return StatusRoute()
+        val service = PluginPlatformConstants.Services.MEMORY_STATUS
+        val selected = resolveProviderId(service, actor)
+        // Retrieval-only implementations have no status RPC. A denied or broken connection is different.
+        val retrievalOnly = selected == null && binding(service, actor) == null && listProviders(service).isEmpty() &&
+            resolveProviderId(PluginPlatformConstants.Services.MEMORY_RETRIEVE, actor) != null
+        return StatusRoute(selected, retrievalOnly)
+    }
+
+    fun observeConnections() {
+        val hub = pluginHub ?: return
+        scope.launch {
+            combine(hub.profileStore.state, hub.permissionStore.state, hub.servicesSnapshot) { _, _, _ ->
+                hub.statusRoute()
+            }.distinctUntilChanged().collect { refreshMemory() }
+        }
+    }
+
     /** First explicit choice wins; existing and new chats use the same path. */
     fun selectMemoryMode(mode: MemoryMode) {
         scope.launch {
@@ -78,7 +105,7 @@ internal class ChatMemoryActions(
                     if (pluginHub != null) {
                         if (mode != MemoryMode.NONE && pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) {
                             pluginHub.call(
-                                callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                                callerPluginId = ChatEngineCommand.CHAT_UI,
                                 serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
                                 params = buildJsonObject {
                                     put("action", "initialize")
@@ -106,52 +133,46 @@ internal class ChatMemoryActions(
         val id = sessionId ?: uiState.value.currentSession?.id ?: return
         scope.launch {
             if (pluginHub != null) {
-                if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_STATUS) &&
-                    !pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_RETRIEVE)
-                ) {
+                val route = pluginHub.statusRoute()
+                fun clear(message: String? = null) {
                     uiState.update { state ->
                         if (state.currentSession?.id != id) state else state.copy(
                             memoryRecords = emptyList(),
                             memoryNeedsRebuild = false,
-                            memoryStatus = null,
-                            memoryPluginEnabled = false,
+                            memoryStatus = failure ?: message,
+                            memoryPluginEnabled = route.retrievalOnly,
                             memoryVectorEnabled = false,
                         )
                     }
+                }
+                if (route.provider == null) {
+                    clear()
                     return@launch
                 }
                 val statusJson = try {
                     pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                        callerPluginId = ChatEngineCommand.CHAT_UI,
                         serviceName = PluginPlatformConstants.Services.MEMORY_STATUS,
                         params = buildJsonObject { put("sessionId", id) },
                         sessionId = id,
+                        explicitProviderPluginId = route.provider,
                     ).jsonObject
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    null
+                } catch (failure: Exception) {
+                    if (pluginHub.statusRoute() == route) clear(failure.message)
+                    return@launch
                 }
-                if (statusJson != null) {
-                    val records = parseMemoryRecordsFromJson(statusJson["records"] as? JsonArray).orEmpty()
-                    uiState.update { state ->
-                        if (state.currentSession?.id != id) state else state.copy(
-                            memoryRecords = records,
-                            memoryNeedsRebuild = statusJson["needsRebuild"]?.jsonPrimitive?.booleanOrNull == true,
-                            memoryStatus = failure ?: statusJson["status"]?.jsonPrimitive?.contentOrNull,
-                            memoryPluginEnabled = statusJson["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-                            memoryVectorEnabled = statusJson["vectorEnabled"]?.jsonPrimitive?.booleanOrNull == true,
-                        )
-                    }
-                } else {
-                    // 第三方记忆插件仅实现了 memory.retrieve/record 但未实现 memory.status
-                    uiState.update { state ->
-                        if (state.currentSession?.id != id) state else state.copy(
-                            memoryStatus = failure ?: state.memoryStatus,
-                            memoryPluginEnabled = true,
-                            memoryVectorEnabled = false,
-                        )
-                    }
+                if (pluginHub.statusRoute() != route) return@launch
+                val records = parseMemoryRecordsFromJson(statusJson["records"] as? JsonArray).orEmpty()
+                uiState.update { state ->
+                    if (state.currentSession?.id != id) state else state.copy(
+                        memoryRecords = records,
+                        memoryNeedsRebuild = statusJson["needsRebuild"]?.jsonPrimitive?.booleanOrNull == true,
+                        memoryStatus = failure ?: statusJson["status"]?.jsonPrimitive?.contentOrNull,
+                        memoryPluginEnabled = statusJson["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        memoryVectorEnabled = statusJson["vectorEnabled"]?.jsonPrimitive?.booleanOrNull == true,
+                    )
                 }
                 return@launch
             }
@@ -202,7 +223,7 @@ internal class ChatMemoryActions(
                 } else {
                     if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
                     val result = pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                        callerPluginId = ChatEngineCommand.CHAT_UI,
                         serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
                         params = buildJsonObject { put("action", action); put("sessionId", id) },
                         sessionId = id,
@@ -228,7 +249,7 @@ internal class ChatMemoryActions(
                 if (pluginHub != null) {
                     if (!pluginHub.hasService(PluginPlatformConstants.Services.MEMORY_MANAGE)) return@launch
                     pluginHub.call(
-                        callerPluginId = PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
+                        callerPluginId = ChatEngineCommand.CHAT_UI,
                         serviceName = PluginPlatformConstants.Services.MEMORY_MANAGE,
                         params = buildJsonObject {
                             put("action", "correct")

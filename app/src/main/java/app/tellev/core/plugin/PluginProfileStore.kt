@@ -101,6 +101,7 @@ class PluginProfileStore(
         }
         val normalized = if (loaded == null || loaded.profiles.isEmpty()) {
             PersistedProfileState(
+                version = 2,
                 activeProfileId = defaultProfile.id,
                 profiles = mapOf(defaultProfile.id to defaultProfile),
             )
@@ -110,7 +111,29 @@ class PluginProfileStore(
                 profiles[defaultProfile.id] = defaultProfile
             }
             val activeId = if (loaded.activeProfileId in profiles) loaded.activeProfileId else defaultProfile.id
-            loaded.copy(activeProfileId = activeId, profiles = profiles)
+            if (loaded.version < 2 && defaultProfile.builtIn) {
+                val current = profiles.getValue(defaultProfile.id)
+                val added = defaultProfile.enabledPlugins.filter { it.startsWith(MODULE_PREFIX) }
+                // Keep existing grants, off switches, custom profiles and manual JS bindings intact.
+                fun migrated(routes: Map<String, String>) = routes.mapValues { (service, provider) ->
+                    if (service in setOf(PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC,
+                            PluginPlatformConstants.Services.SOCIAL_WECHAT_STATUS) &&
+                        provider == "tellev.wechat" && moduleId(service) in added
+                    ) moduleId(service) else provider
+                }
+                val consumers = current.consumerConnections.mapValues { migrated(it.value) }.toMutableMap()
+                // Controls now belong to the chat page. Keep an explicit page binding ahead of the old engine choice.
+                val memory = consumers["tellev.chat-engine"].orEmpty().filterKeys {
+                    it == PluginPlatformConstants.Services.MEMORY_STATUS || it == PluginPlatformConstants.Services.MEMORY_MANAGE
+                }
+                if (memory.isNotEmpty()) consumers["tellev.chat-ui"] = memory + consumers["tellev.chat-ui"].orEmpty()
+                profiles[defaultProfile.id] = current.copy(
+                    enabledPlugins = current.enabledPlugins + added,
+                    globalConnections = migrated(current.globalConnections),
+                    consumerConnections = consumers,
+                )
+            }
+            loaded.copy(version = maxOf(2, loaded.version), activeProfileId = activeId, profiles = profiles)
         }
         if (normalized != loaded) persistLocked(normalized)
         publish(normalized)

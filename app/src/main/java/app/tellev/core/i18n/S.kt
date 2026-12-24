@@ -1495,7 +1495,6 @@ object S {
     const val plugins_toggle_failed = "plugins_toggle_failed"
     const val plugins_conn_global_updated = "plugins_conn_global_updated"
     const val plugins_conn_consumer_updated = "plugins_conn_consumer_updated"
-    const val plugins_conn_needs_replace_perm = "plugins_conn_needs_replace_perm"
     const val plugins_profile_switched = "plugins_profile_switched"
     const val plugins_profile_exported = "plugins_profile_exported"
     const val plugins_profile_reset_backup = "plugins_profile_reset_backup"
@@ -1547,6 +1546,8 @@ object S {
     const val plugins_service_llm_generate = "plugins_service_llm_generate"
     const val plugins_service_image_generate = "plugins_service_image_generate"
     const val plugins_service_quick_reply = "plugins_service_quick_reply"
+    const val plugins_service_media_connect = "plugins_service_media_connect"
+    const val plugins_service_memory_embed = "plugins_service_memory_embed"
     const val plugins_service_memory_retrieve = "plugins_service_memory_retrieve"
     const val plugins_service_memory_record = "plugins_service_memory_record"
     const val plugins_perm_character_read = "plugins_perm_character_read"
@@ -1633,6 +1634,53 @@ object S {
     const val plugins_grant_restore_intro = "plugins_grant_restore_intro"
     const val plugins_grant_review_again = "plugins_grant_review_again"
     const val plugins_section_permissions = "plugins_section_permissions"
+    const val plugins_slot_app_navigation = "plugins_slot_app_navigation"
+    const val plugins_chat_text = "plugins_chat_text"
+    const val plugins_send_gesture = "plugins_send_gesture"
+    const val plugins_card_layout = "plugins_card_layout"
+    const val plugins_phone_banner = "plugins_phone_banner"
+    const val plugins_phone_incoming = "plugins_phone_incoming"
+    const val plugins_phone_status = "plugins_phone_status"
+    const val plugins_phone_sync = "plugins_phone_sync"
+    const val plugins_phone_chat = "plugins_phone_chat"
+    const val plugins_phone_story = "plugins_phone_story"
+    const val plugins_phone_wallet = "plugins_phone_wallet"
+    const val plugins_phone_proxy = "plugins_phone_proxy"
+    const val plugins_phone_analysis = "plugins_phone_analysis"
+    const val plugins_phone_calls = "plugins_phone_calls"
+    const val plugins_conn_search = "plugins_conn_search"
+    const val plugins_conn_empty = "plugins_conn_empty"
+    const val plugins_conn_clear = "plugins_conn_clear"
+    const val plugins_conn_missing = "plugins_conn_missing"
+    const val plugins_conn_check = "plugins_conn_check"
+    const val plugins_conn_unavailable = "plugins_conn_unavailable"
+    const val plugins_service_startup = "plugins_service_startup"
+    const val plugins_service_guides = "plugins_service_guides"
+    const val plugins_service_character_ui = "plugins_service_character_ui"
+    const val plugins_service_world_ui = "plugins_service_world_ui"
+    const val plugins_service_extensions_ui = "plugins_service_extensions_ui"
+    const val plugins_service_extensions_manage = "plugins_service_extensions_manage"
+    const val plugins_service_picker = "plugins_service_picker"
+    const val plugins_service_gallery_ui = "plugins_service_gallery_ui"
+    const val plugins_service_gallery = "plugins_service_gallery"
+    const val plugins_service_history = "plugins_service_history"
+    const val plugins_service_session = "plugins_service_session"
+    const val plugins_service_send = "plugins_service_send"
+    const val plugins_service_character = "plugins_service_character"
+    const val plugins_service_characters = "plugins_service_characters"
+    const val plugins_service_models = "plugins_service_models"
+    const val plugins_service_generate_media = "plugins_service_generate_media"
+    const val plugins_service_memory_status = "plugins_service_memory_status"
+    const val plugins_service_memory_manage = "plugins_service_memory_manage"
+    const val plugins_service_save_reply = "plugins_service_save_reply"
+    const val plugins_service_run_reply = "plugins_service_run_reply"
+    const val plugins_service_books = "plugins_service_books"
+    const val plugins_service_presets = "plugins_service_presets"
+    const val plugins_service_theme = "plugins_service_theme"
+    const val plugins_service_get_variable = "plugins_service_get_variable"
+    const val plugins_service_set_variable = "plugins_service_set_variable"
+    const val plugins_phone_clock = "plugins_phone_clock"
+    const val plugins_phone_avatar = "plugins_phone_avatar"
     const val settings_language = "settings_language"
     const val settings_language_system = "settings_language_system"
     const val settings_wechat_title = "settings_wechat_title"
@@ -2414,7 +2462,7 @@ object S {
     /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */
     val fallbackZh: Map<String, String> = buildFallbackZh()
 
-    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2402).apply {
+    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2450).apply {
         putAll(idByNameChunk0())
         putAll(idByNameChunk1())
         putAll(idByNameChunk2())
@@ -3924,7 +3972,6 @@ object S {
         "plugins_toggle_failed" to R.string.plugins_toggle_failed,
         "plugins_conn_global_updated" to R.string.plugins_conn_global_updated,
         "plugins_conn_consumer_updated" to R.string.plugins_conn_consumer_updated,
-        "plugins_conn_needs_replace_perm" to R.string.plugins_conn_needs_replace_perm,
         "plugins_profile_switched" to R.string.plugins_profile_switched,
         "plugins_profile_exported" to R.string.plugins_profile_exported,
         "plugins_profile_reset_backup" to R.string.plugins_profile_reset_backup,
@@ -3934,9 +3981,9 @@ object S {
         "plugins_uninstall_keep_data" to R.string.plugins_uninstall_keep_data,
         "plugins_uninstall_confirm" to R.string.plugins_uninstall_confirm,
         "plugins_uninstall_done" to R.string.plugins_uninstall_done,
+        "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
     )
     private fun idByNameChunk5(): Map<String, Int> = mapOf(
-        "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
         "plugins_cancel" to R.string.plugins_cancel,
         "plugins_save_profile_title" to R.string.plugins_save_profile_title,
         "plugins_save_profile_label" to R.string.plugins_save_profile_label,
@@ -3978,6 +4025,8 @@ object S {
         "plugins_service_llm_generate" to R.string.plugins_service_llm_generate,
         "plugins_service_image_generate" to R.string.plugins_service_image_generate,
         "plugins_service_quick_reply" to R.string.plugins_service_quick_reply,
+        "plugins_service_media_connect" to R.string.plugins_service_media_connect,
+        "plugins_service_memory_embed" to R.string.plugins_service_memory_embed,
         "plugins_service_memory_retrieve" to R.string.plugins_service_memory_retrieve,
         "plugins_service_memory_record" to R.string.plugins_service_memory_record,
         "plugins_perm_character_read" to R.string.plugins_perm_character_read,
@@ -4064,6 +4113,53 @@ object S {
         "plugins_grant_restore_intro" to R.string.plugins_grant_restore_intro,
         "plugins_grant_review_again" to R.string.plugins_grant_review_again,
         "plugins_section_permissions" to R.string.plugins_section_permissions,
+        "plugins_slot_app_navigation" to R.string.plugins_slot_app_navigation,
+        "plugins_chat_text" to R.string.plugins_chat_text,
+        "plugins_send_gesture" to R.string.plugins_send_gesture,
+        "plugins_card_layout" to R.string.plugins_card_layout,
+        "plugins_phone_banner" to R.string.plugins_phone_banner,
+        "plugins_phone_incoming" to R.string.plugins_phone_incoming,
+        "plugins_phone_status" to R.string.plugins_phone_status,
+        "plugins_phone_sync" to R.string.plugins_phone_sync,
+        "plugins_phone_chat" to R.string.plugins_phone_chat,
+        "plugins_phone_story" to R.string.plugins_phone_story,
+        "plugins_phone_wallet" to R.string.plugins_phone_wallet,
+        "plugins_phone_proxy" to R.string.plugins_phone_proxy,
+        "plugins_phone_analysis" to R.string.plugins_phone_analysis,
+        "plugins_phone_calls" to R.string.plugins_phone_calls,
+        "plugins_conn_search" to R.string.plugins_conn_search,
+        "plugins_conn_empty" to R.string.plugins_conn_empty,
+        "plugins_conn_clear" to R.string.plugins_conn_clear,
+        "plugins_conn_missing" to R.string.plugins_conn_missing,
+        "plugins_conn_check" to R.string.plugins_conn_check,
+        "plugins_conn_unavailable" to R.string.plugins_conn_unavailable,
+        "plugins_service_startup" to R.string.plugins_service_startup,
+        "plugins_service_guides" to R.string.plugins_service_guides,
+        "plugins_service_character_ui" to R.string.plugins_service_character_ui,
+        "plugins_service_world_ui" to R.string.plugins_service_world_ui,
+        "plugins_service_extensions_ui" to R.string.plugins_service_extensions_ui,
+        "plugins_service_extensions_manage" to R.string.plugins_service_extensions_manage,
+        "plugins_service_picker" to R.string.plugins_service_picker,
+        "plugins_service_gallery_ui" to R.string.plugins_service_gallery_ui,
+        "plugins_service_gallery" to R.string.plugins_service_gallery,
+        "plugins_service_history" to R.string.plugins_service_history,
+        "plugins_service_session" to R.string.plugins_service_session,
+        "plugins_service_send" to R.string.plugins_service_send,
+        "plugins_service_character" to R.string.plugins_service_character,
+        "plugins_service_characters" to R.string.plugins_service_characters,
+        "plugins_service_models" to R.string.plugins_service_models,
+        "plugins_service_generate_media" to R.string.plugins_service_generate_media,
+        "plugins_service_memory_status" to R.string.plugins_service_memory_status,
+        "plugins_service_memory_manage" to R.string.plugins_service_memory_manage,
+        "plugins_service_save_reply" to R.string.plugins_service_save_reply,
+        "plugins_service_run_reply" to R.string.plugins_service_run_reply,
+        "plugins_service_books" to R.string.plugins_service_books,
+        "plugins_service_presets" to R.string.plugins_service_presets,
+        "plugins_service_theme" to R.string.plugins_service_theme,
+        "plugins_service_get_variable" to R.string.plugins_service_get_variable,
+        "plugins_service_set_variable" to R.string.plugins_service_set_variable,
+        "plugins_phone_clock" to R.string.plugins_phone_clock,
+        "plugins_phone_avatar" to R.string.plugins_phone_avatar,
         "settings_language" to R.string.settings_language,
         "settings_language_system" to R.string.settings_language_system,
         "settings_wechat_title" to R.string.settings_wechat_title,
@@ -4188,6 +4284,8 @@ object S {
         "wx_transfer_returned" to R.string.wx_transfer_returned,
         "wx_location_view" to R.string.wx_location_view,
         "wx_location_no_app" to R.string.wx_location_no_app,
+    )
+    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_sys_redpacket_claimed" to R.string.wx_sys_redpacket_claimed,
         "wx_sys_transfer_accepted" to R.string.wx_sys_transfer_accepted,
         "wx_sys_transfer_returned" to R.string.wx_sys_transfer_returned,
@@ -4236,8 +4334,6 @@ object S {
         "wx_field_persona" to R.string.wx_field_persona,
         "wx_gender_unknown" to R.string.wx_gender_unknown,
         "wx_gender_male" to R.string.wx_gender_male,
-    )
-    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_gender_female" to R.string.wx_gender_female,
         "wx_save" to R.string.wx_save,
         "wx_saved" to R.string.wx_saved,
@@ -4490,6 +4586,8 @@ object S {
         "wx_preset_mode_current" to R.string.wx_preset_mode_current,
         "wx_preset_mode_none" to R.string.wx_preset_mode_none,
         "wx_preset_mode_choose_entries" to R.string.wx_preset_mode_choose_entries,
+    )
+    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_preset_mode_entries_count" to R.string.wx_preset_mode_entries_count,
         "wx_preset_mode_picker_title" to R.string.wx_preset_mode_picker_title,
         "wx_preset_mode_picker_empty" to R.string.wx_preset_mode_picker_empty,
@@ -4538,8 +4636,6 @@ object S {
         "wx_rel_basis" to R.string.wx_rel_basis,
         "wx_rel_basis_no_story" to R.string.wx_rel_basis_no_story,
         "wx_rel_overview_summary" to R.string.wx_rel_overview_summary,
-    )
-    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_rel_ms_meet" to R.string.wx_rel_ms_meet,
         "wx_rel_ms_chat" to R.string.wx_rel_ms_chat,
         "wx_rel_ms_date" to R.string.wx_rel_ms_date,
@@ -4792,6 +4888,8 @@ object S {
         "wx_profile_discard_title" to R.string.wx_profile_discard_title,
         "wx_profile_discard_text" to R.string.wx_profile_discard_text,
         "wx_discard" to R.string.wx_discard,
+    )
+    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_profile_keep_editing" to R.string.wx_profile_keep_editing,
         "wx_call_summary_lines" to R.string.wx_call_summary_lines,
         "wx_menu_tts_voice_params" to R.string.wx_menu_tts_voice_params,
@@ -4840,13 +4938,11 @@ object S {
         "wx_call_snapshot_readonly" to R.string.wx_call_snapshot_readonly,
         "wx_profile_key_failure" to R.string.wx_profile_key_failure,
         "wx_media_delete_failure" to R.string.wx_media_delete_failure,
-    )
-    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_api_invalid_endpoint" to R.string.wx_api_invalid_endpoint,
         "wx_api_models_unavailable" to R.string.wx_api_models_unavailable,
     )
 
-    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2402).apply {
+    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2450).apply {
         putAll(fallbackZhChunk0())
         putAll(fallbackZhChunk1())
         putAll(fallbackZhChunk2())
@@ -6356,7 +6452,6 @@ object S {
         "plugins_toggle_failed" to "切换失败：%1\$s",
         "plugins_conn_global_updated" to "已更新服务「%1\$s」的默认提供者",
         "plugins_conn_consumer_updated" to "已为 %1\$s 单独绑定服务「%2\$s」",
-        "plugins_conn_needs_replace_perm" to "已记录绑定，但 %1\$s 尚未获得「替换已有业务服务」权限，请在权限页开启后生效",
         "plugins_profile_switched" to "已切换配置方案",
         "plugins_profile_exported" to "已复制脱敏配置 JSON（不含密钥与聊天数据）",
         "plugins_profile_reset_backup" to "已恢复官方默认配置（旧配置已备份）",
@@ -6366,9 +6461,9 @@ object S {
         "plugins_uninstall_keep_data" to "保留插件已保存的私有数据（推荐）",
         "plugins_uninstall_confirm" to "确认卸载",
         "plugins_uninstall_done" to "已卸载 %1\$s",
+        "plugins_uninstall_failed" to "卸载失败：%1\$s",
     )
     private fun fallbackZhChunk5(): Map<String, String> = mapOf(
-        "plugins_uninstall_failed" to "卸载失败：%1\$s",
         "plugins_cancel" to "取消",
         "plugins_save_profile_title" to "另存为新配置方案",
         "plugins_save_profile_label" to "方案名称（如：沉浸剧场模式）",
@@ -6387,11 +6482,11 @@ object S {
         "plugins_provides_chip" to "提供: %1\$s",
         "plugins_open_page" to "打开页面",
         "plugins_uninstall" to "卸载",
-        "plugins_connections_hint" to "可自由切换每个服务的提供者（如替换主界面、聊天界面、提示词引擎、记忆、快捷回复或模型提供者），也可以为正文聊天与微信等不同消费者单独指定提供者。",
+        "plugins_connections_hint" to "先选全局默认插件。需要例外时，可以给聊天、微信等插件单独指定。",
         "plugins_service_meta" to "接口：%1\$s · 共 %2\$d 个提供者",
-        "plugins_auto_select" to "自动选择（默认）",
+        "plugins_auto_select" to "自动选择",
         "plugins_global_default" to "全局默认：%1\$s",
-        "plugins_consumer_binding" to "按消费者单独绑定：",
+        "plugins_consumer_binding" to "为不同插件单独选择",
         "plugins_follow_global" to "跟随全局",
         "plugins_profile_save_as" to "另存当前方案",
         "plugins_profile_export" to "导出脱敏配置",
@@ -6410,6 +6505,8 @@ object S {
         "plugins_service_llm_generate" to "大模型文本生成 (llm.generate)",
         "plugins_service_image_generate" to "图片与媒体生成 (image.generate)",
         "plugins_service_quick_reply" to "快捷回复 (quickreply.list)",
+        "plugins_service_media_connect" to "生图连接与模型目录 (media.connect)",
+        "plugins_service_memory_embed" to "长期记忆向量化 (memory.embed)",
         "plugins_service_memory_retrieve" to "长期记忆检索 (memory.retrieve)",
         "plugins_service_memory_record" to "长期记忆整理 (memory.record)",
         "plugins_perm_character_read" to "读取当前角色信息",
@@ -6496,6 +6593,53 @@ object S {
         "plugins_grant_restore_intro" to "下面只列出已启用的内置插件仍缺少的权限。已允许的权限保持不变。要恢复主界面，请允许主界面插件接管服务。",
         "plugins_grant_review_again" to "重新选择内置插件权限",
         "plugins_section_permissions" to "部分设置已隐藏。可在插件中心为 %1\$s 选择要允许的操作。",
+        "plugins_slot_app_navigation" to "底部导航",
+        "plugins_chat_text" to "消息入库前的文本处理",
+        "plugins_send_gesture" to "长按发送",
+        "plugins_card_layout" to "内嵌卡片布局",
+        "plugins_phone_banner" to "微信 · 新消息横幅",
+        "plugins_phone_incoming" to "微信 · 来电界面",
+        "plugins_phone_status" to "微信 · 会话状态",
+        "plugins_phone_sync" to "微信 · 正文同步",
+        "plugins_phone_chat" to "微信 · 回复和朋友圈",
+        "plugins_phone_story" to "微信 · 正文注入",
+        "plugins_phone_wallet" to "微信 · 钱包",
+        "plugins_phone_proxy" to "微信 · AI 代发",
+        "plugins_phone_analysis" to "微信 · 攻略进度",
+        "plugins_phone_calls" to "微信 · 视频通话",
+        "plugins_conn_search" to "搜索服务、接口名或提供者",
+        "plugins_conn_empty" to "没有匹配的服务",
+        "plugins_conn_clear" to "清除搜索",
+        "plugins_conn_missing" to "还需授权 %1\$s",
+        "plugins_conn_check" to "查看权限",
+        "plugins_conn_unavailable" to "已保存选择。请检查 %1\$s 的权限和启用状态",
+        "plugins_service_startup" to "启动时显示的内容",
+        "plugins_service_guides" to "指引和公告界面",
+        "plugins_service_character_ui" to "角色库和编辑器",
+        "plugins_service_world_ui" to "世界书和条目编辑器",
+        "plugins_service_extensions_ui" to "扩展界面",
+        "plugins_service_extensions_manage" to "扩展管理和正则编辑",
+        "plugins_service_picker" to "聊天角色选择器",
+        "plugins_service_gallery_ui" to "媒体库界面",
+        "plugins_service_gallery" to "媒体查找和删除",
+        "plugins_service_history" to "读取聊天记录",
+        "plugins_service_session" to "查询当前会话",
+        "plugins_service_send" to "发送聊天消息",
+        "plugins_service_character" to "查询当前角色",
+        "plugins_service_characters" to "查询角色列表",
+        "plugins_service_models" to "模型列表和连接测试",
+        "plugins_service_generate_media" to "生成图片和视频",
+        "plugins_service_memory_status" to "长期记忆状态",
+        "plugins_service_memory_manage" to "长期记忆管理",
+        "plugins_service_save_reply" to "保存快捷回复",
+        "plugins_service_run_reply" to "执行快捷回复",
+        "plugins_service_books" to "查询世界书列表",
+        "plugins_service_presets" to "查询预设列表",
+        "plugins_service_theme" to "查询当前主题",
+        "plugins_service_get_variable" to "读取全局变量",
+        "plugins_service_set_variable" to "写入全局变量",
+        "plugins_phone_clock" to "微信 · 剧情时间",
+        "plugins_phone_avatar" to "微信 · 头像生成",
         "settings_language" to "语言",
         "settings_language_system" to "跟随系统",
         "settings_wechat_title" to "使用微信",
@@ -6620,6 +6764,8 @@ object S {
         "wx_transfer_returned" to "已退还",
         "wx_location_view" to "点击查看地图",
         "wx_location_no_app" to "没有可用的地图应用",
+    )
+    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_sys_redpacket_claimed" to "你领取了%1\$s的红包",
         "wx_sys_transfer_accepted" to "你已收下%1\$s的转账",
         "wx_sys_transfer_returned" to "你已退还%1\$s的转账",
@@ -6668,8 +6814,6 @@ object S {
         "wx_field_persona" to "人设简介",
         "wx_gender_unknown" to "未知",
         "wx_gender_male" to "男",
-    )
-    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_gender_female" to "女",
         "wx_save" to "保存",
         "wx_saved" to "已保存",
@@ -6922,6 +7066,8 @@ object S {
         "wx_preset_mode_current" to "当前：%1\$s",
         "wx_preset_mode_none" to "未选择预设，开启后聊天回复会报错",
         "wx_preset_mode_choose_entries" to "选择条目…",
+    )
+    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_preset_mode_entries_count" to "已启用 %1\$d/%2\$d",
         "wx_preset_mode_picker_title" to "选择预设",
         "wx_preset_mode_picker_empty" to "主预设库里还没有 OpenAI 分类的预设，请先到主设置 → 预设导入或新建",
@@ -6970,8 +7116,6 @@ object S {
         "wx_rel_basis" to "基于 %1\$s 的 %2\$d 条聊天 · 正文提到 %3\$d 层",
         "wx_rel_basis_no_story" to "基于 %1\$s 的 %2\$d 条聊天",
         "wx_rel_overview_summary" to "已攻略 %1\$d / %2\$d 人 · %3\$d 人未分析",
-    )
-    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_rel_ms_meet" to "初遇",
         "wx_rel_ms_chat" to "第一次联系",
         "wx_rel_ms_date" to "约会",
@@ -7224,6 +7368,8 @@ object S {
         "wx_profile_discard_title" to "放弃修改？",
         "wx_profile_discard_text" to "有还没保存的修改，离开后会丢失。",
         "wx_discard" to "放弃",
+    )
+    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_profile_keep_editing" to "继续编辑",
         "wx_call_summary_lines" to "%1\$d 句对话",
         "wx_menu_tts_voice_params" to "语音参数",
@@ -7272,8 +7418,6 @@ object S {
         "wx_call_snapshot_readonly" to "只读快照，无法发送消息",
         "wx_profile_key_failure" to "无法读写此配置的 API 密钥，请重试。",
         "wx_media_delete_failure" to "部分媒体未能删除，已刷新媒体库。",
-    )
-    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_api_invalid_endpoint" to "请检查接口地址。模型列表和对话接口须使用相同的协议、主机和端口。",
         "wx_api_models_unavailable" to "未能读取模型列表，请检查接口地址和模型列表路径。",
     )

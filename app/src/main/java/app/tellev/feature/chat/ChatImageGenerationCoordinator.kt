@@ -395,9 +395,10 @@ internal class ChatImageGenerationCoordinator(
             }
             val config = ProviderConfigPersistence.loadProviderConfig(secretStore, selectedProvider)
             diagnostic.appendLine("对话服务商：${config.providerType}；模型：${config.model.orEmpty()}")
-            val adapter = providerRegistry.find(config.providerType)
-                ?: error("找不到当前对话服务商：${config.providerType}")
-            check(adapter.supportsChatGeneration) { "当前服务商不支持对话总结" }
+            val route = PluginAwareLlmBridge.route(pluginHub, config, RoutedMediaGenerator.CHAT_CALLER)
+            val adapter = if (route.usesHub) null else providerRegistry.require(config.providerType).also {
+                check(it.supportsChatGeneration) { "当前服务商不支持对话总结" }
+            }
             val personaName = persona?.name ?: "User"
             val sceneHistory = ImagePromptTemplates.sceneHistory(session.messages)
             check(sceneHistory.any { it.reasoningParts().body.isNotBlank() }) { "当前会话没有可供总结的剧情正文" }
@@ -421,9 +422,9 @@ internal class ChatImageGenerationCoordinator(
                 var failed: TellevError? = null
                 var finishReason: String? = null
                 var reasoningLength = 0
-                val chunks = PluginAwareLlmBridge.maybeStreamViaPluginHub(
-                    pluginHub, config, generateRequest, session.id, RoutedMediaGenerator.CHAT_CALLER,
-                ) ?: adapter.streamGenerate(config, generateRequest)
+                val chunks = PluginAwareLlmBridge.dispatch(
+                    pluginHub, config, generateRequest, session.id, route,
+                ) ?: requireNotNull(adapter).streamGenerate(config, generateRequest)
                 chunks.collect { chunk ->
                     when (chunk) {
                         is GenerateChunk.Delta -> { accumulated.append(chunk.text); reasoningLength += chunk.reasoning.length }

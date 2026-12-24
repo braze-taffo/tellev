@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import app.tellev.core.extension.awaitValidationProfile
 import app.tellev.MainActivity
 import app.tellev.R
 import app.tellev.core.model.CharacterCard
@@ -48,6 +49,7 @@ class TopLevelNavigationAndroidTest {
             .commit()
         activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        kotlinx.coroutines.runBlocking { (activity as MainActivity).graph.awaitValidationProfile() }
         instrumentation.waitForIdleSync()
         waitUntil { tabsVisible() }
     }

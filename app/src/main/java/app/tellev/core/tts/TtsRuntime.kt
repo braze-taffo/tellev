@@ -1,5 +1,8 @@
 package app.tellev.core.tts
 
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.PluginHub
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,8 +28,17 @@ class TtsRuntime(
     private val client: IndexTtsClient,
     private val cache: TtsCache,
     scope: CoroutineScope,
+    private val hub: PluginHub? = null,
 ) {
     private val configuration = TtsConfiguration(store, scope)
+    private fun snapshot(context: PluginCallContext?): TtsConfiguration.Snapshot {
+        val route = hub?.let { SpeechRoute.select(it, context) }
+        return configuration.snapshot().copy(route = route)
+    }
+
+    private fun TtsConfiguration.Snapshot.ready(): Boolean =
+        value.isReady() && value.conn().voiceProvider == route?.cacheId.orEmpty() && configuration.current(this)
+
     val settings = configuration.settings
     val persistence = configuration.status
     fun retrySettings() = configuration.retry()
@@ -42,6 +54,7 @@ class TtsRuntime(
     val cacheRevision: StateFlow<Long> = _cacheRevision.asStateFlow()
 
     fun update(transform: (TtsSettings) -> TtsSettings) = configuration.update(transform)
+    internal suspend fun edit(transform: (TtsSettings) -> TtsSettings) = configuration.edit(transform)
 
     fun toggleFavoriteVoice(voice: String) {
         val target = voice.trim().replace('\\', '/')
@@ -59,12 +72,21 @@ class TtsRuntime(
         }
     }
 
+    internal suspend fun listVoices(context: PluginCallContext): List<String> {
+        val source = snapshot(context)
+        val conn = source.value.conn()
+        val voices = source.route?.takeUnless { it.native }?.voices()
+            ?: client.fetchVoices(conn.baseUrl, conn.apiKey.trim())
+        if (!configuration.current(source)) throw TtsException(TtsErrorKind.NOT_CONNECTED)
+        return voices
+    }
+
     /** Fetch voices only for the credentials still displayed in the settings screen. */
-    suspend fun connect(): TtsConnectResult {
-        val source = configuration.snapshot()
+    suspend fun connect(context: PluginCallContext? = null): TtsConnectResult {
+        val source = try { snapshot(context) } catch (error: TtsException) { return TtsConnectResult.Failure(error) }
         val conn = source.value.conn()
         val voices = try {
-            client.fetchVoices(conn.baseUrl, conn.apiKey.trim())
+            source.route?.takeUnless { it.native }?.voices() ?: client.fetchVoices(conn.baseUrl, conn.apiKey.trim())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -99,8 +121,9 @@ class TtsRuntime(
         cfgValue: Double? = null,
         inferenceTimesteps: Int? = null,
         emotionOverride: Double? = null,
+        context: PluginCallContext? = null,
     ): File = synthesizeFor(
-        configuration.snapshot(), voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride,
+        snapshot(context), voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride,
     )
 
     private suspend fun synthesizeFor(
@@ -113,7 +136,7 @@ class TtsRuntime(
         emotionOverride: Double?,
     ): File {
         val current = source.value
-        if (!configuration.current(source) || !current.isReady()) throw TtsException(TtsErrorKind.NOT_CONNECTED)
+        if (!source.ready()) throw TtsException(TtsErrorKind.NOT_CONNECTED)
         val provider = cacheProvider(current)
         val cleaned = TtsTextCleaner.clean(rawText, stripParentheses = current.stripsToneDirectives())
         if (cleaned.isBlank()) throw TtsException(TtsErrorKind.EMPTY_TEXT)
@@ -140,6 +163,9 @@ class TtsRuntime(
             val chunks = TtsTextCleaner.splitForTts(cleaned, TTS_MAX_INPUT_CHARS)
             suspend fun request(chunk: String): ByteArray {
                 if (!configuration.current(source)) throw TtsException(TtsErrorKind.NOT_CONNECTED)
+                source.route?.takeUnless { it.native }?.let {
+                    return it.synthesize(resolvedVoice, chunk, emotion, cfg, timesteps)
+                }
                 return client.synthesize(conn.baseUrl, conn.apiKey, resolvedVoice, emotion, chunk, cfg, timesteps)
             }
             val bytes = try {
@@ -172,11 +198,12 @@ class TtsRuntime(
         cfgValue: Double? = null,
         inferenceTimesteps: Int? = null,
         emotionOverride: Double? = null,
+        context: PluginCallContext? = null,
         isWanted: () -> Boolean = { true },
         onReady: ((File) -> Unit)? = null,
     ) {
-        val source = configuration.snapshot()
-        if (!source.value.isReady() || !isWanted()) return
+        val source = try { snapshot(context) } catch (_: TtsException) { return }
+        if (!source.ready() || !isWanted()) return
         val qkey = queueKey(source, key, voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride)
         queue.prefetch(qkey, displayKey = key) {
             if (!isWanted()) throw CancellationException("Phone changed")
@@ -184,7 +211,7 @@ class TtsRuntime(
                 source, voice, rawText, contactId = contactId,
                 cfgValue = cfgValue, inferenceTimesteps = inferenceTimesteps, emotionOverride = emotionOverride,
             )
-            if (configuration.current(source) && isWanted()) onReady?.invoke(file)
+            if (source.ready() && isWanted()) onReady?.invoke(file)
             file
         }
     }
@@ -202,8 +229,10 @@ class TtsRuntime(
         cfgValue: Double? = null,
         inferenceTimesteps: Int? = null,
         emotionOverride: Double? = null,
+        context: PluginCallContext? = null,
     ): File {
-        val source = configuration.snapshot()
+        val source = snapshot(context)
+        if (!source.ready()) throw TtsException(TtsErrorKind.NOT_CONNECTED)
         val cached = withContext(Dispatchers.IO) {
             lookupCached(source.value, voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride)
         }
@@ -226,7 +255,11 @@ class TtsRuntime(
         cfgValue: Double? = null,
         inferenceTimesteps: Int? = null,
         emotionOverride: Double? = null,
-    ): Boolean = lookupCached(settings.value, voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride) != null
+        context: PluginCallContext? = null,
+    ): Boolean {
+        val source = try { snapshot(context) } catch (_: TtsException) { return false }
+        return source.ready() && lookupCached(source.value, voice, rawText, contactId, cfgValue, inferenceTimesteps, emotionOverride) != null
+    }
 
     /**
      * 队列去重用 key：界面项 key + 合成参数（音色 / 文本 / 参数）一起算，消息编辑后文本变了
@@ -243,6 +276,7 @@ class TtsRuntime(
         emotionOverride: Double?,
     ): String = listOf(
         source.revision.toString(),
+        source.route?.cacheId.orEmpty(),
         source.value.emotion.toString(),
         source.value.cfgValue.toString(),
         source.value.inferenceTimesteps.toString(),
@@ -282,13 +316,15 @@ class TtsRuntime(
     }
 
     private fun cacheProvider(current: TtsSettings): String =
-        normalizeTtsProvider(current.provider) + "\n" + normalizeTtsBaseUrl(current.conn().baseUrl)
+        current.conn().voiceProvider.ifBlank {
+            normalizeTtsProvider(current.provider) + "\n" + normalizeTtsBaseUrl(current.conn().baseUrl)
+        }
 
     private suspend fun refreshVoicesQuietly(source: TtsConfiguration.Snapshot) {
         if (!configuration.current(source)) return
         val conn = source.value.conn()
         try {
-            val voices = client.fetchVoices(conn.baseUrl, conn.apiKey)
+            val voices = source.route?.takeUnless { it.native }?.voices() ?: client.fetchVoices(conn.baseUrl, conn.apiKey)
             configuration.reportConnection(source, voices)
         } catch (cancelled: CancellationException) {
             throw cancelled

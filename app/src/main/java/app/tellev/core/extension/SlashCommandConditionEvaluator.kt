@@ -8,7 +8,7 @@ internal object SlashCommandConditionEvaluator {
      * ST-compatible condition evaluation for `/if` and `/while`
      * (variables.js parseBooleanOperands + evalBoolean).
      */
-    fun evaluateIfCondition(cmd: Command, variableStore: VariableStore?): Boolean {
+    suspend fun evaluateIfCondition(cmd: Command, variableStore: VariableStore?): Boolean {
         val leftRaw = cmd.namedArgs["left"] ?: cmd.textArgs().firstOrNull { it.isNotBlank() } ?: ""
         val rightRaw = cmd.namedArgs["right"]
         val rule = cmd.namedArgs["rule"] ?: "eq"
@@ -41,15 +41,15 @@ internal object SlashCommandConditionEvaluator {
      * local variable, global variable, string literal. The tellev legacy
      * `{{name}}` / `{{getvar::name}}` forms are also resolved.
      */
-    fun resolveOperand(raw: String, variableStore: VariableStore?): String {
+    suspend fun resolveOperand(raw: String, variableStore: VariableStore?): String {
         if (raw.toDoubleOrNull() != null) return raw
         variableStore?.getLocal(raw)?.let { return it }
-        variableStore?.getGlobal(raw)?.let { return it }
+        CommandGlobals(variableStore).get(raw)?.let { return it }
         val macroMatch = Regex("^\\{\\{(?:getvar::)?([^}]+)\\}\\}$").matchEntire(raw.trim())
         if (macroMatch != null) {
             val name = macroMatch.groupValues[1].trim()
             variableStore?.getLocal(name)?.let { return it }
-            variableStore?.getGlobal(name)?.let { return it }
+            CommandGlobals(variableStore).get(name)?.let { return it }
         }
         return raw
     }
@@ -57,7 +57,7 @@ internal object SlashCommandConditionEvaluator {
     fun isTruthyValue(value: String): Boolean =
         value.isNotBlank() && value != "0" && !value.equals("false", ignoreCase = true)
 
-    fun evaluateCondition(condition: String, variableStore: VariableStore?): Boolean {
+    suspend fun evaluateCondition(condition: String, variableStore: VariableStore?): Boolean {
         val trimmed = condition.trim()
         if (trimmed.isEmpty()) return false
 
@@ -85,11 +85,11 @@ internal object SlashCommandConditionEvaluator {
         return value.isNotBlank() && value != "false" && value != "0"
     }
 
-    fun resolveValue(token: String, variableStore: VariableStore?): String {
+    suspend fun resolveValue(token: String, variableStore: VariableStore?): String {
         if (token.startsWith("{{") && token.endsWith("}}")) {
             val varName = token.removeSurrounding("{{", "}}")
             return variableStore?.getLocal(varName)
-                ?: variableStore?.getGlobal(varName)
+                ?: CommandGlobals(variableStore).get(varName)
                 ?: ""
         }
         // Strip matching surrounding quotes so quoted literals compare equal to

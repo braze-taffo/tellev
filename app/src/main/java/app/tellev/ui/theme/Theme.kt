@@ -119,6 +119,8 @@ private val WarmDarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF35363B),
 )
 
+internal val LocalThemeAccent = androidx.compose.runtime.compositionLocalOf { ThemeAccent.Warm }
+
 @Composable
 fun TellevTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -133,7 +135,7 @@ fun TellevTheme(
     SystemBarAppearance(colors, darkTheme)
     // One stable content call keeps navigation and active chat state alive
     // when the user changes the interface or switches light/dark mode.
-    CompositionLocalProvider(LocalDshPalette provides dshPalette) {
+    CompositionLocalProvider(LocalDshPalette provides dshPalette, LocalThemeAccent provides accent) {
         MaterialTheme(
             colorScheme = colors,
             typography = if (useDsh) DshTypography else AtmosphereTypography,

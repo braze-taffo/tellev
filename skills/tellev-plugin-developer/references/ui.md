@@ -37,6 +37,12 @@ module.exports = {
 
 返回值可以包含 `handled`（默认 `true`）、`toast`、`insertText`、`openPage` 和 `openPluginId`。`handled: false` 忽略本次动作。只有聊天页面会把 `insertText` 插入当前光标位置或替换选区，不自动发送。只给 `openPage` 时打开自己的页面。跨插件跳转无需传入聊天正文。`window.tellev.ui.invokeAction` 返回同一对象，独立页面自行使用返回数据。
 
+## 内嵌组件
+
+将 `type` 设为 `widget`，`action` 设为 `open_ui`，由用户点击展开本插件的 HTML。`target` 可指定包内路径，省略时使用 `ui`。`app.overlay` 以悬浮窗呈现，其余可展开区域以内嵌页面呈现。`chat.message.menu` 和 `chat.background` 使用菜单动作，不接受组件。`metadata.heightDp` 控制高度，悬浮窗范围 152–520，内嵌范围 152–360。页面通过 `window.tellev.ui.close()` 收起。
+
+要接管现有标签、编辑页面、媒体库或来电界面，先读[页面与服务](modules.md)。已声明的 `ui`、用户选中的提供者和路由参数共同决定页面，主程序会在撤权后移除对应视图或清掉上下文再加载。
+
 ## 通知和独立页面
 
 `ctx.ui.notify("标题", "正文", {actionPage: "ui/index.html", sessionId})` 或 `window.tellev.ui.notify` 在应用内显示约 5 秒的横幅。`sessionId` 为可选字段。点击后打开本插件的 `actionPage`，`plugin.params` 含 `notificationId`，有 `chat.read` 时可附 `sessionId`。通知事件的公开内容见 [事件与管线](events.md)。后台通知逻辑放在已启用的 `main.js` 中。

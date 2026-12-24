@@ -24,7 +24,7 @@ internal class ParityFixture(val directory: TemporaryFolder) {
     val hub = manager.hub
     val grants = hub.permissionStore
     val actor = "community.parity"
-    val library = LibraryCapabilities(f.dataStore, CreationRepository(directory.newFolder()), f.liveChatState)
+    val library = LibraryCapabilities(f.dataStore, CreationRepository(directory.newFolder()), f.liveChatState, memory = f.memoryService)
 
     suspend fun start() {
         f.dataStore.bootstrap()

@@ -43,11 +43,9 @@ internal fun rememberModuleStores(): ModuleStores {
     val profile by hub.profileStore.state.collectAsState()
     val grants by hub.permissionStore.state.collectAsState()
     LaunchedEffect(services, profile, grants) {
-        stores.retain(listOfNotNull(
-            hub.resolveProviderId(Services.SETTINGS_UI),
-            hub.resolveProviderId(Services.CREATION_UI),
-            hub.resolveProviderId(Services.WECHAT_UI),
-        ).map { id -> "$id:${profile.activeProfileId}:${grants[id]?.granted}" }.toSet())
+        stores.retain(app.tellev.core.plugin.PluginHub.PAGE_SERVICES.mapNotNull {
+            hub.resolveProviderId(it)
+        }.map { id -> "$id:${profile.activeProfileId}:${grants[id]?.granted}" }.toSet())
     }
     return stores
 }
@@ -61,6 +59,7 @@ internal fun ModulePage(
     onHost: (String) -> Unit,
     onPlugin: (String, String) -> Unit,
     sourceId: String? = null,
+    arguments: Map<String, String> = emptyMap(),
     native: @Composable (ViewModelStoreOwner) -> Unit,
 ) {
     val graph = LocalTellevGraph.current
@@ -72,7 +71,15 @@ internal fun ModulePage(
     val manifest = id?.let(graph.pluginManager::getPluginManifest)
     val creation = service == Services.CREATION_UI
     val sourcePermission = if (route == "creation/edit/world") PluginPermission.WORLDBOOK_READ else PluginPermission.CHARACTER_READ
-    val canPassSource = sourceId == null || grants[id]?.granted?.contains(sourcePermission) == true
+    val permissions = grants[id]?.granted.orEmpty()
+    val canPassSource = (sourceId == null || sourcePermission in permissions) && arguments.keys.all {
+        when (it) {
+            "characterId" -> PluginPermission.CHARACTER_READ in permissions
+            "bookId", "entryId" -> PluginPermission.WORLDBOOK_READ in permissions
+            "chatId", "callId" -> PluginPermission.WECHAT_READ in permissions
+            else -> false
+        }
+    }
     when {
         id == null || manifest == null || !canPassSource -> Box(
             modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -81,22 +88,35 @@ internal fun ModulePage(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val label = stringResource(when {
                     creation -> R.string.plugins_creation_name
+                    service == Services.APP_GUIDE_UI -> if (route == "update") {
+                        R.string.guide_title_update
+                    } else R.string.guide_title_onboarding
                     service == Services.WECHAT_UI -> R.string.nav_tab_wechat
                     service == Services.CHAT_UI -> R.string.nav_tab_chat
+                    service == Services.CHARACTER_UI -> R.string.nav_tab_characters
+                    service == Services.WORLDBOOK_UI -> R.string.nav_tab_world
+                    service == Services.EXTENSIONS_UI -> R.string.nav_tab_extensions
+                    service == Services.CHAT_PICKER_UI -> R.string.chat_picker_layout_title
+                    service == Services.MEDIA_LIBRARY_UI -> R.string.wx_media_library_title
+                    service == Services.LOG_UI -> R.string.setabout_run_log
                     else -> R.string.nav_tab_settings
                 })
                 Text(stringResource(R.string.plugins_module_unavailable, label))
+                if (service == Services.APP_GUIDE_UI) {
+                    TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
+                }
                 TextButton(onClick = { onHost("plugins") }) { Text(stringResource(R.string.plugins_manage_modules)) }
             }
         }
         hub.nativeCheck(id) -> key(id, profile.activeProfileId, grants[id]?.granted) {
             native(stores.owner("$id:${profile.activeProfileId}:${grants[id]?.granted}"))
         }
-        else -> key(id, route, sourceId) {
+        else -> key(id, route, sourceId, arguments) {
             PluginWebViewPage(
                 pluginId = id, pagePath = manifest.ui.orEmpty(), pluginManager = graph.pluginManager,
                 params = buildJsonObject {
                     put("route", route)
+                    for ((name, value) in arguments) put(name, value)
                     if (sourceId != null) put(if (route == "creation/edit/world") "bookId" else "cardId", sourceId)
                 },
                 onClose = onClose, onOpenHostRoute = onHost, onOpenPluginPage = onPlugin,

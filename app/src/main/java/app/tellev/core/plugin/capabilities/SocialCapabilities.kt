@@ -1,5 +1,7 @@
 package app.tellev.core.plugin.capabilities
 
+import app.tellev.core.i18n.S
+import app.tellev.core.i18n.UiStrings
 import app.tellev.TellevGraph
 import app.tellev.core.plugin.*
 import app.tellev.core.plugin.PluginPermission.*
@@ -7,15 +9,17 @@ import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.wechat.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
+internal val phoneActionPermissions = setOf(
+    WECHAT_READ, WECHAT_WRITE, CHAT_READ, CHARACTER_READ, WORLDBOOK_READ, PRESET_READ, PROMPT_MODIFY, NETWORK, LLM_INVOKE, MEDIA,
+)
 internal const val WECHAT_ID = "tellev.wechat"
 internal val phonePanelPermissions = setOf(WECHAT_READ, WECHAT_WRITE, CHAT_READ, CHARACTER_READ, STORAGE, UI_REGISTER, SERVICE_CALL)
-internal fun nativeWechatAccessible(hub: PluginHub): Boolean =
-    hub.resolveProviderId(Services.WECHAT_UI) == WECHAT_ID && hub.isPluginEnabled(WECHAT_ID) &&
-        phonePanelPermissions.all { hub.permissionStore.isGranted(WECHAT_ID, it) }
+internal fun selectedPhone(hub: PluginHub): String? =
+    hub.resolveProviderId(Services.WECHAT_UI)?.takeIf { id ->
+        hub.isPluginEnabled(id) && phonePanelPermissions.all { hub.permissionStore.isGranted(id, it) }
+    }
 
 /** Story injection follows the selected phone, including a JS page with the same user grants. */
 internal fun canShareWechatStory(hub: PluginHub): Boolean {
@@ -40,7 +44,10 @@ internal fun TellevGraph.phoneFor(ctx: PluginCallContext): WechatComms {
 }
 
 /** The conversation owns the phone. Replacements can edit it without activating the native UI. */
-internal class PhoneDocuments(private val store: WechatStore) {
+internal class PhoneDocuments(
+    private val store: WechatStore,
+    private val checkActive: (String) -> Unit = {},
+) {
     // Stored data may be newer than the current runtime. RPC patches remain strict.
     private fun isPath(key: String) = key.endsWith("Path", true) || key.endsWith("Paths", true)
     private fun safe(value: JsonElement): JsonElement = when (value) {
@@ -85,20 +92,29 @@ internal class PhoneDocuments(private val store: WechatStore) {
 
     private fun response(id: String, data: WechatData) = buildJsonObject {
         val record = data.asRecord()
+        put("callFrames", buildJsonObject {
+            data.videoCalls.forEach { call -> put(call.id, call.framePaths.size.coerceAtLeast(if (call.lastFramePath.isBlank()) 0 else 1)) }
+        })
         put("sessionId", id); put("revision", versionOf(record)); put("data", portable(safe(record)))
     }
 
     suspend fun update(id: String, p: JsonObject): JsonObject {
         val patch = p.obj("patch").checkedInput().only("contacts", "chats", "moments", "userInfo", "nowMillis",
-            "momentsUnread", "momentsRefreshedAt", "sessionSettings")
+            "momentsUnread", "momentsRefreshedAt", "sessionSettings", "wallet", "relationships", "relLogs",
+            "videoCalls", "pendingVideoCall", "storyImports", "personaSourceId")
         val task = currentCoroutineContext()
         var applied = false
         val saved = store.patch(id) { current ->
             val base = current.asRecord()
             p.checkRevision(versionOf(base))
-            val next = edit(base, patch).jsonObject.readAs<WechatData>()
-            if (next.nowMillis < 0 || next.momentsUnread < 0) invalid("phone")
+            val merged = edit(base, patch).jsonObject
+            // Relationship maps support explicit removals without rewriting unrelated contacts.
+            val result = if ("relationships" in patch) JsonObject(merged + ("relationships" to
+                JsonObject(merged.obj("relationships").filterValues { it != JsonNull }))) else merged
+            val next = result.readAs<WechatData>()
+            validatePhoneEdit(current, next)
             task.ensureActive()
+            checkActive(id)
             applied = true
             next
         }
@@ -110,82 +126,107 @@ internal class PhoneDocuments(private val store: WechatStore) {
 internal fun phonePermissions(p: JsonObject) = buildSet {
     add(WECHAT_READ)
     when (p.string("action")) {
-        "read" -> Unit
+        // call.apply rechecks the permissions and immutable payload of the original active request.
+        "read", "call.apply" -> Unit
+        "archive", "reconcile" -> { add(WECHAT_WRITE); add(CHAT_READ); add(STORAGE) }
         "update" -> add(WECHAT_WRITE)
+        "contacts.previous" -> add(CHAT_READ)
+        "contacts.inherit" -> addAll(listOf(CHAT_READ, WECHAT_WRITE, MEDIA))
+        "contacts.merge" -> {
+            add(WECHAT_WRITE)
+            if (p.string("mode") == "REPLACE_ALL") add(MEDIA)
+        }
+        "api.test", "api.models" -> addAll(listOf(SETTINGS_MANAGE, PROVIDER_MANAGE))
+        "api.list", "api.upsert", "api.remove", "api.select" -> {
+            addAll(listOf(SETTINGS_MANAGE, PROVIDER_MANAGE))
+            if (p.string("action") != "api.list") addAll(listOf(WECHAT_WRITE, NETWORK, SECRETS_MANAGE))
+        }
+        "preset.read", "preset.select", "preset.toggle" -> {
+            addAll(listOf(SETTINGS_MANAGE, PRESET_READ))
+            if (p.string("action") != "preset.read") add(WECHAT_WRITE)
+        }
         "settings.read" -> add(SETTINGS_MANAGE)
-        "settings.update" -> { add(WECHAT_WRITE); add(SETTINGS_MANAGE) }
+        "settings.update" -> {
+            add(WECHAT_WRITE); add(SETTINGS_MANAGE)
+            if ("presetMode" in p.obj("patch")) add(PRESET_READ)
+        }
         "sync" -> { add(WECHAT_WRITE); add(CHAT_READ) }
         "reply", "moments.refresh", "contacts.generate" -> {
-            addAll(listOf(WECHAT_WRITE, CHAT_READ, CHARACTER_READ, WORLDBOOK_READ, LLM_INVOKE, NETWORK))
+            addAll(listOf(WECHAT_WRITE, CHAT_READ, CHARACTER_READ, WORLDBOOK_READ, LLM_INVOKE))
         }
         "media.read" -> add(MEDIA)
-        "avatar.set", "message.media", "moment.media" -> { add(WECHAT_WRITE); add(MEDIA) }
+        "avatar.set", "avatar.save", "background.set", "background.clear", "call.frame", "media.attach", "message.media", "moment.media" -> { add(WECHAT_WRITE); add(MEDIA) }
         else -> invalid("action")
     }
 }
 
 internal fun registerSocialCapabilities(graph: TellevGraph) {
-    val phones = PhoneDocuments(graph.wechatStore)
-    val media = PhoneMedia(graph.wechatStore, graph.dataStore.layout.root, graph.pluginHub)
-    val edits = Mutex()
-    val keys = setOf("contentTier", "worldBookCharLimit", "includeStoryContext", "storyContextFloors",
-        "storyContextFilter", "storyContextFilterTags", "historyMessageLimit", "temperature", "maxTokens",
-        "storyInjectMaxMessages", "storyInjectMaxMoments", "wxTheme", "avatarPromptFormat", "promptPresets",
-        "promptSelection", "promptTiers")
+    fun current(id: String) = graph.wechatEnabledFlow.value && graph.liveChatState.current().session?.id == id
+    fun checkActive(id: String) {
+        if (!current(id)) throw PluginException("STALE_SESSION", "sessionId")
+    }
+    val phones = PhoneDocuments(graph.wechatStore, ::checkActive)
+    val contacts = PhoneContacts(graph.dataStore, graph.wechatStore, ::current)
+    val media = PhoneMedia(graph.wechatStore, graph.dataStore.layout.root, graph.pluginHub, ::checkActive)
+    graph.wechatStore.onCommit = graph.pluginHub::postPhoneCommit
+    registerPhoneClock(graph)
+    registerPhoneAvatar(graph)
+    graph.pluginManager.registerModule(
+        Services.WECHAT_STORY, UiStrings.get(S.plugins_phone_story), setOf(WECHAT_READ, CHAT_READ, PROMPT_MODIFY),
+    ) { ctx, p ->
+        val id = ctx.sessionId ?: throw PluginException("NO_SESSION", "sessionId")
+        if (graph.liveChatState.current().session?.id != id) throw PluginException("STALE_SESSION", "sessionId")
+        val book = graph.wechatStoryBridge.storyWorldBook(id, p["imageRules"] == JsonPrimitive(true))
+        buildJsonObject { if (book != null) put("book", portable(book.asRecord())) }
+    }
+    val preferences = PhonePreferences(graph.wechatSettingsStore, graph.dataStore, WechatApiCredentials(graph.secretStore))
     graph.pluginHub.registerHostCapability(Services.HOST_WECHAT, ::phonePermissions) { ctx, p ->
         val action = p.string("action")
-        if (action.startsWith("settings.")) return@registerHostCapability edits.withLock {
-            val settings = graph.wechatSettingsStore.loadForEdit()
-            val before = settings.asRecord()
-            val result = if (action == "settings.update") {
-                val patch = p.obj("patch").checkedInput().only(*keys.toTypedArray())
-                p.checkRevision(versionOf(before))
-                val updated = before.overlay(patch).readAs<WechatSettings>()
-                if (updated.maxTokens !in 1..1_000_000 || updated.temperature !in 0.0..2.0 ||
-                    updated.historyMessageLimit < 0 || updated.storyContextFloors < 0) invalid("settings")
-                currentCoroutineContext().ensureActive()
-                graph.wechatSettingsStore.save(updated)
-                updated.asRecord()
-            } else before
-            buildJsonObject {
-                put("revision", versionOf(result)); put("data", portable(JsonObject(result.filterKeys { it in keys })))
-            }
+        if (action == "api.test" || action == "api.models") {
+            return@registerHostCapability preferences.queryApi(p, graph.phoneFor(ctx))
+        }
+        if (action.substringBefore('.') in setOf("settings", "api", "preset")) {
+            return@registerHostCapability preferences.call(p)
+        }
+        if (action == "reconcile") return@registerHostCapability reconcilePhones(graph.dataStore, graph.wechatStore)
+        if (action == "archive") {
+            return@registerHostCapability archivePhone(graph.dataStore, graph.wechatStore, p.identifier("sessionId"))
         }
         val selected = graph.liveChatState.current().session?.id?.takeIf { it.isNotBlank() }
             ?: throw PluginException("NO_SESSION", "sessionId")
         val id = p.optionalString("sessionId") ?: ctx.sessionId ?: selected
-        if (id != selected) throw PluginException("STALE_SESSION", "sessionId")
+        if (id != selected || ctx.sessionId != null && ctx.sessionId != id) {
+            throw PluginException("STALE_SESSION", "sessionId")
+        }
         if (action == "read") return@registerHostCapability phones.read(id)
         if (action == "media.read") return@registerHostCapability media.open(ctx.callerPluginId, id, p)
         if (!graph.wechatEnabledFlow.value) throw PluginException("DISABLED", "wechat")
+        if (action == "call.apply") {
+            return@registerHostCapability graph.pluginHub.liveModules.applyCall(
+                ctx, id, p.identifier("callToken"), "autoReply" in p && p.flag("autoReply"),
+            )
+        }
+        if (action in setOf("contacts.previous", "contacts.inherit", "contacts.merge")) {
+            return@registerHostCapability contacts.call(id, p)
+        }
         if (action == "update") return@registerHostCapability phones.update(id, p)
-        if (action == "avatar.set") {
-            media.setAvatar(ctx.callerPluginId, id, p)
+        if (action in setOf("avatar.set", "avatar.save", "background.set", "background.clear", "call.frame", "media.attach")) {
+            media.attach(ctx.callerPluginId, id, p)
             return@registerHostCapability phones.read(id)
         }
-        val client = graph.phoneFor(ctx)
-        val success = when (action) {
-            "sync" -> client.syncWithStory(id, graph.dataStore.readChatSession(id).messages) != null
-            "reply" -> client.replyToChat(id, p.identifier("chatId")).ok
-            "moments.refresh" -> client.refreshMoments(id, countUnread = false).ok
-            "contacts.generate" -> {
-                val generated = client.generateContacts(id)
-                if (generated.error != null) throw PluginException("GENERATION_FAILED", action)
-                return@registerHostCapability buildJsonObject {
-                    put("contacts", JsonArray(generated.contacts.map { portable(JsonObject(it.asRecord() - "avatarPath")) }))
-                }
+        if (action == "sync") {
+            val session = graph.dataStore.readChatSession(id)
+            if (graph.phoneFor(ctx).syncWithStory(id, session.messages) == null) throw PluginException("SYNC_FAILED", id)
+        } else {
+            val result = graph.pluginHub.call(
+                ctx.callerPluginId, Services.WECHAT_CHAT, p, id, ctx.callChain, ctx.callerChain,
+                timeoutMs = ctx.timeoutMs,
+            ) as? JsonObject ?: throw PluginException("INVALID_RESPONSE", action)
+            if (action == "contacts.generate" && result["contacts"] is JsonArray) return@registerHostCapability result
+            if (result["ok"] != JsonPrimitive(true) && result["accepted"] != JsonPrimitive(true)) {
+                throw PluginException("GENERATION_FAILED", action)
             }
-            "message.media" -> {
-                client.generateMedia(id, p.identifier("chatId"), p.identifier("messageId"))
-                return@registerHostCapability phones.read(id)
-            }
-            "moment.media" -> {
-                client.generateMomentMedia(id, p.identifier("postId"), p.identifier("imageId"))
-                return@registerHostCapability phones.read(id)
-            }
-            else -> invalid("action")
         }
-        if (!success) throw PluginException("GENERATION_FAILED", action)
         phones.read(id)
     }
 }

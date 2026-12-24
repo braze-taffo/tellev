@@ -53,6 +53,13 @@ internal class PluginHostRequests(private val hub: PluginHub) {
         Unit
     }
 
+    internal fun foreground(ctx: PluginCallContext): Boolean = synchronized(pages) {
+        val page = pages.entries.lastOrNull()
+        page != null && page.value in (ctx.callerChain + ctx.callerPluginId)
+    }
+
+    internal var speech: ServiceRpcHandler? = null
+
     private suspend fun request(ctx: PluginCallContext, p: JsonObject): JsonObject {
         val item = synchronized(pages) {
             val page = pages.entries.lastOrNull()
@@ -69,13 +76,18 @@ internal class PluginHostRequests(private val hub: PluginHub) {
 
     init {
         hub.registerHostCapability(Services.HOST_PANEL, { p ->
+            if ("chatId" in p) p.identifier("chatId")
             setOf(UI_REGISTER, STORAGE) + when (p.string("route")) {
                 "settings" -> emptySet()
+                "settings/logs" -> setOf(SETTINGS_MANAGE)
                 "settings/providers" -> setOf(PROVIDER_MANAGE, SECRETS_MANAGE)
                 "settings/tts" -> setOf(SETTINGS_MANAGE, PROVIDER_MANAGE, SECRETS_MANAGE, MEDIA, NETWORK)
                 "settings/imagegen" -> setOf(MEDIA_MANAGE, MEDIA, SECRETS_MANAGE, NETWORK)
                 "creation/home" -> setOf(CREATION_READ)
                 "wechat" -> phonePanelPermissions
+                "wechat/wallet" -> phonePanelPermissions + phoneActionPermissions
+                "wechat/media" -> phonePanelPermissions + setOf(MEDIA, CHAT_WRITE)
+                "wechat/video" -> phonePanelPermissions + phoneActionPermissions
                 else -> invalid("route")
             }
         }, ::request)
@@ -99,10 +111,10 @@ internal class PluginHostRequests(private val hub: PluginHub) {
             }
             setOf(CLIPBOARD, UI_REGISTER)
         }, ::request)
-        hub.registerHostCapability(Services.HOST_AUDIO, { p ->
-            if (p.string("action") != "recognize") invalid("action")
-            setOf(MICROPHONE, UI_REGISTER)
-        }, ::request)
+        hub.registerHostCapability(Services.HOST_AUDIO, ::audioPermissions) { ctx, p ->
+            if (p.string("action") == "recognize") request(ctx, p)
+            else speech?.invoke(ctx, p) ?: throw PluginServiceNotFoundException(Services.HOST_AUDIO, ctx.callerPluginId)
+        }
     }
 }
 

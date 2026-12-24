@@ -6,10 +6,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -169,9 +172,39 @@ private class QuickJsPluginInstance(
     private val jsDispatcher = jsExecutor.asCoroutineDispatcher()
     private val subscriptions = ConcurrentHashMap<String, PluginDisposable>()
     private val pendingJsCallbacks = ConcurrentHashMap<String, CompletableDeferred<String>>()
-    // Context supplied by JavaScript is advisory. A JS handler may omit options or
-    // overlap another async handler, so the host retains all active upstream identities.
-    private val delegations = ConcurrentHashMap<String, PluginCallContext>()
+    // QuickJS executes a turn (and drains its Promise jobs) on one serial dispatcher.
+    // Carry its host-owned identity into each asynchronous bridge reply. Other pending
+    // handlers on this same instance may have unrelated callers, grants and sessions.
+    private inner class Invocation(val id: String, val ctx: PluginCallContext) {
+        val children = SupervisorJob(pluginScope.coroutineContext[Job])
+        init { delegations[id] = this }
+        fun finish() {
+            delegations.remove(id, this)
+            children.cancel()
+        }
+    }
+    private val executing = ThreadLocal<Invocation?>()
+    private val delegations = ConcurrentHashMap<String, Invocation>()
+
+    private fun currentInvocation(): Invocation? = executing.get()?.also {
+        if (!it.children.isActive || delegations[it.id] !== it) throw PluginException("CALL_CLOSED", it.ctx.serviceName)
+    }
+
+    /** The bridge must return immediately to QuickJS. Cancel its work with the initiating handler. */
+    private fun request(origin: Invocation?, id: String, block: suspend CoroutineScope.() -> Unit): Job {
+        val owner = pluginScope
+        val identity = executing.asContextElement(origin)
+        val job = owner.launch(if (origin == null) identity else origin.children + identity, block = block)
+        job.invokeOnCompletion { failure ->
+            if (failure is CancellationException && !closed) {
+                owner.launch(identity) {
+                    invokeJsFireAndForget("__tellev_drop_request", JsonPrimitive(id).toString())
+                }
+            }
+        }
+        return job
+    }
+
     private val activeProvidedStreams = ConcurrentHashMap<String, ProducerScope<PluginStreamChunk>>()
     private val activeConsumedStreams = ConcurrentHashMap<String, Job>()
     private val callSeq = AtomicInteger(0)
@@ -257,7 +290,7 @@ private class QuickJsPluginInstance(
         activeConsumedStreams.clear()
         activeProvidedStreams.values.forEach { it.close() }
         activeProvidedStreams.clear()
-        delegations.clear()
+        delegations.values.forEach { it.finish() }
         subscriptions.values.forEach { it.dispose() }
         subscriptions.clear()
 
@@ -306,7 +339,7 @@ private class QuickJsPluginInstance(
             val callId = args.getOrNull(0) as? String ?: return@bindFn Unit
             val stage = args.getOrNull(1) as? String ?: return@bindFn Unit
             if (callId in pendingJsCallbacks.keys) {
-                delegations[callId]?.reportProgress?.invoke(stage.take(256))
+                delegations[callId]?.ctx?.reportProgress?.invoke(stage.take(256))
             }
             Unit
         }
@@ -326,6 +359,7 @@ private class QuickJsPluginInstance(
                         buildJsonObject {
                             put("callerPluginId", callCtx.callerPluginId)
                             put("serviceName", callCtx.serviceName)
+                            callCtx.callToken?.let { put("callToken", it) }
                             put("sessionId", callCtx.sessionId ?: "")
                             put("callChain", buildJsonArray { callCtx.callChain.forEach { add(JsonPrimitive(it)) } })
                             put("callerChain", buildJsonArray { callCtx.callerChain.forEach { add(JsonPrimitive(it)) } })
@@ -351,7 +385,6 @@ private class QuickJsPluginInstance(
                 callbackFlow {
                     val streamId = "ps-${callSeq.incrementAndGet()}-${UUID.randomUUID().toString().take(8)}"
                     activeProvidedStreams[streamId] = this
-                    delegations[streamId] = callCtx
                     val envelope = buildJsonObject {
                         put("streamId", streamId)
                         put("serviceName", serviceName)
@@ -366,7 +399,9 @@ private class QuickJsPluginInstance(
                             },
                         )
                     }
-                    val startJob = pluginScope.launch {
+                    val invocation = Invocation(streamId, callCtx)
+                    val origin = executing.asContextElement(invocation)
+                    val startJob = pluginScope.launch(origin) {
                         try {
                             invokeJsFireAndForget(
                                 "__tellev_start_provided_stream",
@@ -379,10 +414,10 @@ private class QuickJsPluginInstance(
                     }
                     awaitClose {
                         startJob.cancel()
-                        delegations.remove(streamId)
+                        invocation.finish()
                         activeProvidedStreams.remove(streamId)
                         if (!closed) {
-                            pluginScope.launch {
+                            pluginScope.launch(origin) {
                                 runCatching {
                                     invokeJsFireAndForget(
                                         "__tellev_cancel_provided_stream",
@@ -395,7 +430,7 @@ private class QuickJsPluginInstance(
                             }
                         }
                     }
-                }
+                }.buffer(256)
             }
             Unit
         }
@@ -417,7 +452,12 @@ private class QuickJsPluginInstance(
             } else {
                 PluginStreamChunk(type = "delta", text = chunkJson)
             }
-            producer.trySend(chunk)
+            // A synchronous JS burst cannot suspend the interpreter. Never report a truncated stream as complete.
+            if (producer.trySend(chunk).isFailure) {
+                activeProvidedStreams.remove(streamId)
+                producer.close(PluginException("STREAM_OVERFLOW", "Stream consumer is too slow"))
+                return@bindFn Unit
+            }
             if (chunk.done || chunk.type == "done") {
                 activeProvidedStreams.remove(streamId)
                 producer.close()
@@ -448,12 +488,20 @@ private class QuickJsPluginInstance(
             val sessionId = args.getOrNull(4)?.toString()?.takeIf { it.isNotBlank() }
             val callChainRaw = args.getOrNull(5)?.toString().orEmpty()
             val callerChainRaw = args.getOrNull(6)?.toString().orEmpty()
-            val (callChain, callerChain) = upstream(callChainRaw, callerChainRaw)
+            val origin = currentInvocation()
+            val (callChain, callerChain) = upstream(origin?.ctx, callChainRaw, callerChainRaw)
+            // Delegation comes from the runtime's live invocation, never from a JS-supplied hop list.
+            val engineCall = origin?.ctx?.takeIf { it.serviceName == PluginPlatformConstants.Services.CHAT_ENGINE }
             val params = runCatching { json.parseToJsonElement(paramsJson).jsonObject }
                 .getOrElse { JsonObject(emptyMap()) }
-            pluginScope.launch {
+            request(origin, reqId) {
                 try {
                     // The JS executor is serial. Queue each update before resolving the same request.
+                    val applying = serviceName == PluginPlatformConstants.Services.HOST_CONVERSATION &&
+                        params["action"] == JsonPrimitive("apply")
+                    if (applying && (engineCall == null || (sessionId != null && sessionId != engineCall.sessionId))) {
+                        throw PluginException("PERMISSION_DENIED", "chat.engine")
+                    }
                     val progress: ((String) -> Unit)? = if (!wantsProgress) null else { stage ->
                         launch(jsDispatcher) {
                             val update = buildJsonObject {
@@ -467,7 +515,7 @@ private class QuickJsPluginInstance(
                         callerPluginId = pluginId,
                         serviceName = serviceName,
                         params = params,
-                        sessionId = sessionId,
+                        sessionId = if (applying) engineCall?.sessionId else inheritedSession(origin?.ctx, serviceName, sessionId),
                         callChain = callChain,
                         callerChain = callerChain,
                         timeoutMs = timeoutMs,
@@ -490,19 +538,20 @@ private class QuickJsPluginInstance(
             val serviceName = args.getOrNull(1)?.toString().orEmpty()
             val paramsJson = args.getOrNull(2)?.toString().orEmpty().ifBlank { "{}" }
             val sessionId = args.getOrNull(3)?.toString()?.takeIf { it.isNotBlank() }
+            val origin = currentInvocation()
             val (callChain, callerChain) = upstream(
-                args.getOrNull(4)?.toString().orEmpty(), args.getOrNull(5)?.toString().orEmpty(),
+                origin?.ctx, args.getOrNull(4)?.toString().orEmpty(), args.getOrNull(5)?.toString().orEmpty(),
             )
             val params = runCatching { json.parseToJsonElement(paramsJson).jsonObject }
                 .getOrElse { JsonObject(emptyMap()) }
 
-            val job = pluginScope.launch {
+            val job = request(origin, consumerStreamId) {
                 try {
                     hub.stream(
                         callerPluginId = pluginId,
                         serviceName = serviceName,
                         params = params,
-                        sessionId = sessionId,
+                        sessionId = inheritedSession(origin?.ctx, serviceName, sessionId),
                         callChain = callChain,
                         callerChain = callerChain,
                     ).collect { chunk ->
@@ -535,11 +584,10 @@ private class QuickJsPluginInstance(
                             },
                         ),
                     )
-                } finally {
-                    activeConsumedStreams.remove(consumerStreamId)
                 }
             }
             activeConsumedStreams[consumerStreamId] = job
+            job.invokeOnCompletion { activeConsumedStreams.remove(consumerStreamId, job) }
             Unit
         }
 
@@ -578,7 +626,8 @@ private class QuickJsPluginInstance(
             val sessionId = args.getOrNull(3)?.toString()?.takeIf { it.isNotBlank() }
             val payload = runCatching { json.parseToJsonElement(payloadJson).jsonObject }
                 .getOrElse { JsonObject(emptyMap()) }
-            pluginScope.launch {
+            val origin = currentInvocation()
+            request(origin, reqId) {
                 try {
                     hub.emit(pluginId, eventName, payload, sessionId)
                     resolveHostRequestInJs(reqId, true, "\"ok\"")
@@ -719,7 +768,7 @@ private class QuickJsPluginInstance(
 
         // 11. 受控资源引用句柄
         engine.bindFn("__host_resource_create") { args ->
-            hub.permissionStore.requireCallChainPermission(pluginId, delegations.values.flatMap { it.callerChain }, PluginPermission.MEDIA)
+            hub.permissionStore.requireCallChainPermission(pluginId, currentInvocation()?.ctx?.callerChain.orEmpty(), PluginPermission.MEDIA)
             val mimeType = args.getOrNull(0)?.toString().orEmpty().ifBlank { "application/octet-stream" }
             val textOrBase64 = args.getOrNull(1)?.toString().orEmpty()
             val isBase64 = args.getOrNull(2) as? Boolean ?: false
@@ -730,13 +779,13 @@ private class QuickJsPluginInstance(
             json.encodeToString(PluginResourceDescriptor.serializer(), desc)
         }
         engine.bindFn("__host_resource_grant") { args ->
-            hub.permissionStore.requireCallChainPermission(pluginId, delegations.values.flatMap { it.callerChain }, PluginPermission.MEDIA)
+            hub.permissionStore.requireCallChainPermission(pluginId, currentInvocation()?.ctx?.callerChain.orEmpty(), PluginPermission.MEDIA)
             val handle = args.getOrNull(0)?.toString().orEmpty()
             val targetPluginId = args.getOrNull(1)?.toString().orEmpty()
             hub.resourceRegistry.grantRead(handle, pluginId, targetPluginId)
         }
         engine.bindFn("__host_resource_read_text") { args ->
-            hub.permissionStore.requireCallChainPermission(pluginId, delegations.values.flatMap { it.callerChain }, PluginPermission.MEDIA)
+            hub.permissionStore.requireCallChainPermission(pluginId, currentInvocation()?.ctx?.callerChain.orEmpty(), PluginPermission.MEDIA)
             val handle = args.getOrNull(0)?.toString().orEmpty()
             val (_, path) = hub.resourceRegistry.resolveForRead(pluginId, handle)
             path.readText()
@@ -766,10 +815,28 @@ private class QuickJsPluginInstance(
         }
     }
 
-    private fun upstream(hops: String, callers: String): Pair<List<String>, List<String>> {
-        val active = delegations.values.toList()
-        return (active.flatMap { it.callChain } + parseStringList(hops)).distinct() to
-            (active.flatMap { it.callerChain } + parseStringList(callers)).distinct()
+    private fun inheritedSession(parent: PluginCallContext?, service: String, explicit: String?): String? {
+        val session = parent?.sessionId?.takeIf(String::isNotBlank)
+        if (service.startsWith("social.wechat.") || service.startsWith("memory.") ||
+            service == PluginPlatformConstants.Services.CHAT_SESSION_CURRENT ||
+            service == PluginPlatformConstants.Services.CHAT_HISTORY ||
+            service == PluginPlatformConstants.Services.CHARACTER_CURRENT ||
+            service == PluginPlatformConstants.Services.HOST_WECHAT ||
+            service == PluginPlatformConstants.Services.HOST_CONVERSATION ||
+            service == PluginPlatformConstants.Services.CHAT_ENGINE || service == PluginPlatformConstants.Services.CHAT_SEND ||
+            service == PluginPlatformConstants.Services.MEDIA_LIBRARY || service == PluginPlatformConstants.Services.HOST_GALLERY
+        ) {
+            if (session != null && explicit != null && session != explicit) {
+                throw PluginException("STALE_SESSION", "sessionId")
+            }
+        }
+        return explicit ?: session
+    }
+
+    // Options supplied by JS may add restrictions, never drop an upstream hop.
+    private fun upstream(parent: PluginCallContext?, hops: String, callers: String): Pair<List<String>, List<String>> {
+        return (parent?.callChain.orEmpty() + parseStringList(hops)).distinct() to
+            (parent?.callerChain.orEmpty() + parseStringList(callers)).distinct()
     }
 
     private fun parseStringList(raw: String): List<String> {
@@ -786,7 +853,7 @@ private class QuickJsPluginInstance(
             if (closed) return@withContext
             val escaped = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(payload))
             val escapedCode = JsonPrimitive(code)
-            evalAndDrain(engine, "globalThis.__tellev_resolve_host_req('$reqId', $ok, $escaped, $escapedCode);")
+            evalAndDrain(engine, "globalThis.__tellev_resolve_host_req(${JsonPrimitive(reqId)}, $ok, $escaped, $escapedCode);")
         }
     }
 
@@ -797,9 +864,9 @@ private class QuickJsPluginInstance(
         val callId = "cb-${callSeq.incrementAndGet()}"
         val deferred = CompletableDeferred<String>()
         pendingJsCallbacks[callId] = deferred
-        if (ctx != null) delegations[callId] = ctx
+        val origin = ctx?.let { Invocation(callId, it) }
         try {
-            withContext(jsDispatcher) {
+            withContext(jsDispatcher + executing.asContextElement(origin)) {
                 if (closed && callName != "__tellev_run_deactivate") throw PluginException("PLUGIN_DISPOSED", "插件 $pluginId 已停用")
                 val escapedArgs = json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(argsJson))
                 evalAndDrain(engine, "globalThis.$callName('$callId', $escapedArgs);")
@@ -809,7 +876,7 @@ private class QuickJsPluginInstance(
             return if (ctx != null) deferred.await() else withTimeout(timeoutMs) { deferred.await() }
         } finally {
             pendingJsCallbacks.remove(callId)
-            delegations.remove(callId)
+            origin?.finish()
         }
     }
 
@@ -833,25 +900,13 @@ private class QuickJsPluginInstance(
           const pipelineHandlers = Object.create(null);
           const uiActionHandlers = Object.create(null);
           const hostPending = Object.create(null);
-          const activeCallStack = [];
-          const inFlightCallMetas = Object.create(null);
           let seq = 0;
 
           function currentCallChainMeta(explicitCtx) {
-            if (explicitCtx && (Array.isArray(explicitCtx.callChain) || Array.isArray(explicitCtx.callerChain))) {
-              return {
-                callChain: Array.isArray(explicitCtx.callChain) ? explicitCtx.callChain : [],
-                callerChain: Array.isArray(explicitCtx.callerChain) ? explicitCtx.callerChain : []
-              };
-            }
-            if (activeCallStack.length > 0) {
-              return activeCallStack[activeCallStack.length - 1];
-            }
-            const keys = Object.keys(inFlightCallMetas);
-            if (keys.length === 1) {
-              return inFlightCallMetas[keys[0]];
-            }
-            return { callChain: [], callerChain: [] };
+            return {
+              callChain: Array.isArray(explicitCtx?.callChain) ? explicitCtx.callChain : [],
+              callerChain: Array.isArray(explicitCtx?.callerChain) ? explicitCtx.callerChain : []
+            };
           }
 
           globalThis.__tellev_host_progress = function(raw) {
@@ -860,6 +915,12 @@ private class QuickJsPluginInstance(
             if (pending && typeof pending.onProgress === 'function') {
               try { pending.onProgress(update.stage); } catch (_) {}
             }
+          };
+
+          globalThis.__tellev_drop_request = function(raw) {
+            const id = JSON.parse(raw);
+            delete hostPending[id];
+            delete consumedStreams[id];
           };
 
           globalThis.__tellev_resolve_host_req = function(reqId, ok, raw, code) {
@@ -925,35 +986,11 @@ private class QuickJsPluginInstance(
             if (req.reportsProgress) {
               cctx.reportProgress = stage => __host_report_progress(callId, String(stage).slice(0, 256));
             }
-            const meta = {
-              callChain: Array.isArray(cctx.callChain) ? cctx.callChain : [],
-              callerChain: Array.isArray(cctx.callerChain) ? cctx.callerChain : []
-            };
-            inFlightCallMetas[callId] = meta;
-            const cleanup = () => { delete inFlightCallMetas[callId]; };
-            try {
+            wrapAsync(callId, () => {
               const handler = serviceHandlers[req.serviceName];
               if (!handler) throw new Error('Service handler not found: ' + req.serviceName);
-              activeCallStack.push(meta);
-              let res;
-              try {
-                res = handler(req.params || {}, cctx);
-              } finally {
-                activeCallStack.pop();
-              }
-              if (res && typeof res.then === 'function') {
-                res.then(
-                  (v) => { cleanup(); finish(callId, true, v); },
-                  (err) => { cleanup(); finish(callId, false, err); }
-                );
-              } else {
-                cleanup();
-                finish(callId, true, res);
-              }
-            } catch (err) {
-              cleanup();
-              finish(callId, false, err);
-            }
+              return handler(req.params || {}, cctx);
+            });
           };
 
           globalThis.__tellev_start_provided_stream = function(raw) {

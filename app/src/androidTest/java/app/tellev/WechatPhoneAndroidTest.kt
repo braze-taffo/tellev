@@ -4,6 +4,12 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import app.tellev.core.extension.ExtensionSettingsStore
+import app.tellev.core.extension.VariableStore
+import app.tellev.core.memory.MemoryService
+import app.tellev.core.plugin.*
+import app.tellev.core.plugin.builtin.LiveChatStateBridge
+import app.tellev.core.plugin.builtin.OfficialBuiltinPlugins
+import app.tellev.core.prompt.DefaultPromptEngine
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.model.*
@@ -69,8 +75,34 @@ class WechatPhoneAndroidTest {
         val settings = WechatSettingsStore(ext)
         val media = MediaGenSettingsStore(ext)
         val registry = ProviderRegistry(listOf(provider))
-        val comms = WechatComms(disk, registry, secrets, settings, store,
-            MediaGenerationRunner(disk, registry, secrets, media), media)
+        // Keep the local transport and the original isolation checks. UI commands now
+        // require the same active providers as the app, in this test's own directory.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val plugins = root.resolve("plugins")
+        val permissions = PluginPermissionStore(plugins.resolve("state"))
+        val storage = PluginStorageManager(plugins.resolve("data"), permissions)
+        val hub = PluginHub(
+            permissions, PluginProfileStore(plugins.resolve("state")), storage,
+            PluginResourceRegistry(plugins.resolve("resources"), permissions), scope,
+        )
+        val review = object : PluginGrantReview() {
+            override suspend fun decide(proposals: List<GrantProposal>) =
+                proposals.associate { it.manifest.id to it.permissions }
+        }
+        lateinit var manager: PluginManager
+        manager = PluginManager(
+            hub, PluginPackageInstaller(
+                installedRoot = plugins.resolve("installed"), stagingRoot = plugins.resolve("staging"),
+                permissionStore = permissions, storageManager = storage,
+                officialPluginIdsProvider = { manager.officialPluginIds() },
+            ), QuickJsPluginRuntimeFactory(), review,
+        )
+        val runner = MediaGenerationRunner(disk, registry, secrets, media)
+        fun client(ctx: PluginCallContext? = null) = WechatComms(
+            disk, registry, secrets, settings, store, runner, media, pluginHub = hub, upstream = ctx,
+        )
+        val active = LiveChatStateBridge()
+        val comms = client()
         val models = ViewModelStore()
         val vm = withContext(Dispatchers.Main) {
             disk.bootstrap()
@@ -91,6 +123,12 @@ class WechatPhoneAndroidTest {
                     chats = listOf(WxChat("chat", WX_CHAT_SINGLE, contactId = "a")),
                 ))
             }
+            active.update { it.copy(session = session("s1")) }
+            OfficialBuiltinPlugins.registerAll(
+                manager, disk, secrets, registry, DefaultPromptEngine(), ext, VariableStore(scope, ext, "phone"),
+                active, runner, media, MemoryService(disk, registry, secrets, hub), store, ::client,
+            )
+            manager.bootstrap(OfficialBuiltinPlugins.officialDefaultProfile(manager))
             WechatViewModel(disk, comms, settings, store, secrets).also {
                 models.put("phone", it)
                 it.bindTo(session("s1"))
@@ -106,6 +144,7 @@ class WechatPhoneAndroidTest {
             release.complete(Unit)
             withContext(Dispatchers.Main) { models.clear() }
             job.join()
+            scope.coroutineContext.job.cancelAndJoin()
             root.toFile().deleteRecursively()
         }
     }

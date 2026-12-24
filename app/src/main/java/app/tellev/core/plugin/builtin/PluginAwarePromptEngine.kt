@@ -2,11 +2,16 @@ package app.tellev.core.plugin.builtin
 
 import app.tellev.core.extension.LocalVariableBackend
 import app.tellev.core.model.Attachment
-import app.tellev.core.model.AttachmentSource
+import app.tellev.core.plugin.capabilities.withOfferedImages
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.MessageRole
+import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.PluginPermission
+import app.tellev.core.plugin.PluginServiceNotFoundException
+import app.tellev.core.plugin.capabilities.portable
 import app.tellev.core.plugin.PluginPlatformConstants
 import app.tellev.core.prompt.MacroContext
 import app.tellev.core.prompt.ProcessedChatText
@@ -71,9 +76,19 @@ class PluginAwarePromptEngine(
     override suspend fun buildWithLocalVariableBackendAsync(
         request: PromptBuildRequest,
         backend: LocalVariableBackend,
+    ): PromptBuildResult = buildFor(OFFICIAL_CHAT_ENGINE_ID, null, request, backend)
+
+    /** Reuse routing and all five stages for phone requests without sharing chat-local variables. */
+    internal suspend fun buildFor(
+        consumer: String,
+        upstream: PluginCallContext?,
+        request: PromptBuildRequest,
+        backend: LocalVariableBackend? = null,
     ): PromptBuildResult {
-        val hub = hubProvider() ?: return delegate.buildWithLocalVariableBackendAsync(request, backend)
-        val sessionId = extractSessionId(request)
+        suspend fun local(input: PromptBuildRequest) = if (backend == null) delegate.build(input)
+            else delegate.buildWithLocalVariableBackendAsync(input, backend)
+        val hub = hubProvider() ?: return local(request)
+        val sessionId = upstream?.sessionId ?: extractSessionId(request)
 
         // 1. 允许插件在构建前检查/调整参数（prompt.before_build）
         val effectiveRequest = if (hub.hasPipelineHandlers(PluginPlatformConstants.PipelineStages.PROMPT_BEFORE_BUILD)) {
@@ -100,14 +115,29 @@ class PluginAwarePromptEngine(
         // 2. 检查 prompt.build 当前连接提供者：官方原生 or 第三方插件替换
         val resolvedProvider = hub.resolveProviderId(
             serviceName = PluginPlatformConstants.Services.PROMPT_BUILD,
-            consumerPluginId = OFFICIAL_CHAT_ENGINE_ID,
+            consumerPluginId = consumer,
         )
 
+        if (resolvedProvider == null && hub.binding(PluginPlatformConstants.Services.PROMPT_BUILD, consumer) != null) {
+            throw PluginServiceNotFoundException(PluginPlatformConstants.Services.PROMPT_BUILD, consumer)
+        }
         var result = if (resolvedProvider != null && resolvedProvider != OFFICIAL_PROMPT_ENGINE_ID) {
-            buildViaThirdPartyPlugin(hub, resolvedProvider, effectiveRequest, sessionId)
+            buildViaThirdPartyPlugin(hub, resolvedProvider, effectiveRequest, sessionId, consumer, upstream)
         } else {
-            hub.checkNativePrompt(OFFICIAL_CHAT_ENGINE_ID, OFFICIAL_PROMPT_ENGINE_ID)
-            delegate.buildWithLocalVariableBackendAsync(effectiveRequest, backend)
+            val chain = upstream?.callerChain.orEmpty()
+            val registered = hub.checkNativePrompt(consumer, OFFICIAL_PROMPT_ENGINE_ID, chain)
+            fun permitted(permission: PluginPermission) = !registered ||
+                (chain + consumer + OFFICIAL_PROMPT_ENGINE_ID).all { hub.permissionStore.isGranted(it, permission) }
+            val books = permitted(PluginPermission.WORLDBOOK_READ)
+            val preset = effectiveRequest.preset
+            local(effectiveRequest.copy(
+                worldBooks = if (books) effectiveRequest.worldBooks else emptyList(),
+                character = if (books) effectiveRequest.character else effectiveRequest.character.copy(characterBook = null),
+                preset = if (permitted(PluginPermission.PRESET_READ)) preset else GenerationPreset(
+                    id = "session", name = preset.name, providerType = effectiveRequest.providerType,
+                    temperature = preset.temperature, maxTokens = preset.maxTokens, maxContextTokens = preset.maxContextTokens,
+                ),
+            ))
         }
 
         // 3. 依次执行管线：prompt.worldbook -> prompt.memory -> prompt.after_build -> prompt.tail
@@ -133,93 +163,114 @@ class PluginAwarePromptEngine(
         providerPluginId: String,
         request: PromptBuildRequest,
         sessionId: String?,
+        consumer: String,
+        upstream: PluginCallContext?,
     ): PromptBuildResult {
-        val params = buildJsonObject {
-            if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
-            put(
-                "character",
-                buildJsonObject {
-                    put("id", request.character.id)
-                    put("name", request.character.name)
-                    put("description", request.character.description)
-                    put("personality", request.character.personality)
-                    put("scenario", request.character.scenario)
-                    put("systemPrompt", request.character.systemPrompt)
-                },
-            )
-            request.persona?.let { p ->
+        fun permitted(permission: PluginPermission) =
+            hub.permissionStore.isGranted(providerPluginId, permission) &&
+                hub.permissionStore.isGranted(consumer, permission) &&
+                upstream?.callerChain.orEmpty().all { hub.permissionStore.isGranted(it, permission) }
+        val files = request.messages.flatMap { it.attachments } + request.attachments
+        val response = hub.withOfferedImages(consumer, providerPluginId, upstream?.callerChain.orEmpty(), files) { handles ->
+            val params = buildJsonObject {
+                if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
                 put(
-                    "persona",
+                    "character",
                     buildJsonObject {
-                        put("id", p.id)
-                        put("name", p.name)
-                        put("description", p.description)
+                        put("id", request.character.id)
+                        put("name", request.character.name)
+                        put("description", request.character.description)
+                        put("personality", request.character.personality)
+                        put("scenario", request.character.scenario)
+                        put("systemPrompt", request.character.systemPrompt)
+                    },
+                )
+                request.persona?.let { p ->
+                    put(
+                        "persona",
+                        buildJsonObject {
+                            put("id", p.id)
+                            put("name", p.name)
+                            put("description", p.description)
+                        },
+                    )
+                }
+                put(
+                    "messages",
+                    buildJsonArray {
+                        for (m in request.messages) {
+                            add(
+                                buildJsonObject {
+                                    put("id", m.id)
+                                    put("role", roleToWire(m.role))
+                                    put("name", m.name)
+                                    put("content", m.content)
+                                    put("createdAtMillis", m.createdAtMillis)
+                                    put("isHidden", m.isHidden)
+                                    put("swipeIndex", m.swipeIndex)
+                                    if (m.attachments.isNotEmpty()) {
+                                        put("attachments", serializeAttachments(m.attachments, handles))
+                                    }
+                                },
+                            )
+                        }
+                    },
+                )
+                put("userInput", request.userInput)
+                if (request.attachments.isNotEmpty()) {
+                    put("attachments", serializeAttachments(request.attachments, handles))
+                }
+                put("providerType", request.providerType)
+                put("worldBookCount", request.worldBooks.size)
+                for ((key, value) in PromptInputs.extras(request, ::permitted)) put(key, value)
+                request.quietPrompt?.let { put("quietPrompt", it) }
+                request.metadata["continuousChatHistory"]?.let { put("continuousChatHistory", it) }
+                put("consumer", consumer)
+                put(
+                    "preset",
+                    buildJsonObject {
+                        put("name", request.preset.name)
+                        put("temperature", request.preset.temperature)
+                        request.preset.maxTokens?.let { put("maxTokens", it) }
+                        request.preset.maxContextTokens?.let { put("maxContextTokens", it) }
                     },
                 )
             }
-            put(
-                "messages",
-                buildJsonArray {
-                    for (m in request.messages) {
-                        add(
-                            buildJsonObject {
-                                put("id", m.id)
-                                put("role", roleToWire(m.role))
-                                put("name", m.name)
-                                put("content", m.content)
-                                if (m.attachments.isNotEmpty()) {
-                                    put("attachments", serializeAttachments(m.attachments))
-                                }
-                            },
-                        )
-                    }
-                },
-            )
-            put("userInput", request.userInput)
-            if (request.attachments.isNotEmpty()) {
-                put("attachments", serializeAttachments(request.attachments))
-            }
-            put("providerType", request.providerType)
-            put("worldBookCount", request.worldBooks.size)
-            put(
-                "preset",
-                buildJsonObject {
-                    put("name", request.preset.name)
-                    put("temperature", request.preset.temperature)
-                    request.preset.maxTokens?.let { put("maxTokens", it) }
-                    request.preset.maxContextTokens?.let { put("maxContextTokens", it) }
-                },
-            )
+
+            hub.call(
+                callerPluginId = consumer,
+                callerChain = upstream?.callerChain.orEmpty(),
+                callChain = upstream?.callChain.orEmpty(),
+                serviceName = PluginPlatformConstants.Services.PROMPT_BUILD,
+                params = params,
+                sessionId = sessionId,
+                explicitProviderPluginId = providerPluginId,
+            ).jsonObject
         }
-
-        val response = hub.call(
-            callerPluginId = OFFICIAL_CHAT_ENGINE_ID,
-            serviceName = PluginPlatformConstants.Services.PROMPT_BUILD,
-            params = params,
-            sessionId = sessionId,
-            explicitProviderPluginId = providerPluginId,
-        ).jsonObject
-
-        val parsedMessages = parsePromptMessages(response["messages"] as? JsonArray)
+        val messages = response["messages"] as? JsonArray
+        val parsedMessages = parsePromptMessages(messages, available = files.associateBy { it.id })
+        if (parsedMessages.isEmpty() || parsedMessages.size != messages?.size) {
+            throw PluginException("INVALID_RESULT", "$providerPluginId: prompt.build requires valid messages")
+        }
+        val diagnostics = response["diagnostics"] as? JsonObject
+        fun strings(name: String) = (diagnostics?.get(name) as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         val stop = (response["stop"] as? JsonArray)
             ?.mapNotNull { it.jsonPrimitive.contentOrNull }
             ?: request.preset.stop
         val tailPrompt = response["tailPrompt"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
 
         return PromptBuildResult(
-            messages = parsedMessages.ifEmpty {
-                listOf(
-                    PromptMessage(role = MessageRole.System, content = request.character.description),
-                    PromptMessage(role = MessageRole.User, content = request.userInput, attachments = request.attachments),
-                )
-            },
+            messages = parsedMessages,
             stop = stop,
-            maxTokens = request.preset.maxCompletionTokens ?: request.preset.maxTokens,
+            maxTokens = (response["maxTokens"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+                ?: request.preset.maxCompletionTokens ?: request.preset.maxTokens,
             providerType = request.providerType,
             diagnostics = PromptDiagnostics(
-                activatedWorldEntryIds = emptyList(),
-                estimatedTokenCount = parsedMessages.sumOf { (it.content.length / 3).coerceAtLeast(1) },
-                warnings = listOf("由插件 $providerPluginId 构建提示词"),
+                activatedWorldEntryIds = strings("activatedWorldEntryIds"),
+                estimatedTokenCount = (diagnostics?.get("estimatedTokenCount") as? JsonPrimitive)
+                    ?.intOrNull?.takeIf { it >= 0 } ?: parsedMessages.sumOf { (it.content.length / 3).coerceAtLeast(1) },
+                warnings = listOf("由插件 $providerPluginId 构建提示词") + strings("warnings"),
             ),
             tailPrompt = tailPrompt,
         )
@@ -315,47 +366,30 @@ class PluginAwarePromptEngine(
         const val OFFICIAL_PROMPT_ENGINE_ID = "tellev.prompt-engine"
         const val OFFICIAL_CHAT_ENGINE_ID = "tellev.chat-engine"
 
-        fun serializeAttachments(attachments: List<Attachment>): JsonArray = buildJsonArray {
-            for (att in attachments) {
-                add(
-                    buildJsonObject {
-                        put("id", att.id)
-                        put("name", att.name)
-                        put("mimeType", att.mimeType)
-                        put("relativePath", att.relativePath)
-                        put("source", att.source.name)
-                        if (att.metadata.isNotEmpty()) put("metadata", att.metadata)
-                    },
-                )
+        fun serializeAttachments(
+            attachments: List<Attachment>, handles: Map<String, String> = emptyMap(),
+        ): JsonArray = JsonArray(attachments.map { att ->
+            buildJsonObject {
+                put("id", att.id)
+                put("name", att.name.substringAfterLast('/').substringAfterLast('\\'))
+                put("mimeType", att.mimeType)
+                handles[att.id]?.let { put("handle", it) }
             }
-        }
+        })
 
-        fun parseAttachments(array: JsonArray?): List<Attachment> {
-            if (array == null) return emptyList()
-            return array.mapNotNull { elem ->
+        /** Only resolve host-known IDs or validated RPC handles. Paths and metadata never come from JS. */
+        fun parseAttachments(array: JsonArray?, available: Map<String, Attachment>): List<Attachment> =
+            array.orEmpty().mapNotNull { elem ->
                 val obj = elem as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val relativePath = obj["relativePath"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val sourceRaw = obj["source"]?.jsonPrimitive?.contentOrNull
-                val source = AttachmentSource.entries.firstOrNull { it.name.equals(sourceRaw, ignoreCase = true) }
-                    ?: AttachmentSource.Chat
-                val metadata = (obj["metadata"] as? JsonObject) ?: JsonObject(emptyMap())
-                Attachment(
-                    id = id,
-                    name = name,
-                    mimeType = mimeType,
-                    relativePath = relativePath,
-                    source = source,
-                    metadata = metadata,
-                )
+                val id = (obj["id"] as? JsonPrimitive)?.contentOrNull
+                val handle = (obj["handle"] as? JsonPrimitive)?.contentOrNull
+                id?.let(available::get) ?: handle?.let(available::get)
             }
-        }
 
         fun serializePromptMessages(
             messages: List<PromptMessage>,
             includeIndex: Boolean = false,
+            handles: Map<String, String> = emptyMap(),
         ): JsonArray = buildJsonArray {
             messages.forEachIndexed { idx, m ->
                 add(
@@ -365,10 +399,10 @@ class PluginAwarePromptEngine(
                         if (!m.name.isNullOrBlank()) put("name", m.name)
                         put("content", m.content)
                         m.channel?.let { put("channel", it) }
-                        m.wireFields?.let { put("wireFields", it) }
+                        m.wireFields?.let { put("wireFields", portable(it)) }
                         m.chatMessageId?.let { put("chatMessageId", it) }
                         if (m.attachments.isNotEmpty()) {
-                            put("attachments", serializeAttachments(m.attachments))
+                            put("attachments", serializeAttachments(m.attachments, handles))
                         }
                     },
                 )
@@ -378,6 +412,7 @@ class PluginAwarePromptEngine(
         fun parsePromptMessages(
             array: JsonArray?,
             originalMessages: List<PromptMessage>? = null,
+            available: Map<String, Attachment> = emptyMap(),
         ): List<PromptMessage> {
             if (array == null) return emptyList()
             return array.mapIndexedNotNull { idx, elem ->
@@ -412,7 +447,9 @@ class PluginAwarePromptEngine(
                     orig?.chatMessageId
                 }
                 val attachments = if ("attachments" in obj) {
-                    parseAttachments(obj["attachments"] as? JsonArray)
+                    parseAttachments(
+                        obj["attachments"] as? JsonArray, orig?.attachments?.associateBy { it.id } ?: available,
+                    )
                 } else {
                     orig?.attachments.orEmpty()
                 }
@@ -444,3 +481,10 @@ class PluginAwarePromptEngine(
         }
     }
 }
+
+/** Standalone clients do not have a hub. App clients always use the consumer's own bindings. */
+internal suspend fun PromptEngine.buildForConsumer(
+    consumer: String,
+    upstream: PluginCallContext?,
+    request: PromptBuildRequest,
+): PromptBuildResult = if (this is PluginAwarePromptEngine) buildFor(consumer, upstream, request) else build(request)

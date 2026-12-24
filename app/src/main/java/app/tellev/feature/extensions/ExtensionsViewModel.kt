@@ -5,12 +5,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.tellev.core.extension.EjsTemplateSettings
 import app.tellev.core.extension.ExtensionHost
-import app.tellev.core.extension.ExtensionManifest
-import app.tellev.core.extension.ExtensionPermission
-import app.tellev.core.extension.ExtensionPermissionManager
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import app.tellev.core.plugin.moduleId
+import kotlinx.serialization.json.*
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.extension.TavernHelperSettings
-import app.tellev.core.extension.withCompatDefaultPermissions
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.PresetCategory
@@ -30,16 +30,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
 
+@kotlinx.serialization.Serializable
 data class ExtensionInfo(
     val id: String,
     val name: String,
@@ -85,7 +79,6 @@ data class ExtensionsUiState(
     val ejsTemplateSettings: EjsTemplateSettings = EjsTemplateSettings.DEFAULT,
     val tavernHelperSettings: TavernHelperSettings = TavernHelperSettings.DEFAULT,
     val runtime: ExtensionRuntimeOverview = ExtensionRuntimeOverview(),
-    val pendingPermissionRequests: List<PendingExtensionPermission> = emptyList(),
     // Which settings sheet is currently open (null = none)
     val settingsSheetTarget: String? = null,
     val debugSheetTarget: String? = null,
@@ -94,7 +87,7 @@ data class ExtensionsUiState(
 class ExtensionsViewModel(
     private val dataStore: StDataStore,
     private val extensionHost: ExtensionHost,
-    private val permissionManager: ExtensionPermissionManager,
+    private val hub: PluginHub,
     private val settingsStore: ExtensionSettingsStore,
     private val secretStore: SecretStore,
 ) : ViewModel() {
@@ -104,24 +97,21 @@ class ExtensionsViewModel(
     private val regexWrites = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
-    /**
-     * Permissions that are safe to auto-grant on extension install without
-     * explicit runtime approval.  `Secrets`, `ProviderRequest`, and `Network`
-     * are excluded — they gate API keys, paid API calls, and arbitrary
-     * outbound traffic respectively, so they must go through the
-     * `permission_requested` → UI prompt → `deliverPermissionResult` flow.
-     */
-    private val safeInstallPermissions: Set<ExtensionPermission> = setOf(
-        ExtensionPermission.Storage,
-        ExtensionPermission.UiPanel,
-        ExtensionPermission.Clipboard,
-    )
+    private suspend fun manage(params: JsonObject) =
+        hub.call(moduleId(Services.EXTENSIONS_UI), Services.EXTENSIONS_MANAGE, params).jsonObject
 
-    /** Manifests for extensions discovered on disk, keyed by id. */
-    private val installedManifests = mutableMapOf<String, ExtensionManifest>()
+    private suspend fun manage(action: String, fill: JsonObjectBuilder.() -> Unit = {}) =
+        manage(buildJsonObject { put("action", action); fill() })
 
-    /** Script source for installed extensions, keyed by id. */
-    private val installedScripts = mutableMapOf<String, String>()
+    private suspend fun regexList(scope: RegexScope) = manage(scope.params("regex.list"))
+
+    private suspend fun saveSettings(key: String, data: JsonElement) {
+        val current = manage("settings.read")
+        manage("settings.update") {
+            put("revision", current.getValue("revision"))
+            put("patch", buildJsonObject { put(key, data) })
+        }
+    }
 
     init {
         observeExtensionEvents()
@@ -138,7 +128,13 @@ class ExtensionsViewModel(
                 }
             }
         }
-        launchSettingsChange { settingsStore.compat.snapshot() }
+        launchSettingsChange {
+            val data = manage("settings.read")["data"]?.jsonObject ?: return@launchSettingsChange
+            _uiState.update { current -> current.copy(
+                ejsTemplateSettings = json.decodeFromJsonElement(EjsTemplateSettings.serializer(), data.getValue("EjsTemplate")),
+                tavernHelperSettings = json.decodeFromJsonElement(TavernHelperSettings.serializer(), data.getValue("tavern_helper")),
+            ) }
+        }
     }
 
     private fun launchSettingsChange(action: suspend () -> Unit) {
@@ -164,22 +160,14 @@ class ExtensionsViewModel(
                 val disabledRegex = withContext(Dispatchers.IO) {
                     dataStore.readDisabledRegexScriptIds()
                 }
-                val globalScripts = dataStore.readGlobalRegexScripts()
+                val globalScripts = regexList(RegexScope.Global).getValue("scripts").jsonArray
                 val presetRegex = readPresetRegex()
-                val runtimeSnapshot = _uiState.value.runtime
-                val installed = withContext(Dispatchers.IO) { scanInstalledExtensions(runtimeSnapshot) }
+                val items = manage("list").getValue("items").jsonArray.map {
+                    json.decodeFromJsonElement(ExtensionInfo.serializer(), it)
+                }
                 _uiState.update { state ->
-                    val currentInstalled = installed.map { extension ->
-                        extension.copy(
-                            loaded = resolveExtensionLoaded(
-                                extensionId = extension.id,
-                                runtime = state.runtime,
-                                hostHasCapability = extensionHost.capabilityToken(extension.id) != null,
-                            ),
-                        )
-                    }
                     state.copy(
-                        extensions = builtInExtensions() + currentInstalled,
+                        extensions = items,
                         globalRegexScripts = globalScripts,
                         presetRegex = presetRegex,
                         characterAssets = assets,
@@ -187,10 +175,11 @@ class ExtensionsViewModel(
                         isLoading = false,
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
-                        extensions = builtInExtensions(),
                         isLoading = false,
                         error = UiStrings.get(S.extvm_load_failed, e.message),
                     )
@@ -209,42 +198,17 @@ class ExtensionsViewModel(
         if (ext.locked) return
 
         viewModelScope.launch {
-            runCatching {
-                if (ext.loaded) {
-                    extensionHost.unload(id)
-                    updateRuntimeLoadedState(id, loaded = false)
-                    updateExtension(id) { it.copy(loaded = false) }
-                } else {
-                    val manifest = installedManifests[id]
-                    val script = installedScripts[id] ?: ""
-                    if (manifest == null) {
-                        _uiState.update { s -> s.copy(error = UiStrings.get(S.extvm_manifest_not_found, id)) }
-                        return@runCatching
-                    }
-                    // Only pre-grant low-risk permissions (Storage, UiPanel,
-                    // Clipboard).  High-risk permissions (Secrets,
-                    // ProviderRequest, Network) require explicit runtime
-                    // approval via requestPermissionAsync → permission_requested
-                    // event → UI prompt → deliverPermissionResult.
-                    val safePermissions = manifest.permissions.filter {
-                        it in safeInstallPermissions
-                    }
-                    val minClient = manifest.minimumClientVersion
-                    if (minClient.isNotBlank() && !meetsMinimumClientVersion(minClient)) {
-                        _uiState.update { s ->
-                            s.copy(error = UiStrings.get(S.extvm_client_version_too_low, id, minClient))
-                        }
-                        return@runCatching
-                    }
-                    permissionManager.grantAll(id, safePermissions)
-                    val handle = extensionHost.load(manifest, script)
-                    updateRuntimeLoadedState(id, loaded = handle.loaded)
-                    updateExtension(id) { it.copy(loaded = handle.loaded) }
-                    if (!handle.loaded) {
-                        _uiState.update { it.copy(error = UiStrings.get(S.extvm_toggle_failed, "compat.st")) }
-                    }
+            try {
+                val response = manage(if (ext.loaded) "unload" else "load") { put("id", id) }
+                val loaded = response.getValue("loaded").jsonPrimitive.boolean
+                updateRuntimeLoadedState(id, loaded)
+                updateExtension(id) { it.copy(loaded = loaded) }
+                if (!ext.loaded && !loaded) {
+                    _uiState.update { it.copy(error = UiStrings.get(S.extvm_toggle_failed, "compat.st")) }
                 }
-            }.onFailure { e ->
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
                 recordLocalFailure(id, UiStrings.get(S.extvm_toggle_failed, e.message ?: e::class.simpleName))
                 _uiState.update { it.copy(error = UiStrings.get(S.extvm_toggle_failed, e.message)) }
             }
@@ -297,15 +261,20 @@ class ExtensionsViewModel(
     fun confirmRegexImport(characterId: String?) = regexOperation {
         val incoming = _uiState.value.regexImportPreview ?: return@regexOperation
         val card = characterId?.let { dataStore.readCharacter(it) }
-        val result = RegexImport.importInto(dataStore, incoming, characterId)
+        val scope = if (characterId == null) RegexScope.Global else RegexScope.Character(characterId)
+        val revision = regexList(scope).getValue("revision")
+        val result = manage(scope.params("regex.import") {
+            put("revision", revision)
+            put("scripts", incoming)
+        })
         _uiState.update { it.copy(regexImportPreview = null) }
         refreshRegexAssets()
-        _uiState.update { it.copy(notice = UiStrings.get(S.ri_success, result.added, result.replaced,
+        _uiState.update { it.copy(notice = UiStrings.get(S.ri_success, result.getValue("added").jsonPrimitive.int, result.getValue("replaced").jsonPrimitive.int,
             card?.name ?: UiStrings.get(S.ri_global))) }
     }
 
     private suspend fun refreshRegexAssets() {
-        val globals = dataStore.readGlobalRegexScripts()
+        val globals = regexList(RegexScope.Global).getValue("scripts").jsonArray
         val presetRegex = readPresetRegex()
         val assets = readCharacterAssets()
         _uiState.update { it.copy(globalRegexScripts = globals, presetRegex = presetRegex, characterAssets = assets, disabledRegexScripts = emptyMap()) }
@@ -326,31 +295,12 @@ class ExtensionsViewModel(
     fun deleteRegexScript(scope: RegexScope, scriptId: String) = mutateRegex(scope, scriptId, delete = true)
 
     private fun mutateRegex(scope: RegexScope, scriptId: String, delete: Boolean) = regexOperation {
-        fun patch(scripts: JsonArray): JsonArray = if (delete) RegexImport.delete(scripts, scriptId) else RegexImport.toggle(scripts, scriptId)
-        when (scope) {
-            is RegexScope.Preset -> {
-                val category = scope.category
-                val named = dataStore.readPreset(category, scope.presetId)
-                    ?: error(UiStrings.get(S.prrepo_error_not_found, category.name.lowercase(), scope.presetId))
-                val updated = RegexImport.withScripts(named, patch(RegexImport.scripts(named)))
-                // Chat renders from the working copy, so it is updated first;
-                // the saved file follows so the switch survives re-selecting
-                // the preset. Each keeps its own unrelated content, so unsaved
-                // working tweaks are not clobbered by a whole-file copy.
-                if (dataStore.readSelectedPresetName(category) == scope.presetId) {
-                    dataStore.readPreset(category, "in_use")?.let { working ->
-                        dataStore.saveWorkingPreset(category, RegexImport.withScripts(working, RegexImport.scripts(updated)))
-                    }
-                }
-                dataStore.savePreset(updated)
-            }
-            is RegexScope.Character -> {
-                val card = dataStore.readCharacter(scope.characterId)
-                    ?: error(UiStrings.get(S.extvm_regex_script_not_found, scriptId))
-                dataStore.saveCharacter(RegexImport.withScripts(card, patch(RegexImport.scripts(card))))
-            }
-            RegexScope.Global -> dataStore.saveGlobalRegexScripts(patch(dataStore.readGlobalRegexScripts()))
-        }
+        val revision = regexList(scope).getValue("revision")
+        manage(scope.params(if (delete) "regex.delete" else "regex.toggle") {
+            put("scriptId", scriptId)
+            put("revision", revision)
+            if (delete) put("confirmed", true)
+        })
         refreshRegexAssets()
     }
 
@@ -364,7 +314,7 @@ class ExtensionsViewModel(
 
     /**
      * Consume the host event stream once so load state, logs, prompt
-     * diagnostics and permission requests cannot drift apart. Refresh uses
+     * diagnostics cannot drift apart. Permissions live in ExtensionConsentHost. Refresh uses
      * the runtime loaded-id table instead of recreating every discovered
      * extension as unloaded.
      */
@@ -395,60 +345,6 @@ class ExtensionsViewModel(
                 },
             )
         }
-
-        if (event.name == "permission_resolved") {
-            val requestId = event.payload["requestId"]?.jsonPrimitive?.contentOrNull ?: return
-            _uiState.update { state ->
-                state.copy(
-                    pendingPermissionRequests = state.pendingPermissionRequests.filterNot {
-                        it.requestId == requestId
-                    },
-                )
-            }
-            return
-        }
-
-        if (event.name != "permission_requested") return
-        val extensionId = event.extensionId ?: return
-        val requestId = event.payload["requestId"]?.jsonPrimitive?.contentOrNull ?: return
-        val permName = event.payload["permission"]?.jsonPrimitive?.contentOrNull ?: return
-        val permission = runCatching { ExtensionPermission.valueOf(permName) }.getOrNull()
-        if (permission == null) {
-            extensionHost.deliverPermissionResult(requestId, false)
-            return
-        }
-        val request = PendingExtensionPermission(requestId, extensionId, permission)
-        _uiState.update { state ->
-            if (state.pendingPermissionRequests.any { it.requestId == requestId }) state
-            else state.copy(pendingPermissionRequests = state.pendingPermissionRequests + request)
-        }
-    }
-
-    /** Resolve a host-validated request only after an explicit user choice. */
-    fun respondToPermissionRequest(requestId: String, granted: Boolean) {
-        val request = _uiState.value.pendingPermissionRequests
-            .firstOrNull { it.requestId == requestId } ?: return
-        _uiState.update { state ->
-            state.copy(
-                pendingPermissionRequests = state.pendingPermissionRequests.filterNot {
-                    it.requestId == requestId
-                },
-            )
-        }
-        viewModelScope.launch {
-            runCatching {
-                if (granted) {
-                    permissionManager.grantPermission(request.extensionId, request.permission)
-                }
-                extensionHost.deliverPermissionResult(request.requestId, granted)
-            }.onFailure { error ->
-                extensionHost.deliverPermissionResult(request.requestId, false)
-                recordLocalFailure(
-                    request.extensionId,
-                    UiStrings.get(S.extvm_permission_request_failed, error.message ?: error::class.simpleName),
-                )
-            }
-        }
     }
 
     fun openDebug(extensionId: String) {
@@ -460,7 +356,9 @@ class ExtensionsViewModel(
     }
 
     fun clearRuntimeLogs(extensionId: String?) {
-        extensionHost.clearHostRuntimeLogs(extensionId)
+        launchSettingsChange {
+            manage("logs.clear") { put("confirmed", true); if (extensionId != null) put("id", extensionId) }
+        }
         _uiState.update { state ->
             val logs = if (extensionId == null) emptyList()
             else state.runtime.logs.filterNot { it.extensionId == extensionId }
@@ -469,7 +367,7 @@ class ExtensionsViewModel(
     }
 
     fun clearPromptDebugSnapshot() {
-        extensionHost.clearHostPromptDiagnostics()
+        launchSettingsChange { manage("diagnostics.clear") { put("confirmed", true) } }
         _uiState.update { state ->
             state.copy(runtime = state.runtime.copy(promptDebugSnapshot = null))
         }
@@ -486,11 +384,15 @@ class ExtensionsViewModel(
     }
 
     fun updateEjsTemplateSettings(settings: EjsTemplateSettings) {
-        launchSettingsChange { settingsStore.compat.save(ejs = settings) }
+        launchSettingsChange {
+            saveSettings("EjsTemplate", extensionJson.encodeToJsonElement(EjsTemplateSettings.serializer(), settings))
+        }
     }
 
     fun updateTavernHelperSettings(settings: TavernHelperSettings) {
-        launchSettingsChange { settingsStore.compat.save(helper = settings) }
+        launchSettingsChange {
+            saveSettings("tavern_helper", extensionJson.encodeToJsonElement(TavernHelperSettings.serializer(), settings))
+        }
     }
 
     fun resetEjsTemplateSettings() {
@@ -499,142 +401,6 @@ class ExtensionsViewModel(
 
     fun resetTavernHelperSettings() {
         updateTavernHelperSettings(TavernHelperSettings.DEFAULT)
-    }
-
-    // ── built-in compatibility modules ─────────────────────────────────
-
-    private fun builtInExtensions(): List<ExtensionInfo> = listOf(
-        ExtensionInfo(
-            id = "tavern-helper-compat",
-            name = UiStrings.get(S.extvm_builtin_th_name),
-            description = UiStrings.get(S.extvm_builtin_th_desc),
-            loaded = true,
-            permissions = listOf(
-                UiStrings.get(S.extvm_perm_webview),
-                UiStrings.get(S.extvm_perm_character_assets),
-                UiStrings.get(S.extvm_perm_virtual_api),
-            ),
-            locked = true,
-        ),
-        ExtensionInfo(
-            id = "character-regex",
-            name = UiStrings.get(S.extvm_builtin_regex_name),
-            description = UiStrings.get(S.extvm_builtin_regex_desc),
-            loaded = true,
-            permissions = listOf(
-                UiStrings.get(S.extvm_perm_chat_display),
-                UiStrings.get(S.extvm_perm_character_assets),
-            ),
-            locked = true,
-        ),
-        ExtensionInfo(
-            id = "embedded-world-book",
-            name = UiStrings.get(S.extvm_builtin_worldbook_name),
-            description = UiStrings.get(S.extvm_builtin_worldbook_desc),
-            loaded = true,
-            permissions = listOf(
-                UiStrings.get(S.extvm_perm_prompt),
-                UiStrings.get(S.extvm_perm_worldbook),
-            ),
-            locked = true,
-        ),
-        ExtensionInfo(
-            id = "ejs-template-compat",
-            name = UiStrings.get(S.extvm_builtin_ejs_name),
-            description = UiStrings.get(S.extvm_builtin_ejs_desc),
-            loaded = true,
-            permissions = listOf(
-                UiStrings.get(S.extvm_perm_prompt),
-                UiStrings.get(S.extvm_perm_worldbook),
-                UiStrings.get(S.extvm_perm_variables),
-            ),
-            locked = true,
-        ),
-    )
-
-    // ── installed extension discovery ──────────────────────────────────
-
-    /**
-     * Scan the SillyTavern-compatible `extensions/` directory for
-     * subdirectories containing a `manifest.json`.  Each manifest is
-     * decoded into an [ExtensionManifest] and its entry script
-     * (`script.js` or the `main` field) is read into memory so the host
-     * can load it on demand.  Directories starting with `_` are reserved
-     * (e.g. `_permissions`) and skipped.
-     */
-    private fun scanInstalledExtensions(runtime: ExtensionRuntimeOverview): List<ExtensionInfo> {
-        val root = dataStore.layout.extensions
-        if (!Files.isDirectory(root)) return emptyList()
-        val results = mutableListOf<ExtensionInfo>()
-        Files.list(root).use { stream ->
-            stream.iterator().asSequence()
-                .filter { Files.isDirectory(it) }
-                .filter { !it.fileName.toString().startsWith("_") }
-                .forEach { dir ->
-                    val manifestPath = dir.resolve("manifest.json")
-                    if (!Files.isRegularFile(manifestPath)) return@forEach
-                    val raw = runCatching {
-                        Files.readAllBytes(manifestPath).toString(Charsets.UTF_8)
-                    }.getOrNull() ?: return@forEach
-                    val parsed = runCatching {
-                        json.decodeFromString(ExtensionManifest.serializer(), raw)
-                    }.getOrNull() ?: return@forEach
-
-                    // Standard SillyTavern manifests have no `permissions`
-                    // field, so tellev would refuse every gated bridge API.
-                    // Distinguish "key absent" (apply the low-risk ST compat
-                    // defaults) from an explicit list — including an explicit
-                    // empty array, which stays empty — by inspecting the raw
-                    // JSON before decoding defaults away.
-                    val declaresPermissions = runCatching {
-                        json.parseToJsonElement(raw).jsonObject.containsKey("permissions")
-                    }.getOrDefault(false)
-                    val normalized = parsed.withCompatDefaultPermissions(declaresPermissions)
-
-                    // For installed extensions, the id is the directory name
-                    // (ST manifests don't have an "id" field).
-                    val dirName = dir.fileName.toString()
-                    val manifest = normalized.copy(id = normalized.id.ifBlank { dirName })
-
-                    // Resolve the entry script: prefer the manifest's "js"
-                    // field (e.g. "dist/index.js"), then fall back to common
-                    // filenames in the extension root.
-                    val scriptFile = manifest.js
-                        .takeIf { it.isNotBlank() }
-                        ?.let { dir.resolve(it) }
-                        ?.takeIf { Files.isRegularFile(it) }
-                        ?: manifest.metadata["main"]?.jsonPrimitive?.contentOrNull
-                            ?.let { dir.resolve(it) }
-                            ?.takeIf { Files.isRegularFile(it) }
-                        ?: dir.resolve("dist/index.js").takeIf { Files.isRegularFile(it) }
-                        ?: dir.resolve("script.js").takeIf { Files.isRegularFile(it) }
-                        ?: dir.resolve("index.js").takeIf { Files.isRegularFile(it) }
-
-                    val script = scriptFile?.let {
-                        runCatching { Files.readAllBytes(it).toString(Charsets.UTF_8) }.getOrNull()
-                    } ?: ""
-
-                    installedManifests[manifest.id] = manifest
-                    installedScripts[manifest.id] = script
-
-                    results.add(
-                        ExtensionInfo(
-                            id = manifest.id,
-                            name = manifest.effectiveName,
-                            description = manifest.description,
-                            loaded = resolveExtensionLoaded(
-                                extensionId = manifest.id,
-                                runtime = runtime,
-                                hostHasCapability = extensionHost.capabilityToken(manifest.id) != null,
-                            ),
-                            permissions = manifest.permissions.map { it.name },
-                            locked = false,
-                            installed = true,
-                        ),
-                    )
-                }
-        }
-        return results.sortedBy { it.name }
     }
 
     // ── character asset discovery ──────────────────────────────────────
@@ -699,40 +465,19 @@ class ExtensionsViewModel(
 
     private fun JsonObject.intValue(key: String): Int =
         this[key]?.jsonPrimitive?.intOrNull ?: 0
-
-    /**
-     * Compare the extension's `minimum_client_version` against tellev's
-     * SillyTavern-compatible client version (`1.18.0`).  Only numeric
-     * `major.minor.patch` components are compared; pre-release suffixes
-     * are ignored.  Returns `true` when tellev meets or exceeds [required].
-     */
-    private fun meetsMinimumClientVersion(required: String): Boolean {
-        val tellevParts = intArrayOf(1, 18, 0)
-        val reqParts = required.split('.')
-            .mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
-            .padToSize(3, 0)
-        for (i in 0 until minOf(3, reqParts.size)) {
-            if (tellevParts[i] < reqParts[i]) return false
-            if (tellevParts[i] > reqParts[i]) return true
-        }
-        return true
-    }
-
-    private fun List<Int>.padToSize(size: Int, filler: Int): List<Int> =
-        if (this.size >= size) this else this + List(size - this.size) { filler }
 }
 
 class ExtensionsViewModelFactory(
     private val dataStore: StDataStore,
     private val extensionHost: ExtensionHost,
-    private val permissionManager: ExtensionPermissionManager,
+    private val hub: PluginHub,
     private val settingsStore: ExtensionSettingsStore,
     private val secretStore: SecretStore,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ExtensionsViewModel::class.java)) {
-            return ExtensionsViewModel(dataStore, extensionHost, permissionManager, settingsStore, secretStore) as T
+            return ExtensionsViewModel(dataStore, extensionHost, hub, settingsStore, secretStore) as T
         }
         throw IllegalArgumentException("未知 ViewModel 类型：${modelClass.name}")
     }

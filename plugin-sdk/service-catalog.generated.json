@@ -2,6 +2,10 @@
   "generatedFrom": "app/src/main/java/app/tellev/core/plugin/PluginModels.kt",
   "services": [
     {
+      "key": "HOST_APP",
+      "value": "host.app"
+    },
+    {
       "key": "HOST_SETTINGS",
       "value": "host.settings"
     },
@@ -20,6 +24,10 @@
     {
       "key": "HOST_WECHAT",
       "value": "host.wechat"
+    },
+    {
+      "key": "HOST_GALLERY",
+      "value": "host.gallery"
     },
     {
       "key": "HOST_PANEL",
@@ -48,6 +56,114 @@
     {
       "key": "HOST_COMPAT",
       "value": "host.compat"
+    },
+    {
+      "key": "HOST_EXTENSIONS",
+      "value": "host.extensions"
+    },
+    {
+      "key": "APP_TABS",
+      "value": "app.tabs"
+    },
+    {
+      "key": "APP_STARTUP",
+      "value": "app.startup"
+    },
+    {
+      "key": "APP_GUIDE_UI",
+      "value": "app.guide.ui"
+    },
+    {
+      "key": "APP_UPDATE_CHECK",
+      "value": "app.update.check"
+    },
+    {
+      "key": "CHARACTER_UI",
+      "value": "character.ui"
+    },
+    {
+      "key": "WORLDBOOK_UI",
+      "value": "worldbook.ui"
+    },
+    {
+      "key": "EXTENSIONS_UI",
+      "value": "extensions.ui"
+    },
+    {
+      "key": "EXTENSIONS_MANAGE",
+      "value": "extensions.manage"
+    },
+    {
+      "key": "CHAT_PICKER_UI",
+      "value": "chat.picker.ui"
+    },
+    {
+      "key": "CHAT_TEXT",
+      "value": "chat.text.process"
+    },
+    {
+      "key": "CHAT_GESTURE",
+      "value": "chat.gesture"
+    },
+    {
+      "key": "CARD_LAYOUT",
+      "value": "chat.card.layout"
+    },
+    {
+      "key": "MEDIA_LIBRARY_UI",
+      "value": "media.library.ui"
+    },
+    {
+      "key": "LOG_UI",
+      "value": "settings.logs.ui"
+    },
+    {
+      "key": "WECHAT_STORY",
+      "value": "social.wechat.story"
+    },
+    {
+      "key": "WECHAT_CLOCK",
+      "value": "social.wechat.clock"
+    },
+    {
+      "key": "WECHAT_AVATAR",
+      "value": "social.wechat.avatar"
+    },
+    {
+      "key": "WECHAT_WALLET",
+      "value": "social.wechat.wallet"
+    },
+    {
+      "key": "WECHAT_RELATIONSHIP",
+      "value": "social.wechat.relationship"
+    },
+    {
+      "key": "WECHAT_CALL",
+      "value": "social.wechat.call"
+    },
+    {
+      "key": "WECHAT_BANNER_UI",
+      "value": "social.wechat.banner.ui"
+    },
+    {
+      "key": "WECHAT_INCOMING_UI",
+      "value": "social.wechat.incoming.ui"
+    },
+    {
+      "key": "WECHAT_PROXY",
+      "value": "social.wechat.proxy"
+    },
+    {
+      "key": "WECHAT_CHAT",
+      "value": "social.wechat.chat"
+    },
+    {
+      "key": "MEDIA_LIBRARY",
+      "value": "media.library"
+    },
+    {
+      "key": "AUDIO_TTS",
+      "value": "audio.tts"
     },
     {
       "key": "WECHAT_UI",
@@ -140,6 +256,14 @@
     {
       "key": "MEDIA_GENERATE",
       "value": "media.generate"
+    },
+    {
+      "key": "MEDIA_CONNECT",
+      "value": "media.connect"
+    },
+    {
+      "key": "MEMORY_EMBED",
+      "value": "memory.embed"
     },
     {
       "key": "MEMORY_RETRIEVE",
@@ -254,6 +378,30 @@
     {
       "key": "CONFIG_CHANGED",
       "value": "config.changed"
+    },
+    {
+      "key": "WECHAT_CHANGED",
+      "value": "social.wechat.changed"
+    },
+    {
+      "key": "WECHAT_WALLET_CHANGED",
+      "value": "social.wechat.wallet.changed"
+    },
+    {
+      "key": "WECHAT_RELATIONSHIP_CHANGED",
+      "value": "social.wechat.relationship.changed"
+    },
+    {
+      "key": "WECHAT_CALL_CHANGED",
+      "value": "social.wechat.call.changed"
+    },
+    {
+      "key": "MEDIA_LIBRARY_CHANGED",
+      "value": "media.library.changed"
+    },
+    {
+      "key": "AUDIO_TTS_CHANGED",
+      "value": "audio.tts.changed"
     },
     {
       "key": "UI_NOTIFICATION",

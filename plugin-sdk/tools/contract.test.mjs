@@ -34,6 +34,36 @@ test("Kotlin catalog, TypeScript, manifest schema and Skill describe the same ho
   assert.equal(read("plugin-sdk/tools/validate-plugin.mjs"), read(skill + "/scripts/validate-plugin.mjs"));
 });
 
+test("every service has an SDK name and a self-contained developer reference", () => {
+  const kotlin = read(catalog.generatedFrom).split("object Services {")[1].split(/\r?\n\s*}/)[0];
+  const live = Array.from(kotlin.matchAll(/const val \w+ = "([^"]+)"/g), match => match[1]);
+  assert.deepEqual(live, values("services"));
+  const mapping = read("docs/plugin-architecture/MODULE-MAPPING.md");
+  const guides = ["services", "host-api", "modules"].map(name => read(skill + "/references/" + name + ".md")).join("\n");
+  for (const name of live) {
+    assert.ok(types.includes('"' + name + '"'), "Missing SDK service " + name);
+    assert.ok(guides.includes(name), "Missing reference " + name);
+    if (!name.startsWith("host.")) {
+      assert.ok(mapping.includes("`" + name + "`"), "Missing default provider in module table for " + name);
+    }
+  }
+  assert.equal(read("docs/plugin-architecture/HOST-API.md"), read(skill + "/references/host-api.md"));
+  assert.ok(schema.properties.uiContributions.items.properties.type.enum.includes("widget"));
+});
+
+test("the gallery provider keeps the manager reachable and loads a local viewer", () => {
+  const path = "examples/plugins/community-pocket/";
+  const handlers = new Map();
+  const sandbox = {module: {exports: {}}, ctx: { provide: (name, fn) => handlers.set(name, fn) }};
+  new Script(read(path + "main.js") + "\nmodule.exports.activate(ctx);").runInNewContext(sandbox, {timeout: 1000});
+  const {tabs} = handlers.get("app.tabs")({available:["chat","characters","world","extensions","settings","wechat"]});
+  assert.equal(tabs.at(-1), "extensions");
+  const page = handlers.get("media.library.ui")().page;
+  assert.ok(tabs.some(row => row.page === page));
+  const html = read(path + page);
+  new Script(html.split("<script>")[1].split("</script>")[0]);
+});
+
 test("the reference plugin demonstrates each slot once and registers all four text stages", () => {
   const plugin = "examples/plugins/community-story-markers/";
   const manifest = JSON.parse(read(plugin + "manifest.json"));
@@ -83,9 +113,16 @@ test("invalid slot, target, event and permission combinations cannot be packaged
   };
   for (const slot of values("slots")) validate({ uiContributions: [{ ...item, slot }] });
   for (const event of values("events")) {
-    validate({ listens: [event], permissions: ["events", "chat.read", "character.read"] });
+    validate({ listens: [event], permissions: ["events", "chat.read", "character.read", "wechat.read", "media"] });
     if (event !== "config.changed") validate({ publishes: [event], permissions: ["events"] }, "/publishes");
-    if (/^(chat|generation|character)\./.test(event)) validate({ listens: [event], permissions: ["events"] }, "/permissions");
+    if (/^(chat|generation|character|social\.wechat|audio|media)\./.test(event)) validate({ listens: [event], permissions: ["events"] }, "/permissions");
+  }
+  writeFileSync(join(dir, "index.html"), "<!doctype html><p>Example</p>");
+  const widget = { ...item, type: "widget", action: "open_ui", target: "index.html" };
+  validate({ uiContributions: [widget] });
+  validate({ uiContributions: [{...widget, action: "invoke_action"}] }, "/uiContributions/0/action");
+  for (const slot of ["chat.background", "chat.message.menu"]) {
+    validate({ uiContributions: [{...widget, slot}] }, "/uiContributions/0/slot");
   }
   validate({ permissions: [], uiContributions: [item] }, "/permissions");
   validate({ uiContributions: [item, item] }, "/uiContributions/1/id");

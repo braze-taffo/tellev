@@ -287,27 +287,6 @@ fun ExtensionsScreen(
         }
     }
 
-    state.pendingPermissionRequests.firstOrNull()?.let { request ->
-        AlertDialog(
-            onDismissRequest = {
-                viewModel.respondToPermissionRequest(request.requestId, granted = false)
-            },
-            title = { Text(stringResource(R.string.ext_permission_dialog_title)) },
-            text = {
-                Text(stringResource(R.string.ext_permission_dialog_body, request.extensionId, request.permission.name))
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.respondToPermissionRequest(request.requestId, granted = true)
-                }) { Text(stringResource(R.string.ext_permission_allow)) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    viewModel.respondToPermissionRequest(request.requestId, granted = false)
-                }) { Text(stringResource(R.string.ext_permission_deny)) }
-            },
-        )
-    }
 }
 
 @Composable

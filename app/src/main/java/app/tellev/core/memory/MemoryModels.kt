@@ -100,6 +100,8 @@ data class MemoryRecord(
     val active: Boolean = true,
     val manual: Boolean = false,
     val vector: List<Float> = emptyList(),
+    /** Empty means the original built-in index. A different provider must rebuild its own vectors. */
+    val vectorProvider: String = "",
 )
 
 @Serializable

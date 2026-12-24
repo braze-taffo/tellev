@@ -1,6 +1,8 @@
 package app.tellev.core.plugin
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,10 +51,12 @@ class PluginManager(
         @Volatile var state: PluginState = PluginState.INSTALLED,
         @Volatile var lastError: String? = null,
         @Volatile var loadDurationMs: Long = 0L,
+        val lifecycle: Mutex = Mutex(),
     )
 
     private val mutex = Mutex()
     private val registry = ConcurrentHashMap<String, RegisteredPlugin>()
+    private val visiblePages = ConcurrentHashMap<String, Int>()
 
     private val _plugins = MutableStateFlow<List<PluginStatusSnapshot>>(emptyList())
     val plugins: StateFlow<List<PluginStatusSnapshot>> = _plugins.asStateFlow()
@@ -65,6 +69,7 @@ class PluginManager(
 
     init {
         hub.nativeCheck = { id -> registry[id]?.sourceType == PluginSourceType.BUILTIN_NATIVE }
+        hub.activation.loading = { id -> registry[id]?.state == PluginState.LOADED }
         hub.enabledCheck = { id ->
             isPluginEnabled(id) && when (registry[id]?.state) {
                 PluginState.ENABLED, PluginState.LOADED, PluginState.RUNNING, PluginState.UI_VISIBLE -> true
@@ -216,7 +221,7 @@ class PluginManager(
     }
 
     private fun RegisteredPlugin.isActive(): Boolean =
-        state == PluginState.ENABLED || state == PluginState.RUNNING || state == PluginState.UI_VISIBLE
+        state == PluginState.ENABLED || state == PluginState.LOADED || state == PluginState.RUNNING || state == PluginState.UI_VISIBLE
 
     private fun publishEnabled(id: String, enabled: Boolean) {
         hub.postHostEvent(
@@ -229,13 +234,17 @@ class PluginManager(
      * 按需唤醒处于 `ENABLED` 懒加载态的插件，真正创建其 QuickJS 实例并执行 `activate(ctx)`。
      * 已被激活（RUNNING / UI_VISIBLE）或未启用则直接返回。
      */
-    suspend fun ensureActivated(pluginId: String) = mutex.withLock {
-        val entry = registry[pluginId] ?: return@withLock
-        if (pluginId !in hub.profileStore.activeProfile().enabledPlugins) return@withLock
-        if (entry.state == PluginState.RUNNING || entry.state == PluginState.UI_VISIBLE) return@withLock
-        activatePluginLocked(entry)
-        evaluateRecoveryConditionLocked()
-        publishSnapshotsLocked()
+    suspend fun ensureActivated(pluginId: String) {
+        val entry = registry[pluginId] ?: return
+        // Never wait for a JS plugin's activate() while holding the manager-wide lock.
+        // It may be waiting for a different plugin's first service invocation.
+        entry.lifecycle.withLock {
+            if (registry[pluginId] !== entry || !isPluginEnabled(pluginId)) return
+            if (entry.state != PluginState.ENABLED) return
+            activatePluginLocked(entry)
+            evaluateRecoveryConditionLocked()
+            publishSnapshotsLocked()
+        }
     }
 
     suspend fun uninstallPlugin(pluginId: String, keepData: Boolean = true): Boolean = mutex.withLock {
@@ -325,10 +334,13 @@ class PluginManager(
 
     fun markUiVisible(pluginId: String, visible: Boolean) {
         val entry = registry[pluginId] ?: return
-        if (entry.state == PluginState.RUNNING && visible) {
+        val count = visiblePages.compute(pluginId) { _, old ->
+            ((old ?: 0) + if (visible) 1 else -1).takeIf { it > 0 }
+        } ?: 0
+        if (entry.state == PluginState.RUNNING && count > 0) {
             entry.state = PluginState.UI_VISIBLE
             publishSnapshotsLocked()
-        } else if (entry.state == PluginState.UI_VISIBLE && !visible) {
+        } else if (entry.state == PluginState.UI_VISIBLE && count == 0) {
             entry.state = PluginState.RUNNING
             publishSnapshotsLocked()
         }
@@ -378,10 +390,7 @@ class PluginManager(
                 entry.lastError = "检测到插件依赖循环: ${cycles.first { entry.manifest.id in it }.joinToString(" -> ")}"
                 continue
             }
-            if (entry.state != PluginState.RUNNING &&
-                entry.state != PluginState.UI_VISIBLE &&
-                entry.state != PluginState.ENABLED
-            ) {
+            if (!entry.isActive()) {
                 enableEntryAccordingToLifecycleLocked(entry)
             }
         }
@@ -404,7 +413,7 @@ class PluginManager(
         return false
     }
 
-    private suspend fun enableEntryAccordingToLifecycleLocked(entry: RegisteredPlugin) {
+    private suspend fun enableEntryAccordingToLifecycleLocked(entry: RegisteredPlugin) = entry.lifecycle.withLock {
         if (shouldActivateEagerly(entry)) {
             activatePluginLocked(entry)
         } else {
@@ -497,9 +506,21 @@ class PluginManager(
                     }
                 }
             }
-            entry.state = PluginState.RUNNING
+            entry.state = if (visiblePages.containsKey(manifest.id)) PluginState.UI_VISIBLE else PluginState.RUNNING
             entry.loadDurationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
         } catch (ce: CancellationException) {
+            // The page or first caller can disappear while activate() is suspended.
+            // Tear down partial handlers before the next caller can acquire this plugin.
+            withContext(NonCancellable) {
+                entry.state = PluginState.DISABLED
+                runCatching { entry.jsInstance?.deactivate() }
+                entry.jsInstance = null
+                hub.disposePlugin(manifest.id)
+                if (registry[manifest.id] === entry && isPluginEnabled(manifest.id) && !shouldActivateEagerly(entry)) {
+                    prepareOnDemandLocked(entry)
+                }
+                publishSnapshotsLocked()
+            }
             throw ce
         } catch (e: Throwable) {
             logger("error", manifest.id, "插件激活失败: ${e.message}")
@@ -511,7 +532,7 @@ class PluginManager(
         }
     }
 
-    private suspend fun deactivatePluginLocked(entry: RegisteredPlugin) {
+    private suspend fun deactivatePluginLocked(entry: RegisteredPlugin) = entry.lifecycle.withLock {
         val id = entry.manifest.id
         hub.calls.invalidate(id, disabled = true)
         runCatching { entry.nativePlugin?.deactivate(hub) }

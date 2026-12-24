@@ -44,6 +44,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /** One subscription and one action scope per screen, including all its lazy message rows. */
 internal class PluginSlots(
     private val bySlot: Map<String, List<RegisteredUiContribution>>,
+    val source: PluginSlotContext,
     val invoke: (RegisteredUiContribution, ChatMessage?) -> Unit,
 ) {
     fun items(slot: String) = bySlot[slot].orEmpty()
@@ -64,7 +65,7 @@ internal fun rememberPluginSlots(
     remember(graph, all, scope, context) {
         val source = PluginSlotContext(sessionId, characterId)
         val entries = all.groupBy { it.contribution.slot }
-        PluginSlots(entries) { entry, message ->
+        PluginSlots(entries, source) { entry, message ->
             // The menu may close before the JS promise resolves. Changing sessions cancels this scope.
             scope.launch {
                 try {
@@ -86,14 +87,18 @@ internal fun rememberPluginSlots(
 }
 
 @Composable
-internal fun PluginSlots.Menu(slot: String, message: ChatMessage? = null, dismiss: () -> Unit) {
+internal fun PluginSlots.Menu(
+    slot: String, message: ChatMessage? = null,
+    showWidget: ((RegisteredUiContribution) -> Unit)? = null,
+    dismiss: () -> Unit,
+) {
     for (entry in items(slot)) {
         DropdownMenuItem(
             text = { Text(entry.contribution.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Default.Extension, contentDescription = entry.pluginName) },
             onClick = {
                 dismiss()
-                invoke(entry, message)
+                if (showWidget != null && entry.contribution.type == "widget") showWidget(entry) else invoke(entry, message)
             },
         )
     }
@@ -103,6 +108,12 @@ internal fun PluginSlots.Menu(slot: String, message: ChatMessage? = null, dismis
 internal fun PluginSlots.Overlay(modifier: Modifier) {
     val entries = items(Slots.APP_OVERLAY)
     if (entries.isEmpty()) return
+    var widget by remember(entries) { mutableStateOf<RegisteredUiContribution?>(null) }
+    val shown = widget
+    if (shown != null) {
+        SlotWidget(shown, null, modifier) { widget = null }
+        return
+    }
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         Surface(
@@ -116,7 +127,7 @@ internal fun PluginSlots.Overlay(modifier: Modifier) {
             }
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            Menu(Slots.APP_OVERLAY) { expanded = false }
+            Menu(Slots.APP_OVERLAY, showWidget = { widget = it }) { expanded = false }
         }
     }
 }

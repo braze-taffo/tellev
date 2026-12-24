@@ -1,5 +1,7 @@
 package app.tellev.core.plugin.builtin
 
+import app.tellev.core.i18n.S
+import app.tellev.core.i18n.UiStrings
 import app.tellev.core.extension.ExtensionSettingsStore
 import app.tellev.core.extension.VariableStore
 import app.tellev.core.media.MediaGenSettingsStore
@@ -7,7 +9,11 @@ import app.tellev.core.media.MediaGenerationRunner
 import app.tellev.core.memory.MemoryMode
 import app.tellev.core.memory.MemoryRecord
 import app.tellev.core.memory.MemoryService
+import app.tellev.core.model.Attachment
 import app.tellev.core.model.CharacterCard
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.capabilities.WECHAT_ID
+import app.tellev.core.plugin.capabilities.withIncomingImages
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.GenerationPreset
@@ -23,6 +29,7 @@ import app.tellev.core.plugin.PluginManifest
 import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginPlatformConstants
+import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.plugin.PluginProfile
 import app.tellev.core.plugin.PluginStreamChunk
 import app.tellev.core.plugin.PluginUiActionResult
@@ -48,14 +55,14 @@ import app.tellev.core.quickreply.QuickReplyTree
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.wechat.WechatComms
+import app.tellev.core.plugin.registerModule
+import app.tellev.core.plugin.capabilities.syncService
+import app.tellev.core.plugin.capabilities.registerPhoneActions
 import app.tellev.core.wechat.WechatStore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,11 +74,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -109,6 +116,7 @@ class LiveChatStateBridge {
             is ChatEngineCommand.SelectCharacter -> selectCharacterHandler?.invoke(command.characterId) != null
             is ChatEngineCommand.SwitchSession -> switchSessionHandler?.invoke(command.sessionId) != null
             ChatEngineCommand.CreateSession -> createSessionHandler?.invoke() != null
+            else -> false // Legacy embedders do not implement shared-state commands.
         }
     }
 
@@ -152,12 +160,28 @@ object OfficialBuiltinPlugins {
         sharedMediaSettingsStore: MediaGenSettingsStore,
         memoryService: MemoryService,
         wechatStore: WechatStore,
-        wechatComms: WechatComms,
-        onWechatPluginActiveChanged: (Boolean) -> Unit,
+        phoneClient: (PluginCallContext) -> WechatComms,
+        onWechatPluginActiveChanged: (Boolean) -> Unit = {},
         themeStateProvider: () -> Pair<String, String> = { "SYSTEM" to "DEFAULT" },
+        phoneEnabled: () -> Boolean = { true },
     ) {
         // A disabled or recovery-mode plugin will never receive activate/deactivate.
         onWechatPluginActiveChanged(false)
+        manager.registerModule(
+            PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC, UiStrings.get(S.plugins_phone_sync),
+            setOf(PluginPermission.WECHAT_READ, PluginPermission.WECHAT_WRITE, PluginPermission.CHAT_READ),
+        ) { ctx, params ->
+            syncService(ctx, params, liveChatState.current().session?.id) { id ->
+                val session = dataStore.readChatSession(id)
+                phoneClient(ctx).mergeStory(id, session.messages)
+            }
+        }
+        registerChatText(manager)
+        registerPhoneActions(manager, wechatStore, liveChatState, phoneEnabled, phoneClient)
+        app.tellev.core.memory.registerEmbeddingService(manager, memoryService)
+        app.tellev.core.plugin.capabilities.registerPhoneStatus(
+            manager, dataStore, wechatStore, liveChatState, phoneEnabled,
+        )
         // 1. 系统壳层与界面插件（支持被第三方主界面 / 聊天界面替换）
         manager.registerBuiltinNative(
             simpleServicePlugin(
@@ -189,11 +213,16 @@ object OfficialBuiltinPlugins {
                     ServiceDeclaration(PluginPlatformConstants.Services.CHAT_UI, description = "主聊天用户界面"),
                 ),
                 requires = listOf(PluginPlatformConstants.Services.CHAT_ENGINE),
-                optional = listOf(PluginPlatformConstants.Services.LLM_GENERATE, PluginPlatformConstants.Services.IMAGE_GENERATE,
-                    PluginPlatformConstants.Services.MEDIA_GENERATE),
+                optional = listOf(
+                    Services.LLM_GENERATE, Services.IMAGE_GENERATE, Services.MEDIA_GENERATE,
+                    Services.QUICK_REPLY_LIST, Services.QUICK_REPLY_SAVE, Services.QUICK_REPLY_EXECUTE,
+                    Services.MEMORY_MANAGE, Services.MEMORY_STATUS,
+                    Services.CHAT_GESTURE, Services.CARD_LAYOUT, Services.PRESET_LIST, Services.CHAT_SEND,
+                ),
                 permissions = listOf(PluginPermission.UI_REGISTER, PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE,
                     PluginPermission.STORAGE, PluginPermission.EVENTS, PluginPermission.SERVICE_CALL, PluginPermission.MEDIA,
-                    PluginPermission.LLM_INVOKE, PluginPermission.NETWORK, PluginPermission.CHARACTER_READ),
+                    PluginPermission.LLM_INVOKE, PluginPermission.NETWORK, PluginPermission.CHARACTER_READ,
+                    PluginPermission.PRESET_READ, PluginPermission.PRESET_WRITE, PluginPermission.PERSONA_MANAGE),
             ) { hub ->
                 hub.provideService("tellev.chat-ui", PluginPlatformConstants.Services.CHAT_UI, "Tellev 原生聊天界面") { _, _ ->
                     buildJsonObject {
@@ -214,11 +243,18 @@ object OfficialBuiltinPlugins {
                     ServiceDeclaration(PluginPlatformConstants.Services.CHAT_ENGINE, description = "聊天生成协调引擎"),
                 ),
                 requires = listOf(PluginPlatformConstants.Services.PROMPT_BUILD, PluginPlatformConstants.Services.LLM_GENERATE),
+                optional = listOf(
+                    Services.CHAT_TEXT,
+                    Services.MEMORY_MANAGE, Services.MEMORY_STATUS, Services.MEMORY_RETRIEVE, Services.MEMORY_RECORD,
+                ),
                 permissions = listOf(
                     PluginPermission.CHAT_READ,
                     PluginPermission.CHAT_WRITE,
                     PluginPermission.LLM_INVOKE,
-                    PluginPermission.NETWORK,
+                    PluginPermission.NETWORK, PluginPermission.SETTINGS_READ,
+                    PluginPermission.MEDIA, PluginPermission.PRESET_READ, PluginPermission.PRESET_WRITE,
+                    PluginPermission.PERSONA_MANAGE,
+                    PluginPermission.WORLDBOOK_READ, PluginPermission.CHARACTER_READ,
                     PluginPermission.PROMPT_MODIFY,
                     PluginPermission.EVENTS,
                     PluginPermission.SERVICE_CALL,
@@ -227,8 +263,7 @@ object OfficialBuiltinPlugins {
                 hub.provideService("tellev.chat-engine", PluginPlatformConstants.Services.CHAT_ENGINE, "官方聊天引擎（状态查询、发送、停止、重生成与会话切换）") { ctx, params ->
                     val snap = liveChatState.current()
                     if ("action" in params && !(params["action"] as? JsonPrimitive)?.content.equals("status", ignoreCase = true)) {
-                        val command = ChatEngineCommand.parse(ctx, params, snap)
-                        command.result(with(liveChatState) { snap.execute(command) })
+                        ChatEngineCommand.execute(hub, liveChatState, ctx, params)
                     } else buildJsonObject {
                         put("engine", "tellev.chat-engine")
                         put("active", snap.session != null)
@@ -253,7 +288,11 @@ object OfficialBuiltinPlugins {
                 services = listOf(
                     ServiceDeclaration(PluginPlatformConstants.Services.PROMPT_BUILD, description = "完整酒馆提示词组装服务"),
                 ),
-                permissions = listOf(PluginPermission.PROMPT_MODIFY, PluginPermission.CHARACTER_READ, PluginPermission.CHAT_READ, PluginPermission.SERVICE_CALL),
+                permissions = listOf(
+                    PluginPermission.PROMPT_MODIFY, PluginPermission.CHARACTER_READ, PluginPermission.CHAT_READ,
+                    PluginPermission.WORLDBOOK_READ, PluginPermission.PRESET_READ, PluginPermission.PERSONA_MANAGE,
+                    PluginPermission.MEDIA, PluginPermission.SETTINGS_READ, PluginPermission.SERVICE_CALL,
+                ),
             ) { hub ->
                 hub.provideService("tellev.prompt-engine", PluginPlatformConstants.Services.PROMPT_BUILD, "官方酒馆提示词引擎") { callCtx, params ->
                     // This native builder may resolve a persona, card, world book and session from disk.
@@ -261,9 +300,15 @@ object OfficialBuiltinPlugins {
                         hub.permissionStore.requireCallChainPermission(callCtx.callerPluginId, callCtx.callerChain, permission)
                         hub.permissionStore.requirePermission("tellev.prompt-engine", permission)
                     }
+                    fun permitted(permission: PluginPermission) =
+                        hub.permissionStore.isGranted("tellev.prompt-engine", permission) &&
+                            (callCtx.callerChain + callCtx.callerPluginId).all { hub.permissionStore.isGranted(it, permission) }
+                    val booksAllowed = permitted(PluginPermission.WORLDBOOK_READ)
+                    val supplied = PromptInputs.character(params, booksAllowed)
                     val characterId = params["characterId"]?.jsonPrimitive?.contentOrNull
                     val charObj = params["character"] as? JsonObject
-                    val character: CharacterCard = when {
+                    val selectedCharacter: CharacterCard = when {
+                        supplied != null -> supplied
                         !characterId.isNullOrBlank() -> runCatching { dataStore.readCharacter(characterId) }.getOrNull()
                         charObj != null -> CharacterCard(
                             id = charObj["id"]?.jsonPrimitive?.contentOrNull ?: "rpc-char",
@@ -276,6 +321,7 @@ object OfficialBuiltinPlugins {
                         else -> liveChatState.current().character
                     } ?: CharacterCard(id = "default", name = "Character")
 
+                    val character = if (booksAllowed) selectedCharacter else selectedCharacter.copy(characterBook = null)
                     val personaObj = params["persona"] as? JsonObject
                     val persona = if (personaObj != null) {
                         Persona(
@@ -283,111 +329,131 @@ object OfficialBuiltinPlugins {
                             name = personaObj["name"]?.jsonPrimitive?.contentOrNull ?: "User",
                             description = personaObj["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         )
-                    } else {
+                    } else if (permitted(PluginPermission.PERSONA_MANAGE)) {
                         runCatching { dataStore.listPersonas().firstOrNull() }.getOrNull()
-                    }
+                    } else null
 
-                    val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
-                        ?: callCtx.sessionId
-                    val rawMsgs = params["messages"] as? JsonArray
-                    val historyMessages: List<ChatMessage> = if (rawMsgs != null) {
-                        rawMsgs.mapIndexedNotNull { idx, elem ->
-                            val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                            val content = obj["content"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
-                            val role = PluginAwarePromptEngine.wireToRole(obj["role"]?.jsonPrimitive?.contentOrNull ?: "user")
-                            ChatMessage(
-                                id = obj["id"]?.jsonPrimitive?.contentOrNull ?: "rpc-msg-$idx",
-                                role = role,
-                                name = obj["name"]?.jsonPrimitive?.contentOrNull ?: if (role == MessageRole.User) (persona?.name ?: "User") else character.name,
-                                content = content,
-                                createdAtMillis = idx.toLong(),
-                                attachments = PluginAwarePromptEngine.parseAttachments(obj["attachments"] as? JsonArray),
+                    hub.withIncomingImages(callCtx.callerPluginId, params) { images ->
+                        val sessionId = callCtx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
+                        val rawMsgs = params["messages"] as? JsonArray
+                        fun messages(array: JsonArray): List<ChatMessage> =
+                            array.mapIndexedNotNull { idx, elem ->
+                                val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
+                                val content = obj["content"]?.jsonPrimitive?.contentOrNull ?: return@mapIndexedNotNull null
+                                val role = PluginAwarePromptEngine.wireToRole(obj["role"]?.jsonPrimitive?.contentOrNull ?: "user")
+                                ChatMessage(
+                                    id = obj["id"]?.jsonPrimitive?.contentOrNull ?: "rpc-msg-$idx",
+                                    role = role,
+                                    name = obj["name"]?.jsonPrimitive?.contentOrNull ?: if (role == MessageRole.User) (persona?.name ?: "User") else character.name,
+                                    content = content,
+                                    createdAtMillis = (obj["createdAtMillis"] as? JsonPrimitive)?.longOrNull ?: idx.toLong(),
+                                    isHidden = (obj["isHidden"] as? JsonPrimitive)?.booleanOrNull == true,
+                                    swipeIndex = (obj["swipeIndex"] as? JsonPrimitive)?.intOrNull ?: 0,
+                                    attachments = PluginAwarePromptEngine.parseAttachments(obj["attachments"] as? JsonArray, images),
+                                )
+                            }
+                        val historyMessages = if (rawMsgs != null) {
+                            messages(rawMsgs)
+                        } else if (!sessionId.isNullOrBlank()) {
+                            runCatching { dataStore.readChatSession(sessionId)?.messages }.getOrNull().orEmpty()
+                        } else {
+                            emptyList()
+                        }
+
+                        val requestedBookIds = (params["worldBookIds"] as? JsonArray)
+                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                            ?.toSet()
+                        val includeWorldBooks = params["includeWorldBooks"]?.jsonPrimitive?.booleanOrNull ?: true
+                        val snapshotBooks = PromptInputs.books(params)
+                        val worldBooks = if (!includeWorldBooks || !booksAllowed) {
+                            emptyList()
+                        } else if (snapshotBooks != null) {
+                            snapshotBooks
+                        } else {
+                            val allBooks = runCatching { dataStore.listWorldBooks() }.getOrDefault(emptyList())
+                            val matched = if (!requestedBookIds.isNullOrEmpty()) {
+                                allBooks.filter { it.id in requestedBookIds }
+                            } else {
+                                allBooks.filter { book -> book.id == StDataStore.embeddedCharacterBookId(character.id) }
+                            }
+                            (matched + listOfNotNull(character.characterBook)).distinctBy { it.id }
+                        }
+
+                        val providerType = params["providerType"]?.jsonPrimitive?.contentOrNull ?: "openai-compatible"
+                        val presetId = params["presetId"]?.jsonPrimitive?.contentOrNull
+                        val presetObj = params["preset"] as? JsonObject
+                        val basePreset = when {
+                            !permitted(PluginPermission.PRESET_READ) -> null
+                            "presetData" in params -> PromptInputs.preset(params)
+                            !presetId.isNullOrBlank() -> runCatching {
+                                dataStore.listPresets().firstOrNull { it.id == presetId }
+                            }.getOrNull()
+                            else -> runCatching { dataStore.listPresets().firstOrNull() }.getOrNull()
+                        } ?: GenerationPreset(id = "rpc-default", name = "Default", providerType = providerType)
+                        val effectivePreset = if (presetObj != null) {
+                            basePreset.copy(
+                                name = presetObj["name"]?.jsonPrimitive?.contentOrNull ?: basePreset.name,
+                                temperature = presetObj["temperature"]?.jsonPrimitive?.doubleOrNull ?: basePreset.temperature,
+                                maxTokens = presetObj["maxTokens"]?.jsonPrimitive?.intOrNull ?: basePreset.maxTokens,
+                                maxContextTokens = presetObj["maxContextTokens"]?.jsonPrimitive?.intOrNull ?: basePreset.maxContextTokens,
+                            )
+                        } else {
+                            basePreset
+                        }
+
+                        val userInput = params["userInput"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val metadataObj = buildJsonObject {
+                            (params["metadata"] as? JsonObject)?.forEach { (k, v) -> put(k, v) }
+                            params["continuousChatHistory"]?.let { put("continuousChatHistory", it) }
+                            if (!sessionId.isNullOrBlank()) {
+                                put("sessionId", sessionId)
+                                put("chatId", sessionId)
+                            }
+                        }
+                        val buildReq = PromptBuildRequest(
+                            character = character,
+                            persona = persona,
+                            messages = historyMessages,
+                            worldBooks = worldBooks,
+                            preset = effectivePreset,
+                            userInput = userInput,
+                            providerType = providerType,
+                            metadata = metadataObj,
+                            quietPrompt = (params["quietPrompt"] as? JsonPrimitive)?.contentOrNull,
+                            supportingCharacters = PromptInputs.supporting(params, booksAllowed),
+                            macroMessages = (params["macroMessages"] as? JsonArray)?.let(::messages),
+                            inputAlreadyInHistory = (params["inputAlreadyInHistory"] as? JsonPrimitive)?.booleanOrNull == true,
+                            globalRegexScripts = params["globalRegexScripts"] as? JsonArray ?: JsonArray(emptyList()),
+                            attachments = PluginAwarePromptEngine.parseAttachments(params["attachments"] as? JsonArray, images),
+                        )
+                        val built = withContext(Dispatchers.Default) { rawPromptEngine.build(buildReq) }
+                        buildJsonObject {
+                            put("provider", "tellev.prompt-engine")
+                            put("messages", PluginAwarePromptEngine.serializePromptMessages(
+                                built.messages, handles = images.entries.associate { (handle, file) -> file.id to handle },
+                            ))
+                            put("stop", buildJsonArray { built.stop.forEach { add(JsonPrimitive(it)) } })
+                            built.maxTokens?.let { put("maxTokens", it) }
+                            built.tailPrompt?.let { put("tailPrompt", it) }
+                            put(
+                                "diagnostics",
+                                buildJsonObject {
+                                    put(
+                                        "activatedWorldEntryIds",
+                                        buildJsonArray {
+                                            built.diagnostics.activatedWorldEntryIds.forEach { add(JsonPrimitive(it)) }
+                                        },
+                                    )
+                                    built.diagnostics.estimatedTokenCount?.let { put("estimatedTokenCount", it) }
+                                    put(
+                                        "warnings",
+                                        buildJsonArray {
+                                            built.diagnostics.warnings.forEach { add(JsonPrimitive(it)) }
+                                        },
+                                    )
+                                },
                             )
                         }
-                    } else if (!sessionId.isNullOrBlank()) {
-                        runCatching { dataStore.readChatSession(sessionId)?.messages }.getOrNull().orEmpty()
-                    } else {
-                        emptyList()
-                    }
-
-                    val requestedBookIds = (params["worldBookIds"] as? JsonArray)
-                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                        ?.toSet()
-                    val includeWorldBooks = params["includeWorldBooks"]?.jsonPrimitive?.booleanOrNull ?: true
-                    val worldBooks = if (includeWorldBooks) {
-                        val allBooks = runCatching { dataStore.listWorldBooks() }.getOrDefault(emptyList())
-                        val matched = if (!requestedBookIds.isNullOrEmpty()) {
-                            allBooks.filter { it.id in requestedBookIds }
-                        } else {
-                            allBooks.filter { book -> book.id == StDataStore.embeddedCharacterBookId(character.id) }
-                        }
-                        (matched + listOfNotNull(character.characterBook)).distinctBy { it.id }
-                    } else {
-                        emptyList()
-                    }
-
-                    val providerType = params["providerType"]?.jsonPrimitive?.contentOrNull ?: "openai-compatible"
-                    val presetId = params["presetId"]?.jsonPrimitive?.contentOrNull
-                    val presetObj = params["preset"] as? JsonObject
-                    val basePreset = if (!presetId.isNullOrBlank()) {
-                        runCatching { dataStore.listPresets().firstOrNull { it.id == presetId } }.getOrNull()
-                    } else {
-                        runCatching { dataStore.listPresets().firstOrNull() }.getOrNull()
-                    } ?: GenerationPreset(id = "rpc-default", name = "Default", providerType = providerType)
-                    val effectivePreset = if (presetObj != null) {
-                        basePreset.copy(
-                            name = presetObj["name"]?.jsonPrimitive?.contentOrNull ?: basePreset.name,
-                            temperature = presetObj["temperature"]?.jsonPrimitive?.doubleOrNull ?: basePreset.temperature,
-                            maxTokens = presetObj["maxTokens"]?.jsonPrimitive?.intOrNull ?: basePreset.maxTokens,
-                            maxContextTokens = presetObj["maxContextTokens"]?.jsonPrimitive?.intOrNull ?: basePreset.maxContextTokens,
-                        )
-                    } else {
-                        basePreset
-                    }
-
-                    val userInput = params["userInput"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val metadataObj = (params["metadata"] as? JsonObject) ?: buildJsonObject {
-                        if (!sessionId.isNullOrBlank()) {
-                            put("sessionId", sessionId)
-                            put("chatId", sessionId)
-                        }
-                    }
-                    val buildReq = PromptBuildRequest(
-                        character = character,
-                        persona = persona,
-                        messages = historyMessages,
-                        worldBooks = worldBooks,
-                        preset = effectivePreset,
-                        userInput = userInput,
-                        providerType = providerType,
-                        metadata = metadataObj,
-                        attachments = PluginAwarePromptEngine.parseAttachments(params["attachments"] as? JsonArray),
-                    )
-                    val built = withContext(Dispatchers.Default) { rawPromptEngine.build(buildReq) }
-                    buildJsonObject {
-                        put("provider", "tellev.prompt-engine")
-                        put("messages", PluginAwarePromptEngine.serializePromptMessages(built.messages))
-                        put("stop", buildJsonArray { built.stop.forEach { add(JsonPrimitive(it)) } })
-                        built.maxTokens?.let { put("maxTokens", it) }
-                        built.tailPrompt?.let { put("tailPrompt", it) }
-                        put(
-                            "diagnostics",
-                            buildJsonObject {
-                                put(
-                                    "activatedWorldEntryIds",
-                                    buildJsonArray {
-                                        built.diagnostics.activatedWorldEntryIds.forEach { add(JsonPrimitive(it)) }
-                                    },
-                                )
-                                built.diagnostics.estimatedTokenCount?.let { put("estimatedTokenCount", it) }
-                                put(
-                                    "warnings",
-                                    buildJsonArray {
-                                        built.diagnostics.warnings.forEach { add(JsonPrimitive(it)) }
-                                    },
-                                )
-                            },
-                        )
                     }
                 }
             },
@@ -406,8 +472,9 @@ object OfficialBuiltinPlugins {
                 ),
                 permissions = listOf(PluginPermission.CHARACTER_READ, PluginPermission.STORAGE, PluginPermission.SERVICE_CALL),
             ) { hub ->
-                hub.provideService("tellev.character", PluginPlatformConstants.Services.CHARACTER_CURRENT, "读取当前活跃角色") { _, _ ->
-                    val card = liveChatState.current().character
+                hub.provideService("tellev.character", PluginPlatformConstants.Services.CHARACTER_CURRENT, "读取当前活跃角色") { ctx, _ ->
+                    val snapshot = liveChatState.current()
+                    val card = snapshot.character?.takeIf { ctx.sessionId == null || snapshot.session?.id == ctx.sessionId }
                     if (card == null) {
                         buildJsonObject { put("active", false) }
                     } else {
@@ -455,15 +522,16 @@ object OfficialBuiltinPlugins {
                     ServiceDeclaration(PluginPlatformConstants.Services.CHAT_HISTORY, description = "按页读取聊天历史"),
                     ServiceDeclaration(PluginPlatformConstants.Services.CHAT_SEND, description = "向当前会话发送消息"),
                 ),
+                optional = listOf(Services.CHAT_ENGINE),
                 permissions = listOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE, PluginPermission.EVENTS, PluginPermission.SERVICE_CALL),
             ) { hub ->
-                hub.provideService("tellev.session", PluginPlatformConstants.Services.CHAT_SESSION_CURRENT, "获取当前会话信息") { _, _ ->
+                hub.provideService("tellev.session", PluginPlatformConstants.Services.CHAT_SESSION_CURRENT, "获取当前会话信息") { ctx, _ ->
                     val snap = liveChatState.current()
-                    val session = snap.session
+                    val session = snap.session?.takeIf { ctx.sessionId == null || it.id == ctx.sessionId }
                     if (session == null) {
                         buildJsonObject {
                             put("active", false)
-                            put("isGenerating", snap.isGenerating)
+                            put("isGenerating", ctx.sessionId == null && snap.isGenerating)
                         }
                     } else {
                         buildJsonObject {
@@ -479,12 +547,18 @@ object OfficialBuiltinPlugins {
                         }
                     }
                 }
-                hub.provideService("tellev.session", PluginPlatformConstants.Services.CHAT_HISTORY, "分页读取聊天消息") { _, params ->
+                hub.provideService("tellev.session", PluginPlatformConstants.Services.CHAT_HISTORY, "分页读取聊天消息") { ctx, params ->
                     val limit = (params["limit"]?.jsonPrimitive?.intOrNull ?: 20).coerceIn(1, 200)
                     val offset = (params["offset"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
-                    val requestedSessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
+                    val requestedSessionId = ctx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
                     val session = if (!requestedSessionId.isNullOrBlank()) {
-                        runCatching { dataStore.readChatSession(requestedSessionId) }.getOrNull()
+                        try {
+                            dataStore.readChatSession(requestedSessionId)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: IllegalStateException) {
+                            null
+                        }
                     } else {
                         liveChatState.current().session
                     }
@@ -515,7 +589,7 @@ object OfficialBuiltinPlugins {
                     }
                 }
                 hub.provideService("tellev.session", PluginPlatformConstants.Services.CHAT_SEND, "在当前会话中发送用户消息") { ctx, params ->
-                    ChatEngineCommand.relaySend(hub, ctx, params, liveChatState.current().session?.id)
+                    ChatEngineCommand.relaySend(hub, ctx, params, liveChatState.current().session?.id, "tellev.session")
                 }
             },
         )
@@ -561,19 +635,11 @@ object OfficialBuiltinPlugins {
                 ),
                 permissions = listOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE, PluginPermission.STORAGE, PluginPermission.SERVICE_CALL),
             ) { hub ->
-                hub.provideService("tellev.variables", PluginPlatformConstants.Services.VARIABLES_GET, "读取全局变量") { _, params ->
-                    val key = params["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val v = variableStore.getGlobal(key)
-                    buildJsonObject {
-                        put("key", key)
-                        put("value", v ?: "")
+                for (service in listOf(Services.VARIABLES_GET, Services.VARIABLES_SET)) {
+                    val title = if (service == Services.VARIABLES_GET) "读取全局变量" else "写入全局变量"
+                    hub.provideService("tellev.variables", service, title) { _, params ->
+                        app.tellev.core.extension.variableResult(variableStore, service, params)
                     }
-                }
-                hub.provideService("tellev.variables", PluginPlatformConstants.Services.VARIABLES_SET, "写入全局变量") { _, params ->
-                    val key = params["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val value = params["value"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    if (key.isNotBlank()) variableStore.setGlobal(key, value)
-                    buildJsonObject { put("ok", true) }
                 }
             },
         )
@@ -711,7 +777,7 @@ object OfficialBuiltinPlugins {
         // 4. 长期记忆插件 (tellev.memory) —— 完整业务经由 PluginHub，后台整理任务归属自身 PluginScope，禁用即停！
         manager.registerBuiltinNative(
             object : BuiltinNativePlugin {
-                private val idleFlushJobs = ConcurrentHashMap<String, Job>()
+                private val idleFlush = MemoryFlush()
 
                 override val manifest = PluginManifest(
                     id = "tellev.memory",
@@ -727,7 +793,7 @@ object OfficialBuiltinPlugins {
                         PluginPlatformConstants.Services.MEMORY_STATUS,
                         PluginPlatformConstants.Services.MEMORY_MANAGE,
                     ),
-                    optional = listOf(PluginPlatformConstants.Services.LLM_GENERATE),
+                    optional = listOf(Services.LLM_GENERATE, Services.MEMORY_EMBED),
                     listens = listOf(PluginPlatformConstants.Events.CHAT_SESSION_DELETED),
                     permissions = listOf(
                         PluginPermission.CHAT_READ,
@@ -755,7 +821,7 @@ object OfficialBuiltinPlugins {
                 }
 
                 private suspend fun buildStatusJson(sessionId: String): JsonObject {
-                    val document = if (sessionId.isNotBlank()) runCatching { memoryService.store.read(sessionId) }.getOrNull() else null
+                    val document = if (sessionId.isNotBlank()) runCatching { memoryService.snapshot(sessionId) }.getOrNull() else null
                     val settings = runCatching { memoryService.settings.read() }.getOrNull()
                     return buildJsonObject {
                         put("provider", manifest.id)
@@ -777,8 +843,8 @@ object OfficialBuiltinPlugins {
                 override suspend fun activate(hub: PluginHub) {
                     val pluginScope = hub.scopeFor(manifest.id).coroutineScope
 
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_RETRIEVE, "检索会话相关长期记忆") { _, params ->
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
+                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_RETRIEVE, "检索会话相关长期记忆") { ctx, params ->
+                        val sessionId = ctx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         val query = params["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val recentIds = (params["recentMessageIds"] as? JsonArray)
@@ -799,7 +865,7 @@ object OfficialBuiltinPlugins {
                     }
 
                     hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_RECORD, "整理并记录会话长期记忆") { ctx, params ->
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
+                        val sessionId = ctx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         if (sessionId.isBlank()) {
                             return@provideService buildJsonObject { put("processed", false) }
@@ -820,29 +886,7 @@ object OfficialBuiltinPlugins {
                             ctx.reportProgress?.invoke(stage)
                         }
 
-                        if (scheduleIdleFlush) {
-                            idleFlushJobs.remove(sessionId)?.cancel()
-                            idleFlushJobs[sessionId] = pluginScope.launch {
-                                try {
-                                    delay(60_000L)
-                                    if (hub.resolveProviderId(PluginPlatformConstants.Services.MEMORY_RECORD,
-                                            PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID) != manifest.id
-                                    ) return@launch
-                                    hub.call(
-                                        PluginAwarePromptEngine.OFFICIAL_CHAT_ENGINE_ID,
-                                        PluginPlatformConstants.Services.MEMORY_RECORD,
-                                        buildJsonObject { put("sessionId", sessionId); put("flushIdle", true) },
-                                        sessionId = sessionId, explicitProviderPluginId = manifest.id,
-                                    )
-                                } catch (ce: CancellationException) {
-                                    throw ce
-                                } catch (_: Throwable) {
-                                    // 后台空闲整理失败不击穿宿主
-                                } finally {
-                                    idleFlushJobs.remove(sessionId)
-                                }
-                            }
-                        }
+                        if (scheduleIdleFlush) idleFlush.schedule(pluginScope, hub, manifest.id, ctx, sessionId)
 
                         val status = buildStatusJson(sessionId)
                         buildJsonObject {
@@ -855,15 +899,15 @@ object OfficialBuiltinPlugins {
                         }
                     }
 
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_STATUS, "读取会话长期记忆状态与记录") { _, params ->
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
+                    hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_STATUS, "读取会话长期记忆状态与记录") { ctx, params ->
+                        val sessionId = ctx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         buildStatusJson(sessionId)
                     }
 
                     hub.provideService(manifest.id, PluginPlatformConstants.Services.MEMORY_MANAGE, "管理会话长期记忆（初始化/重建/重试/纠错/向量）") { ctx, params ->
                         val action = params["action"]?.jsonPrimitive?.contentOrNull?.lowercase().orEmpty()
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
+                        val sessionId = ctx.sessionId ?: params["sessionId"]?.jsonPrimitive?.contentOrNull
                             ?: liveChatState.current().session?.id.orEmpty()
                         if (sessionId.isBlank()) throw PluginException("INVALID_PARAMS", "sessionId 不能为空")
                         var lastStage: String? = null
@@ -878,9 +922,8 @@ object OfficialBuiltinPlugins {
                                     ?: throw PluginException("INVALID_PARAMS", "无效记忆模式: $modeName")
                                 val session = dataStore.readChatSession(sessionId)
                                     ?: throw PluginException("SESSION_NOT_FOUND", "会话不存在: $sessionId")
-                                if (mode != MemoryMode.NONE) {
-                                    memoryService.initialize(session, mode)
-                                }
+                                if (MemoryMode.of(session) != mode) throw PluginException("CONFLICT", "mode")
+                                if (mode != MemoryMode.NONE) memoryService.initialize(session, mode)
                             }
                             "rebuild" -> memoryService.processPending(sessionId, flushIdle = true, rebuild = true, progress = progress)
                             "retry" -> memoryService.processPending(sessionId, force = true, progress = progress)
@@ -890,6 +933,16 @@ object OfficialBuiltinPlugins {
                                     ?: throw PluginException("INVALID_PARAMS", "recordId 不能为空")
                                 val text = params["text"]?.jsonPrimitive?.contentOrNull
                                 memoryService.correct(sessionId, recordId, text)
+                            }
+                            "add" -> {
+                                val text = (params["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                                    ?.trim()?.takeIf { it.isNotEmpty() } ?: throw PluginException("INVALID_PARAMS", "text")
+                                val subject = (params["subject"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                                memoryService.manualChange(sessionId, text, subject)
+                            }
+                            "clear" -> {
+                                if (params["confirm"] != JsonPrimitive(true)) throw PluginException("CONFIRMATION_REQUIRED", "confirm")
+                                memoryService.manualChange(sessionId, null)
                             }
                             "rebuild_vectors" -> memoryService.rebuildVectors(sessionId, progress)
                             else -> throw PluginException("INVALID_ACTION", "不支持的记忆管理动作: $action")
@@ -910,14 +963,13 @@ object OfficialBuiltinPlugins {
                     hub.on(manifest.id, PluginPlatformConstants.Events.CHAT_SESSION_DELETED, "tellev.memory:session-del") { ev ->
                         val deletedId = ev.payload["sessionId"]?.jsonPrimitive?.contentOrNull
                         if (!deletedId.isNullOrBlank()) {
-                            idleFlushJobs.remove(deletedId)?.cancel()
+                            idleFlush.cancel(deletedId)
                         }
                     }
                 }
 
                 override suspend fun deactivate(hub: PluginHub) {
-                    idleFlushJobs.values.forEach { it.cancel() }
-                    idleFlushJobs.clear()
+                    idleFlush.close()
                 }
             },
         )
@@ -993,7 +1045,7 @@ object OfficialBuiltinPlugins {
         manager.registerBuiltinNative(
             object : BuiltinNativePlugin {
                 override val manifest = PluginManifest(
-                    id = "tellev.wechat",
+                    id = WECHAT_ID,
                     name = "模拟微信",
                     version = "1.0.0",
                     author = "Tellev Team",
@@ -1002,20 +1054,23 @@ object OfficialBuiltinPlugins {
                     category = "feature",
                     provides = listOf(
                         PluginPlatformConstants.Services.WECHAT_UI,
-                        PluginPlatformConstants.Services.SOCIAL_WECHAT_STATUS,
-                        PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC,
                     ),
                     requires = listOf(
+                        PluginPlatformConstants.Services.CHAT_SESSION_CURRENT,
                         PluginPlatformConstants.Services.CHAT_HISTORY,
                         PluginPlatformConstants.Services.CHARACTER_CURRENT,
                         PluginPlatformConstants.Services.LLM_GENERATE,
                     ),
-                    optional = listOf(PluginPlatformConstants.Services.IMAGE_GENERATE,
-                        PluginPlatformConstants.Services.MEDIA_GENERATE),
-                    listens = listOf(
-                        PluginPlatformConstants.Events.CHAT_MESSAGE_SAVED,
-                        PluginPlatformConstants.Events.CHAT_SESSION_CHANGED,
-                        PluginPlatformConstants.Events.CHAT_SESSION_DELETED,
+                    optional = listOf(
+                        PluginPlatformConstants.Services.IMAGE_GENERATE, PluginPlatformConstants.Services.MEDIA_GENERATE,
+                        Services.PROMPT_BUILD, Services.LLM_MODELS, Services.SOCIAL_WECHAT_STATUS,
+                        Services.WORLDBOOK_LIST, Services.PRESET_LIST,
+                        Services.WECHAT_CLOCK, Services.WECHAT_AVATAR, Services.CHAT_ENGINE,
+                        PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC, PluginPlatformConstants.Services.WECHAT_STORY,
+                        PluginPlatformConstants.Services.WECHAT_CALL, PluginPlatformConstants.Services.WECHAT_WALLET,
+                        PluginPlatformConstants.Services.WECHAT_RELATIONSHIP, PluginPlatformConstants.Services.WECHAT_PROXY,
+                        PluginPlatformConstants.Services.WECHAT_CHAT, PluginPlatformConstants.Services.MEDIA_LIBRARY_UI,
+                        PluginPlatformConstants.Services.AUDIO_TTS,
                     ),
                     contentRegions = listOf(
                         ContentRegionDeclaration(
@@ -1058,37 +1113,6 @@ object OfficialBuiltinPlugins {
                     hub.provideService(manifest.id, PluginPlatformConstants.Services.WECHAT_UI, "模拟微信界面") { _, _ ->
                         buildJsonObject { put("pluginId", manifest.id); put("mode", "compose") }
                     }
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.SOCIAL_WECHAT_STATUS, "查询当前会话微信状态") { _, params ->
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
-                            ?: liveChatState.current().session?.id.orEmpty()
-                        val data = if (sessionId.isNotBlank()) runCatching { wechatStore.read(sessionId) }.getOrNull() else null
-                        buildJsonObject {
-                            put("enabled", true)
-                            put("sessionId", sessionId)
-                            put("contactCount", data?.contacts?.size ?: 0)
-                            put("chatCount", data?.chats?.size ?: 0)
-                            put("momentCount", data?.moments?.size ?: 0)
-                            put("timeSynced", data?.timeSynced == true)
-                        }
-                    }
-                    hub.provideService(manifest.id, PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC, "触发微信与正文同步") { _, params ->
-                        val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull
-                            ?: liveChatState.current().session?.id.orEmpty()
-                        val session = if (sessionId.isNotBlank()) runCatching { dataStore.readChatSession(sessionId) }.getOrNull() else null
-                        if (session != null) {
-                            runCatching { wechatComms.syncWithStory(sessionId, session.messages) }
-                        }
-                        buildJsonObject { put("synced", session != null) }
-                    }
-                    hub.on(manifest.id, PluginPlatformConstants.Events.CHAT_SESSION_DELETED, "tellev.wechat:session-del") { ev ->
-                        val deletedId = ev.payload["sessionId"]?.jsonPrimitive?.contentOrNull
-                        if (!deletedId.isNullOrBlank() &&
-                            hub.permissionStore.isGranted(manifest.id, PluginPermission.WECHAT_WRITE) &&
-                            hub.permissionStore.isGranted(manifest.id, PluginPermission.STORAGE)
-                        ) {
-                            runCatching { wechatStore.delete(deletedId) }
-                        }
-                    }
                 }
 
                 override suspend fun deactivate(hub: PluginHub) {
@@ -1130,6 +1154,7 @@ object OfficialBuiltinPlugins {
                                             put("id", p.id)
                                             put("name", p.name)
                                             put("providerType", p.providerType)
+                                        put("category", p.category.name)
                                             put("temperature", p.temperature)
                                         },
                                     )
@@ -1189,7 +1214,7 @@ object OfficialBuiltinPlugins {
                 PluginPlatformConstants.Services.MEMORY_RECORD to "tellev.memory",
                 PluginPlatformConstants.Services.MEMORY_STATUS to "tellev.memory",
                 PluginPlatformConstants.Services.MEMORY_MANAGE to "tellev.memory",
-                PluginPlatformConstants.Services.WECHAT_UI to "tellev.wechat",
+                PluginPlatformConstants.Services.WECHAT_UI to WECHAT_ID,
                 PluginPlatformConstants.Services.SETTINGS_UI to "tellev.settings",
                 PluginPlatformConstants.Services.SETTINGS_READ to "tellev.settings",
                 PluginPlatformConstants.Services.SETTINGS_WRITE to "tellev.settings",
@@ -1256,7 +1281,7 @@ private class ProviderBuiltinPlugin(
             ServiceDeclaration(PluginPlatformConstants.Services.LLM_GENERATE, streaming = true, description = "流式与非流式文本生成"),
             ServiceDeclaration(PluginPlatformConstants.Services.LLM_MODELS, streaming = false, description = "查询可用模型列表"),
         ),
-        permissions = listOf(PluginPermission.NETWORK, PluginPermission.LLM_INVOKE, PluginPermission.SERVICE_CALL),
+        permissions = listOf(PluginPermission.NETWORK, PluginPermission.LLM_INVOKE, PluginPermission.MEDIA, PluginPermission.SERVICE_CALL),
     )
 
     override suspend fun activate(hub: PluginHub) {
@@ -1264,75 +1289,60 @@ private class ProviderBuiltinPlugin(
             flow {
                 val config = loadProviderConfig()
                     ?: throw PluginException("PROVIDER_NOT_CONFIGURED", "尚未配置模型供应商 ${adapter.displayName}")
-                val req = ctx.generationRequest?.let { request ->
-                    request.copy(prompt = request.prompt.copy(providerType = config.providerType))
-                } ?: buildGenerateRequest(params, config)
-                adapter.streamGenerate(config, req).collect { chunk ->
-                    when (chunk) {
-                        is GenerateChunk.Delta -> {
-                            if (chunk.reasoning.isNotEmpty()) {
-                                emit(PluginStreamChunk(type = "reasoning", text = chunk.reasoning))
+                withRequest(hub, ctx, params, config) { req ->
+                    adapter.streamGenerate(config, req).collect { chunk ->
+                        when (chunk) {
+                            is GenerateChunk.Delta -> {
+                                if (chunk.reasoning.isNotEmpty()) {
+                                    emit(PluginStreamChunk(type = "reasoning", text = chunk.reasoning))
+                                }
+                                if (chunk.text.isNotEmpty()) {
+                                    emit(PluginStreamChunk(type = "delta", text = chunk.text))
+                                }
                             }
-                            if (chunk.text.isNotEmpty()) {
-                                emit(PluginStreamChunk(type = "delta", text = chunk.text))
-                            }
-                        }
 
-                        is GenerateChunk.Completed -> {
-                            val details = buildJsonObject {
-                                chunk.finishReason?.let { put("finishReason", it) }
-                                chunk.usage?.let { put("usage", it) }
-                                chunk.toolCalls?.let { put("toolCalls", it) }
-                                if (chunk.reasoning.isNotEmpty()) put("reasoning", chunk.reasoning)
+                            is GenerateChunk.Completed -> {
+                                val details = buildJsonObject {
+                                    chunk.finishReason?.let { put("finishReason", it) }
+                                    chunk.usage?.let { put("usage", it) }
+                                    chunk.toolCalls?.let { put("toolCalls", it) }
+                                    if (chunk.reasoning.isNotEmpty()) put("reasoning", chunk.reasoning)
+                                }
+                                emit(PluginStreamChunk(type = "done", text = chunk.text, done = true, data = details))
                             }
-                            emit(PluginStreamChunk(type = "done", text = chunk.text, done = true, data = details))
-                        }
 
-                        is GenerateChunk.Failed -> {
-                            emit(PluginStreamChunk(type = "error", error = chunk.error.message, done = true))
+                            is GenerateChunk.Failed -> {
+                                emit(PluginStreamChunk(type = "error", error = chunk.error.message, done = true))
+                            }
                         }
                     }
                 }
             }
         }
 
-        hub.provideService(manifest.id, PluginPlatformConstants.Services.LLM_GENERATE, "${adapter.displayName} 文本生成") { _, params ->
+        hub.provideService(manifest.id, PluginPlatformConstants.Services.LLM_GENERATE, "${adapter.displayName} 文本生成") { ctx, params ->
             val config = loadProviderConfig()
                 ?: throw PluginException("PROVIDER_NOT_CONFIGURED", "尚未配置模型供应商 ${adapter.displayName}")
-            val req = buildGenerateRequest(params, config)
-            val sb = StringBuilder()
-            var finalText = ""
-            adapter.streamGenerate(config, req).collect { chunk ->
-                when (chunk) {
-                    is GenerateChunk.Delta -> sb.append(chunk.text)
-                    is GenerateChunk.Completed -> finalText = chunk.text.ifBlank { sb.toString() }
-                    is GenerateChunk.Failed -> throw PluginException("PROVIDER_ERROR", chunk.error.message)
+            withRequest(hub, ctx, params, config) { req ->
+                val sb = StringBuilder()
+                var finalText = ""
+                adapter.streamGenerate(config, req).collect { chunk ->
+                    when (chunk) {
+                        is GenerateChunk.Delta -> sb.append(chunk.text)
+                        is GenerateChunk.Completed -> finalText = chunk.text.ifBlank { sb.toString() }
+                        is GenerateChunk.Failed -> throw PluginException("PROVIDER_ERROR", chunk.error.message)
+                    }
                 }
-            }
-            buildJsonObject {
-                put("providerId", manifest.id)
-                put("model", config.model ?: "")
-                put("text", finalText.ifBlank { sb.toString() })
+                buildJsonObject {
+                    put("providerId", manifest.id)
+                    put("model", config.model ?: "")
+                    put("text", finalText.ifBlank { sb.toString() })
+                }
             }
         }
 
-        hub.provideService(manifest.id, PluginPlatformConstants.Services.LLM_MODELS, "查询 ${adapter.displayName} 模型列表") { _, _ ->
-            val config = loadProviderConfig()
-                ?: return@provideService buildJsonObject { put("models", JsonArray(emptyList())) }
-            val models = adapter.listModels(config)
-            buildJsonObject {
-                put(
-                    "models",
-                    buildJsonArray {
-                        for (m in models) {
-                            add(buildJsonObject {
-                                put("id", m.id)
-                                put("displayName", m.displayName)
-                            })
-                        }
-                    },
-                )
-            }
+        hub.provideService(manifest.id, PluginPlatformConstants.Services.LLM_MODELS, "查询 ${adapter.displayName} 模型列表") { ctx, params ->
+            modelDirectoryResult(adapter, hub, ctx, params, ::loadProviderConfig)
         }
     }
 
@@ -1341,10 +1351,24 @@ private class ProviderBuiltinPlugin(
         return loaded?.takeIf { !it.apiKey.isNullOrBlank() || it.baseUrl.isNotBlank() }
     }
 
-    private suspend fun buildGenerateRequest(params: JsonObject, config: ProviderConfig): GenerateRequest {
+    private suspend fun <T> withRequest(
+        hub: PluginHub, ctx: PluginCallContext, params: JsonObject, config: ProviderConfig,
+        consume: suspend (GenerateRequest) -> T,
+    ): T {
+        ctx.generationRequest?.let { request ->
+            return consume(request.copy(prompt = request.prompt.copy(providerType = config.providerType)))
+        }
+        return hub.withIncomingImages(ctx.callerPluginId, params, materialize = true) { images ->
+            consume(buildGenerateRequest(params, config, images))
+        }
+    }
+
+    private suspend fun buildGenerateRequest(
+        params: JsonObject, config: ProviderConfig, images: Map<String, Attachment>,
+    ): GenerateRequest {
         val rawMessages = params["messages"] as? JsonArray
         val messages = if (rawMessages != null && rawMessages.isNotEmpty()) {
-            PluginAwarePromptEngine.parsePromptMessages(rawMessages)
+            PluginAwarePromptEngine.parsePromptMessages(rawMessages, available = images)
         } else {
             val prompt = params["prompt"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val system = params["system"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -1355,7 +1379,7 @@ private class ProviderBuiltinPlugin(
         }
         val maxTokens = params["maxTokens"]?.jsonPrimitive?.intOrNull ?: 2048
         val tailPrompt = params["tailPrompt"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        val attachments = PluginAwarePromptEngine.parseAttachments(params["attachments"] as? JsonArray)
+        val attachments = PluginAwarePromptEngine.parseAttachments(params["attachments"] as? JsonArray, images)
         val supplied = params["preset"] as? JsonObject
         val preset = GenerationPreset(
             id = supplied?.get("id")?.jsonPrimitive?.contentOrNull ?: "plugin-default",

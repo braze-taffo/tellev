@@ -124,7 +124,10 @@ internal fun LazyListScope.aboutSectionItems(
                     Text(stringResource(R.string.setabout_run_log))
                 }
                 if (showRunLog.value) {
-                    RunLogDialog(onDismiss = { showRunLog.value = false })
+                    val close = { showRunLog.value = false }
+                    app.tellev.feature.plugins.EmbeddedModule(
+                        app.tellev.core.plugin.PluginPlatformConstants.Services.LOG_UI, "settings/logs", close, dialog = true,
+                    ) { RunLogDialog(onDismiss = close) }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text(

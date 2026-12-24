@@ -8,6 +8,7 @@ import app.tellev.core.provider.ProviderCatalog
 import app.tellev.core.provider.ProviderConfigPersistence
 import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
+import app.tellev.feature.settings.MediaDirectory
 import app.tellev.feature.settings.SettingsUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ internal class ImageGenSettingsController(
     private val providerRegistry: ProviderRegistry,
     private val scope: CoroutineScope,
     private val stateFlow: MutableStateFlow<SettingsUiState>,
+    private val directory: MediaDirectory = MediaDirectory(),
 ) {
     fun selectImageEngine(engine: String) {
         stateFlow.update { it.copy(imageEngine = engine) }
@@ -47,13 +49,15 @@ internal class ImageGenSettingsController(
         scope.launch {
             stateFlow.update { it.copy(isTestingNovelAi = true, novelAiStatus = null, error = null) }
             try {
-                val adapter = providerRegistry.require(ProviderCatalog.NOVELAI_IMAGE)
-                val status = withContext(Dispatchers.IO) { adapter.checkStatus(config) }
+                val status = withContext(Dispatchers.IO) { directory.test(config, providerRegistry) }
                 stateFlow.update { current ->
                     current.copy(isTestingNovelAi = false,
                         novelAiStatus = status.takeIf { state.novelAiSettings == current.novelAiSettings &&
                             state.novelAiToken == current.novelAiToken && state.novelAiRelayToken == current.novelAiRelayToken })
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                stateFlow.update { it.copy(isTestingNovelAi = false) }
+                throw cancelled
             } catch (e: Exception) {
                 stateFlow.update {
                     it.copy(isTestingNovelAi = false, error = UiStrings.get(S.imgctl_novelai_test_failed, e.message))

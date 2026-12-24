@@ -31,8 +31,21 @@ internal class SettingsDataCapabilities(
     private val mediaChanged: suspend (MediaGenSettings) -> Unit,
 ) {
     private val edits = Mutex()
+    private val profiles = MediaProfileActions(media, mediaChanged)
 
-    suspend fun call(p: JsonObject, checkAccess: () -> Unit): JsonObject = edits.withLock {
+    suspend fun call(
+        p: JsonObject, directory: MediaDirectory = MediaDirectory(), checkAccess: () -> Unit,
+    ): JsonObject {
+        // Never hold an editor lock while waiting for another plugin. Profile commits use the
+        // store's own lock and compare the revision again after the directory responds.
+        if (p.action().startsWith("media.profile.")) {
+            checkAccess()
+            return profiles.call(p, directory, checkAccess)
+        }
+        return edit(p, checkAccess)
+    }
+
+    private suspend fun edit(p: JsonObject, checkAccess: () -> Unit): JsonObject = edits.withLock {
         checkAccess()
         when (p.action()) {
             "persona.list" -> {
@@ -158,6 +171,7 @@ internal class SettingsDataCapabilities(
 
     private fun MediaGenSettings.summary(engine: String) = buildJsonObject {
         put("engine", engine)
+        put("revision", profileRevision())
         put("enabled", enabled)
         put("activePresetName", activePreset()?.name.orEmpty())
         put("presets", JsonArray(presets.map { JsonPrimitive(it.name) }))

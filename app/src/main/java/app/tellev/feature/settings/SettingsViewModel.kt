@@ -1,7 +1,11 @@
 package app.tellev.feature.settings
 
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.capabilities.RoutedMediaGenerator
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginPlatformConstants.Events
+import app.tellev.core.media.MEDIA_TYPE_IMAGE
 import app.tellev.core.plugin.PluginPlatformConstants.Services
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -119,6 +123,7 @@ class SettingsViewModel(
     private val actingChain: List<String> = emptyList(),
 ) : ViewModel() {
 
+    internal val mediaDirectory = MediaDirectory(pluginHub, actingPluginId, actingChain)
     internal val access = SettingsAccess(pluginHub, actingPluginId, actingChain)
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
@@ -135,9 +140,11 @@ class SettingsViewModel(
         json = json,
         scope = viewModelScope,
         stateFlow = _uiState,
+        directory = { app.tellev.core.plugin.builtin.ModelDirectory(pluginHub, actingPluginId, actingChain) },
     )
 
     private val imageGenController = ImageGenSettingsController(
+        directory = mediaDirectory,
         secretStore = secretStore,
         providerRegistry = providerRegistry,
         scope = viewModelScope,
@@ -240,7 +247,7 @@ class SettingsViewModel(
                 val fields = if (access.providers) providerController.loadConfigFields(selectedId, customConfigs)
                     else app.tellev.feature.settings.controller.ConfigFields("", "", "", "", OpenAiCompatibilitySettings())
 
-                val mediaConfigured = access.media && mediaSettingsStore.load().comfyGenerationReady()
+                val mediaConfigured = access.media && mediaTestReady(MEDIA_TYPE_IMAGE, mediaSettingsStore.load().comfyGenerationReady())
                 val imageEngine = if (access.media) ProviderConfigPersistence.loadImageEngine(secretStore) else ProviderCatalog.COMFYUI
                 val novelAiSettings = if (access.media) ProviderConfigPersistence.loadNovelAiImageSettings(secretStore) else NovelAiImageSettings()
                 val novelAiToken = if (!access.media) "" else
@@ -312,7 +319,7 @@ class SettingsViewModel(
     fun updateCustomConfigName(name: String) { if (access.providers) providerController.updateCustomConfigName(name) }
     fun createCustomConfig() { if (access.providers) providerController.createCustomConfig() }
     fun deleteCustomConfig(rawId: String) { if (access.providers) providerController.deleteCustomConfig(rawId) }
-    fun testConnection() { if (access.providers && access.network) providerController.testConnection() }
+    fun testConnection() { if (access.providers) providerController.testConnection() }
     fun saveProviderConfig() { if (access.providers && access.network) providerController.saveProviderConfig() }
 
     // ── Image Generation Actions ──
@@ -322,7 +329,7 @@ class SettingsViewModel(
         if (!access.media) return
         viewModelScope.launch {
             val configured = runCatching { mediaSettingsStore.load().comfyGenerationReady() }.getOrDefault(false)
-            _uiState.update { it.copy(mediaConfigured = configured) }
+            _uiState.update { it.copy(mediaConfigured = mediaTestReady(MEDIA_TYPE_IMAGE, configured)) }
         }
     }
 
@@ -337,12 +344,18 @@ class SettingsViewModel(
 
     /** Shared one-shot engine; poster extraction uses the Android first-frame decoder. */
     private val mediaRunner by lazy {
-        MediaGenerationRunner(
-            dataStore = dataStore,
-            providerRegistry = providerRegistry,
-            secretStore = secretStore,
-            settingsStore = mediaSettingsStore,
-            posterExtractor = AndroidMediaPosterExtractor,
+        val native =
+            MediaGenerationRunner(
+                dataStore = dataStore,
+                providerRegistry = providerRegistry,
+                secretStore = secretStore,
+                settingsStore = mediaSettingsStore,
+                posterExtractor = AndroidMediaPosterExtractor,
+            )
+        RoutedMediaGenerator(
+            pluginHub, actingPluginId, dataStore.layout, native,
+            upstream = PluginCallContext(actingPluginId, Services.SETTINGS_UI, callerChain = actingChain, timeoutMs = 300_000L),
+            poster = AndroidMediaPosterExtractor,
         )
     }
     private val mediaStore by lazy { MediaGenerationStore(dataStore.layout) }
@@ -367,10 +380,14 @@ class SettingsViewModel(
      * tags and no cooldown bookkeeping (plugin runTestGenerate). The record lands in a
      * per-preset media store so the chat gallery picks it up via readAll.
      */
+    internal fun mediaTestReady(mediaType: String, configured: Boolean) =
+        access.media && mediaRunner.ready(mediaType, configured)
+
     fun runMediaTest(prompt: String, mediaType: String) {
         if (!access.media) return
         val trimmed = prompt.trim()
         if (trimmed.isBlank() || _mediaTestRun.value?.running == true) return
+        val route = mediaRunner.selection(mediaType)
         _mediaTestRun.value = MediaTestRun(mediaType, running = true, startedAtMillis = System.currentTimeMillis(), record = null)
         viewModelScope.launch {
             val settings = runCatching { mediaSettingsStore.load() }.getOrNull()
@@ -393,7 +410,7 @@ class SettingsViewModel(
                 createdAtMillis = System.currentTimeMillis(),
             )
             try {
-                val output = mediaRunner.generate(trimmed, mediaType)
+                val output = mediaRunner.generate("media-test", trimmed, mediaType, route = route)
                 val done = record.copy(
                     status = MediaGenStatus.DONE,
                     finalPrompt = output.finalPrompt,
@@ -404,6 +421,7 @@ class SettingsViewModel(
                     posterPath = output.posterPath,
                 )
                 withContext(Dispatchers.IO) { mediaStore.upsert(done) }
+                pluginHub?.postHostEvent(Events.MEDIA_LIBRARY_CHANGED, buildJsonObject { put("source", "media-test") })
                 _mediaTestRun.value = MediaTestRun(mediaType, false, 0L, done)
             } catch (e: CancellationException) {
                 throw e

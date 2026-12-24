@@ -1,5 +1,6 @@
 package app.tellev.feature.chat
 
+import app.tellev.core.model.withRegeneratedSwipe
 import app.tellev.core.extension.ExtensionHost
 import app.tellev.core.extension.StEventCatalog
 import app.tellev.core.i18n.S
@@ -19,6 +20,7 @@ import app.tellev.core.plugin.PluginHub
 import app.tellev.core.plugin.PluginPlatformConstants.Events
 import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
 import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
+import app.tellev.core.plugin.builtin.processForChat
 import app.tellev.core.plugin.postMessageEvent
 import app.tellev.core.plugin.processMessageText
 import app.tellev.core.plugin.PluginPlatformConstants
@@ -224,8 +226,8 @@ internal class ChatGenerationCoordinator(
                     val prepared = pluginHub.processMessageText(
                         PipelineStages.MESSAGE_BEFORE_SEND, messageText, session.id, inputId, role, isEdit = regexIsEdit,
                     )
-                    promptEngine.processChatText(
-                        prepared, messageRole, character, preset,
+                    promptEngine.processForChat(
+                        "input", session.id, prepared, messageRole, character, preset,
                         ChatTextProcessing.context(character, initializedSession, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
                             worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, state.currentSession)),
                         isEdit = regexIsEdit,
@@ -500,7 +502,7 @@ internal class ChatGenerationCoordinator(
                             val rawFinalText = chunk.text
                             val parts = MessageReasoning.fromResponse(rawFinalText, chunk.reasoning)
                             val finalBase = uiState.value.currentSession?.takeIf { it.id == updatedSession.id } ?: updatedSession
-                            val processedFinal = withContext(Dispatchers.Default) { promptEngine.processChatText(parts.body, MessageRole.Character, character, preset,
+                            val processedFinal = withContext(Dispatchers.Default) { promptEngine.processForChat("reply", session.id, parts.body, MessageRole.Character, character, preset,
                                 ChatTextProcessing.context(character, finalBase, runtime.persona?.name ?: "User", runtime.persona, runtimeState.globalRegexScripts,
                                     worldBooks = ChatTavernStorage.activeWorldBooks(runtime.activeWorldBooks, runtime.worldBooks, character, finalBase)),
                                 expandMacros = false) }

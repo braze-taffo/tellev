@@ -134,7 +134,7 @@ class SecondAuditTest {
             sharedMediaSettingsStore = mediaSettings,
             memoryService = memoryService,
             wechatStore = wechatStore,
-            wechatComms = wechatComms,
+            phoneClient = { wechatComms },
             onWechatPluginActiveChanged = { active -> wechatPluginActive.set(active) },
         )
         return FullPlatformFixture(root, dataStore, liveChatState, manager, wechatPluginActive)

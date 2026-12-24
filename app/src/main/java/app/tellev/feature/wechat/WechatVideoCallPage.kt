@@ -480,6 +480,7 @@ private fun CallPage(
                         "image/jpeg" -> "jpg"
                         "image/webp" -> "webp"
                         "image/gif" -> "gif"
+                        "image/avif" -> "avif"
                         "image/heic", "image/heif" -> "heic"
                         else -> "png"
                     }
@@ -2045,6 +2046,7 @@ private fun CallBubble(
     val voiceKey = "wx-call-${msg.id}"
     val speakText = remember(msg.text) { TtsTextCleaner.speechText(msg.text) }
     // 通话台词只给联系人发的话加语音入口（「我」的不加）；括号里的动作描写不进 TTS 入参。
+    val voiceCaller = LocalWechatVoiceCaller.current
     val mayUseVoice = LocalWechatVoiceAccess.current
     val voice = contact?.ttsVoice.orEmpty().takeIf {
         !mine && it.isNotBlank() && speakText.isNotBlank() && mayUseVoice() && ttsSettings.isReady()
@@ -2055,6 +2057,7 @@ private fun CallBubble(
     // 已生成进缓存（可立即播放）vs 还没生成：静态图标区分。
     val ready = remember(cacheRevision, ttsSettings, voice, msg.text, contact?.ttsCfg, contact?.ttsTimesteps, contact?.ttsEmotion) {
         voice != null && graph.ttsRuntime.isCached(
+            context = voiceCaller,
             voice = voice,
             rawText = msg.text,
             cfgValue = contact?.ttsCfg,
@@ -2165,6 +2168,7 @@ private fun CallBubble(
                                 synthesize = {
                                     check(mayUseVoice())
                                     graph.ttsRuntime.synthesizeInteractive(
+                                        context = voiceCaller,
                                         key = voiceKey,
                                         voice = voice,
                                         rawText = msg.text,
@@ -3707,7 +3711,7 @@ private fun clampedMiniDrag(offset: Offset, nodeSize: IntSize, maxW: Float, maxH
 @Composable
 internal fun WechatIncomingCallHost(
     viewModel: WechatViewModel,
-    onOpenWechat: () -> Unit,
+    answer: (Boolean) -> Unit,
 ) {
     val data by viewModel.data.collectAsState()
     val dialing by viewModel.dialingChatId.collectAsState()
@@ -3716,7 +3720,7 @@ internal fun WechatIncomingCallHost(
     // 正在拨打时先不盖；通话中照常弹——接听会先结束当前通话（§1.5 修订）。
     if (dialing != null) return
     val graph = LocalTellevGraph.current
-    val accent by graph.themeAccentFlow.collectAsState()
+    val accent = app.tellev.ui.theme.LocalThemeAccent.current
     val appDark = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
     val palette = resolveWxPalette(settings.wxTheme, appDark, accent)
     val dataRoot = remember { graph.dataStore.layout.root.toFile() }
@@ -3726,11 +3730,8 @@ internal fun WechatIncomingCallHost(
             data = data,
             chat = null,
             dataRoot = dataRoot,
-            onAccept = {
-                viewModel.acceptIncomingCall()
-                onOpenWechat()
-            },
-            onDecline = { viewModel.declineIncomingCall() },
+            onAccept = { answer(true) },
+            onDecline = { answer(false) },
         )
     }
 }

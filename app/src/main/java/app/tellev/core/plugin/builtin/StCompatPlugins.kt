@@ -4,6 +4,8 @@ import app.tellev.core.extension.ExtensionEvent
 import app.tellev.core.extension.ExtensionHandle
 import app.tellev.core.extension.ExtensionHost
 import app.tellev.core.extension.ExtensionManifest
+import app.tellev.core.extension.ScriptGlobals
+import app.tellev.core.plugin.PluginPlatformConstants.Services
 import app.tellev.core.extension.ScriptLoadFailed
 import app.tellev.core.extension.SlashCommandInput
 import app.tellev.core.extension.SlashCommandResult
@@ -126,8 +128,10 @@ class StCompatPlugins(
                     official = true,
                     category = "compat",
                     provides = listOf(service),
+                    optional = if (service == COMPAT_ST) listOf(Services.VARIABLES_GET, Services.VARIABLES_SET) else emptyList(),
                     permissions = listOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE,
-                        PluginPermission.PROMPT_MODIFY, PluginPermission.CHARACTER_READ, PluginPermission.STORAGE),
+                        PluginPermission.PROMPT_MODIFY, PluginPermission.CHARACTER_READ, PluginPermission.STORAGE,
+                        PluginPermission.SERVICE_CALL),
                 )
 
                 override suspend fun activate(hub: PluginHub) {
@@ -148,7 +152,9 @@ class StCompatPlugins(
                             }
                             "script" -> {
                                 check(service == COMPAT_ST)
-                                Json.encodeToJsonElement(raw.executeStScript(params.getValue("script").jsonPrimitive.content))
+                                withContext(ScriptGlobals(hub, manifest.id, ctx)) {
+                                    Json.encodeToJsonElement(raw.executeStScript(params.getValue("script").jsonPrimitive.content))
+                                }
                             }
                             "slash" -> {
                                 check(service == COMPAT_ST)

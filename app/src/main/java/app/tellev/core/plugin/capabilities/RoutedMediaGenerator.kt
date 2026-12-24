@@ -82,7 +82,7 @@ internal class RoutedMediaGenerator(
         if (route == null || selection(mediaType) != route) unavailable()
         if (hub == null) return block()
         hub.permissionStore.requireCallChainPermission(caller, upstream?.callerChain.orEmpty(), PluginPermission.MEDIA)
-        if (route.builtIn) hub.requireNativeRoute(caller, route.service, route.provider)
+        if (route.builtIn) hub.requireNativeRoute(caller, route.service, route.provider, upstream?.callerChain.orEmpty())
         return supervisorScope {
             val task = async(start = CoroutineStart.LAZY) { block() }
             val watch = launch(start = CoroutineStart.UNDISPATCHED) {

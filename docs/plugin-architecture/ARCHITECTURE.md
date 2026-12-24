@@ -27,25 +27,18 @@
 └────────────────────────────────────────────────────────┘
 ```
 
-## 3. 独立 JS 运行时选型（逻辑与 UI 分离）
+## 3. JS 运行时与验证方式
 
-| 评估项 | QuickJS (`io.github.dokar3:quickjs-kt`) | `androidx.javascriptengine` | Headless WebView |
-| --- | --- | --- | --- |
-| 双向异步回调（RPC / Stream / 事件） | 原生支持 Coroutines 双向绑定 | 受限于单向 `evaluate` / 较新 WebView MessagePort | 需主线程调度 + 字符串桥接 |
-| 内存占用（单插件） | ~1–2 MB | 进程外沙箱（并发实例受限） | 30–80 MB |
-| 冷启动耗时 | < 10 ms | 50–150 ms | 150–400 ms |
-| 页面关闭后后台运行 | 极轻量常驻 / 按需唤醒 | 依赖系统 WebView 服务版本 | 内存压力极大 |
-| JVM 单元测试可运行性 | 原生支持 JVM 真实跑 JS 插件 | 不支持 JVM | 不支持 JVM |
-| 许可证兼容性 | Apache-2.0 + MIT（兼容 AGPL-3.0） | Apache-2.0 | 系统组件 |
-
-**结论**：采用 **QuickJS (`quickjs-kt`) 作为独立 JS 逻辑运行环境**，负责执行所有插件的 `main.js`（服务提供、事件监听、处理管线、后台任务）。通过 `PluginJsRuntime` 接口抽象引擎细节，保证未来可平滑替换或升级。
+- Android 由 [AndroidQuickJsEngineProvider](../../app/src/main/java/app/tellev/core/plugin/PluginJsRuntime.kt) 使用 `wang.harlon.quickjs:wrapper-android` 执行 `main.js`。默认每个 JS 引擎限制为 32 MiB 内存和 1 MiB 栈。WebView 单独负责 HTML 页面。
+- 服务、事件与流式回调用 `PluginHub` 传递。一个插件上同时有多个异步请求时，各自携带上游调用链、会话和授权范围。插件退出或用户撤权会清理未完成的任务。
+- JVM 测试通过 `JsEngineProvider` 使用 `io.github.dokar3:quickjs-kt-jvm`。测试包还会在 Android 运行时实际安装插件，对照真实页面、授权和存档。两种运行记录见[第八轮验收](ROUND8-FIX-REPORT.md)。
 
 ## 4. 混合 UI 架构方案 C
 
 1. **宿主共享公共壳层（声明式原生插槽）**：
-   - 插件在清单或运行时通过 `ctx.ui.register(slot, descriptor)` 向公共插槽注册按钮、菜单项、导航入口、设置项、状态条、通知横幅与页面入口。
-   - 插槽包括：`app.navigation`、`app.settings`、`app.overlay`、`chat.header`、`chat.message.before`、`chat.message.after`、`chat.message.menu`、`chat.input.top`、`chat.input.tools`、`chat.background`、`character.detail`，同时允许任意插件声明新的自定义插槽。
-   - 宿主 Compose 层统一渲染并附带插件来源归属，绝不在消息列表中为每条消息创建独立 WebView。
+   - 插件在清单或运行时通过 `ctx.ui.register(descriptor)` 向公共插槽注册按钮、菜单项、导航入口、设置项、状态条、通知横幅与页面入口。
+   - 插槽包括：`app.navigation`、`app.settings`、`app.overlay`、`chat.header`、`chat.message.before`、`chat.message.after`、`chat.message.menu`、`chat.input.top`、`chat.input.tools`、`chat.background`、`character.detail`。在原生界面添加入口时请从这 11 个位置中选择。插件自有 HTML 页可以自行布局。
+   - 宿主用 Compose 渲染入口，并显示插件来源。声明 `widget` 后，用户可点击打开插件的 WebView 组件。具体规则见[界面手册](../../skills/tellev-plugin-developer/references/ui.md)。
 2. **复杂插件独立按需 WebView**：
    - 声明 `"ui": "ui/index.html"` 的插件可拥有完全自定义的 HTML/CSS/JS（支持任意前端框架）交互界面。
    - 每个页面加载在独立隔离的虚拟 HTTPS 源 `https://p-<sha256(pluginId)>.plugins.tellev.local/` 下，由宿主按白名单拦截仅提供插件包内静态资产，严禁越权访问本地文件或外部任意导航。
@@ -63,10 +56,17 @@
    - 连接解析优先级：`consumerPluginId` 专属覆盖绑定 → 全局服务绑定 → 默认可用且健康提供者（官方优先度可被用户随时覆盖）。
 2. **RPC（请求/响应）**：携带调用方插件 ID、超时控制、Kotlin 协程取消传播与权限校验。
 3. **Pub/Sub（事件发布/订阅）**：单监听器异常隔离、防重复注册、插件卸载/禁用时自动清理。
-4. **Stream（流式数据）**：基于 Kotlin `Flow<PluginStreamChunk>`，支持增量 `delta` / `progress` / `meta` / `done` / `error` 与主动取消。
+4. **Stream（流式数据）**：基于 Kotlin `Flow<PluginStreamChunk>`，支持增量 `delta` / `reasoning` / `progress` / `meta` / `done` / `error` 与主动取消。
 5. **Pipeline（有序处理管线）**：支持 `prompt.before_build`、`prompt.worldbook`、`prompt.memory`、`prompt.after_build`、`prompt.tail`、`message.before_send`、`message.after_receive`、`message.render`、`regex.apply` 等明确阶段，按 `priority` 确定性执行，并支持用户调整排序。
 6. **ContentRegionRegistry（通用内容归属）**：插件声明独占或非独占内容块（如 `<wechat>`、`<moments>`、`[image]`、`<inventory>`），媒体扫描、渲染等消费者通过中枢查询排除区间，消除业务间硬编码依赖。
 7. **可逆副作用账本（DisposableScope）**：借鉴 Cordis 模型，每个插件注册的所有服务、流、监听、管线、插槽、内容区、资源句柄与协程均绑定在其作用域，禁用或卸载时原子撤销。
+
+### 第八轮的业务调用
+
+1. `PluginHub` 按消费方专属连接、全局连接和合适的默认实现解析服务。已指定的写入或生成服务失效时停止操作。页面允许回到已授权的内置页面，避免加载用户没有选择的其他页面。提示词引擎在撤销替换权时沿用已有的官方回退规则。
+2. 原生模块通过 `registerModule` 独立注册。同步按钮、实时 UI 状态和带本地资源的请求可以保留 Kotlin 类型，在解析提供者、检查调用者和目标授权以后执行。切换成外部提供者时经 `call`、`stream` 或 `ModulePage` 分发。自动同步、定时分析和正文联动也要使用相同选择。
+3. `host.*` 提供共享存档、权限审查、设备和兼容能力。替换业务使用 `provides` 声明服务，操作公用记录时调用受控接口。例子是 `social.wechat.wallet` 提供交易逻辑，`host.wechat` 提供按剧情隔离的文档。用户可以独立选择钱包服务和手机页。
+4. 原生业务实现随 APK 编译，外部 JS 在独立运行时和 WebView 执行。能否互换应以公开操作、可见入口、授权撤销及切换回原实现后数据能否继续使用为准。服务清单只用于发现。已验证范围见[第八轮报告](ROUND8-FIX-REPORT.md)。
 
 ## 6. 故障恢复机制
 

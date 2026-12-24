@@ -16,11 +16,13 @@ object PluginPlatformConstants {
 
     /** 标准核心服务名约定 */
     object Services {
+        const val HOST_APP = "host.app"
         const val HOST_SETTINGS = "host.settings"
         const val HOST_CREATION = "host.creation"
         const val HOST_LIBRARY = "host.library"
         const val HOST_CONVERSATION = "host.conversation"
         const val HOST_WECHAT = "host.wechat"
+        const val HOST_GALLERY = "host.gallery"
         const val HOST_PANEL = "host.panel"
         const val HOST_RESOURCES = "host.resources"
         const val HOST_NETWORK = "host.network"
@@ -28,6 +30,33 @@ object PluginPlatformConstants {
         const val HOST_CLIPBOARD = "host.clipboard"
         const val HOST_AUDIO = "host.audio"
         const val HOST_COMPAT = "host.compat"
+        const val HOST_EXTENSIONS = "host.extensions"
+        const val APP_TABS = "app.tabs"
+        const val APP_STARTUP = "app.startup"
+        const val APP_GUIDE_UI = "app.guide.ui"
+        const val APP_UPDATE_CHECK = "app.update.check"
+        const val CHARACTER_UI = "character.ui"
+        const val WORLDBOOK_UI = "worldbook.ui"
+        const val EXTENSIONS_UI = "extensions.ui"
+        const val EXTENSIONS_MANAGE = "extensions.manage"
+        const val CHAT_PICKER_UI = "chat.picker.ui"
+        const val CHAT_TEXT = "chat.text.process"
+        const val CHAT_GESTURE = "chat.gesture"
+        const val CARD_LAYOUT = "chat.card.layout"
+        const val MEDIA_LIBRARY_UI = "media.library.ui"
+        const val LOG_UI = "settings.logs.ui"
+        const val WECHAT_STORY = "social.wechat.story"
+        const val WECHAT_CLOCK = "social.wechat.clock"
+        const val WECHAT_AVATAR = "social.wechat.avatar"
+        const val WECHAT_WALLET = "social.wechat.wallet"
+        const val WECHAT_RELATIONSHIP = "social.wechat.relationship"
+        const val WECHAT_CALL = "social.wechat.call"
+        const val WECHAT_BANNER_UI = "social.wechat.banner.ui"
+        const val WECHAT_INCOMING_UI = "social.wechat.incoming.ui"
+        const val WECHAT_PROXY = "social.wechat.proxy"
+        const val WECHAT_CHAT = "social.wechat.chat"
+        const val MEDIA_LIBRARY = "media.library"
+        const val AUDIO_TTS = "audio.tts"
         const val WECHAT_UI = "social.wechat.ui"
         const val SETTINGS_UI = "settings.ui"
         const val SETTINGS_READ = "settings.read"
@@ -51,6 +80,8 @@ object PluginPlatformConstants {
         const val LLM_MODELS = "llm.models"
         const val IMAGE_GENERATE = "image.generate"
         const val MEDIA_GENERATE = "media.generate"
+        const val MEDIA_CONNECT = "media.connect"
+        const val MEMORY_EMBED = "memory.embed"
         const val MEMORY_RETRIEVE = "memory.retrieve"
         const val MEMORY_RECORD = "memory.record"
         const val MEMORY_STATUS = "memory.status"
@@ -83,13 +114,20 @@ object PluginPlatformConstants {
         const val PLUGIN_INSTALLED = "plugin.installed"
         const val PLUGIN_UNINSTALLED = "plugin.uninstalled"
         const val CONFIG_CHANGED = "config.changed"
+        const val WECHAT_CHANGED = "social.wechat.changed"
+        const val WECHAT_WALLET_CHANGED = "social.wechat.wallet.changed"
+        const val WECHAT_RELATIONSHIP_CHANGED = "social.wechat.relationship.changed"
+        const val WECHAT_CALL_CHANGED = "social.wechat.call.changed"
+        const val MEDIA_LIBRARY_CHANGED = "media.library.changed"
+        const val AUDIO_TTS_CHANGED = "audio.tts.changed"
         const val UI_NOTIFICATION = "ui.notification"
 
         internal val chat = setOf(
             CHAT_MESSAGE_SAVED, CHAT_MESSAGE_EDITED, CHAT_MESSAGE_DELETED, CHAT_SESSION_CHANGED, CHAT_SESSION_DELETED,
             GENERATION_STARTED, GENERATION_DELTA, GENERATION_ENDED,
         )
-        internal val hostOnly = chat + setOf(CHARACTER_CHANGED, PLUGIN_ENABLED, PLUGIN_DISABLED,
+        internal val phone = setOf(WECHAT_CHANGED, WECHAT_WALLET_CHANGED, WECHAT_RELATIONSHIP_CHANGED, WECHAT_CALL_CHANGED)
+        internal val hostOnly = chat + phone + setOf(MEDIA_LIBRARY_CHANGED, AUDIO_TTS_CHANGED, CHARACTER_CHANGED, PLUGIN_ENABLED, PLUGIN_DISABLED,
             PLUGIN_INSTALLED, PLUGIN_UNINSTALLED, UI_NOTIFICATION)
     }
 
@@ -191,6 +229,8 @@ data class PluginCallContext(
     val timeoutMs: Long = 30_000L,
     // Kept in process. Never serialize provider settings or opaque preset data to JS.
     internal val generationRequest: app.tellev.core.provider.GenerateRequest? = null,
+    /** Valid only during the handling of this one routed phone command. */
+    val callToken: String? = null,
     /** Bound to one invocation. No progress is broadcast to other plugins or sessions. */
     val reportProgress: ((String) -> Unit)? = null,
 )
@@ -297,6 +337,7 @@ data class RegisteredServiceInfo(
     val streaming: Boolean,
     val eligible: Boolean = true,
     val description: String = "",
+    @kotlinx.serialization.Transient val missingPermissions: List<PluginPermission> = emptyList(),
 )
 
 /**

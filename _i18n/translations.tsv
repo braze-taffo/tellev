@@ -2262,7 +2262,6 @@ plugins_install_failed	Install failed: %1$s	導入に失敗しました：%1$s	�
 plugins_toggle_failed	Toggle failed: %1$s	切り替えに失敗しました：%1$s	전환 실패: %1$s
 plugins_conn_global_updated	Updated default provider for "%1$s"	サービス「%1$s」の既定プロバイダーを更新しました	서비스 '%1$s'의 기본 제공자를 변경했습니다
 plugins_conn_consumer_updated	Bound "%2$s" specifically for %1$s	%1$s 専用にサービス「%2$s」を割り当てました	%1$s 전용으로 서비스 '%2$s'를 연결했습니다
-plugins_conn_needs_replace_perm	Binding saved, but %1$s lacks the "Replace existing services" permission. Grant it in Permissions to activate.	接続を保存しましたが、%1$s に「既存サービスの置換」権限がありません。権限タブで許可してください。	연결을 저장했지만 %1$s에 '기존 서비스 교체' 권한이 없습니다. 권한 탭에서 허용해 주세요.
 plugins_profile_switched	Switched plugin profile	プロファイルを切り替えました	플러그인 프로필을 전환했습니다
 plugins_profile_exported	Copied redacted profile JSON (no API keys or chat data)	機密情報を除いた設定 JSON をコピーしました（キー・チャット履歴なし）	민감 정보가 제외된 프로필 JSON을 복사했습니다 (API 키·채팅 데이터 제외)
 plugins_profile_reset_backup	Restored official defaults (previous profile backed up)	公式の既定設定を復元しました（旧設定をバックアップ済み）	공식 기본 설정을 복원했습니다 (이전 설정 백업됨)
@@ -2291,11 +2290,11 @@ plugins_advanced_meta	ID: %1$s · v%2$s · State: %3$s · Load %4$dms	ID: %1$s �
 plugins_provides_chip	Provides: %1$s	提供: %1$s	제공: %1$s
 plugins_open_page	Open Page	ページを開く	페이지 열기
 plugins_uninstall	Uninstall	削除	제거
-plugins_connections_hint	Switch providers for any service (home shell, chat UI, prompt engine, memory, quick reply, or LLM), or bind separate providers per consumer.	主画面・チャット UI・プロンプト・記憶・クイック返信・モデルの提供元を自由に切替でき、利用者ごとの個別指定も可能です。	홈 화면, 채팅 UI, 프롬프트 엔진, 기억, 빠른 답장, 모델 제공자를 자유롭게 교체하고 소비자별 개별 연결도 지정할 수 있습니다.
+plugins_connections_hint	Set a default for everyone. You can override it for individual plugins such as chat and WeChat.	まず全体の既定値を選びます。チャットや WeChat など、プラグインごとに変更できます。	기본 플러그인을 선택한 후 채팅이나 위챗 등에서 개별 설정할 수 있습니다.
 plugins_service_meta	Service: %1$s · Providers: %2$d	サービス：%1$s · 提供元 %2$d 件	서비스: %1$s · 제공자 %2$d개
-plugins_auto_select	Auto (Default)	自動選択（既定）	자동 선택 (기본)
+plugins_auto_select	Automatic	自動選択	자동 선택
 plugins_global_default	Global default: %1$s	全体既定：%1$s	전역 기본값: %1$s
-plugins_consumer_binding	Per-consumer binding:	利用者ごとの個別割り当て：	소비자별 개별 연결:
+plugins_consumer_binding	Choose separately for each plugin	プラグインごとに選択	플러그인별 설정
 plugins_follow_global	Follow global	全体設定に従う	전역 설정 따름
 plugins_profile_save_as	Save Profile As	現在の構成を保存	현재 구성 저장
 plugins_profile_export	Export Redacted	設定をエクスポート	민감정보 제외 내보내기
@@ -2314,6 +2313,8 @@ plugins_service_prompt_build	Prompt Engine (prompt.build)	プロンプトエン�
 plugins_service_llm_generate	LLM Text Generation (llm.generate)	LLM テキスト生成 (llm.generate)	LLM 텍스트 생성 (llm.generate)
 plugins_service_image_generate	Image & Media Generation (image.generate)	画像・メディア生成 (image.generate)	이미지·미디어 생성 (image.generate)
 plugins_service_quick_reply	Quick Reply (quickreply.list)	クイック返信 (quickreply.list)	빠른 답장 (quickreply.list)
+plugins_service_media_connect	Image connections and model lists (media.connect)	画像生成の接続とモデル一覧 (media.connect)	이미지 생성 연결 및 모델 목록 (media.connect)
+plugins_service_memory_embed	Memory embeddings (memory.embed)	長期記憶のベクトル化 (memory.embed)	장기 기억 벡터 변환 (memory.embed)
 plugins_service_memory_retrieve	Long-Term Memory Retrieval (memory.retrieve)	長期記憶の検索 (memory.retrieve)	장기 기억 검색 (memory.retrieve)
 plugins_service_memory_record	Long-Term Memory Recording (memory.record)	長期記憶の記録 (memory.record)	장기 기억 기록 (memory.record)
 plugins_perm_character_read	Read active character info	現在のキャラクター情報を読み取る	현재 캐릭터 정보 읽기
@@ -2400,3 +2401,50 @@ plugins_allow_once	Allow once	今回のみ許可	이번만 허용
 plugins_grant_restore_intro	Only missing permissions for enabled built-in plugins are shown. Existing grants stay unchanged. Allow the home plugin to replace services to restore the home screen.	有効な内蔵プラグインの未許可の権限のみ表示します。既存の許可は変わりません。ホームを復元するにはホームプラグインのサービス置換を許可してください。	사용 중인 기본 플러그인에 없는 권한만 표시합니다. 기존 허용 항목은 유지됩니다. 홈 화면을 복구하려면 홈 플러그인의 서비스 교체를 허용하세요.
 plugins_grant_review_again	Review built-in plugin permissions	内蔵プラグインの権限を再選択	기본 플러그인 권한 다시 선택
 plugins_section_permissions	Some settings are hidden. Choose which actions to allow for %1$s in the plugin manager.	一部の設定は非表示です。プラグイン管理で %1$s に許可する操作を選択できます。	일부 설정은 숨겨져 있습니다. 플러그인 관리에서 %1$s에 허용할 작업을 선택하세요.
+plugins_slot_app_navigation	Bottom navigation	下部ナビゲーション	하단 탐색
+plugins_chat_text	Text processing before saving	保存前のメッセージ処理	저장 전 메시지 처리
+plugins_send_gesture	Long-press send	送信ボタンの長押し	전송 버튼 길게 누르기
+plugins_card_layout	Embedded card layout	埋め込みカードのレイアウト	삽입 카드 레이아웃
+plugins_phone_banner	WeChat message banners	WeChat メッセージバナー	위챗 메시지 배너
+plugins_phone_incoming	WeChat incoming calls	WeChat 着信画面	위챗 수신 화면
+plugins_phone_status	WeChat session status	WeChat セッション状態	위챗 세션 상태
+plugins_phone_sync	WeChat story sync	WeChat 本文同期	위챗 본문 동기화
+plugins_phone_chat	WeChat replies and Moments	WeChat 返信とモーメンツ	위챗 답장 및 모멘트
+plugins_phone_story	WeChat story context	WeChat 本文コンテキスト	위챗 본문 컨텍스트
+plugins_phone_wallet	WeChat wallet	WeChat ウォレット	위챗 지갑
+plugins_phone_proxy	WeChat AI replies for you	WeChat AI 代理返信	위챗 AI 대신 답장
+plugins_phone_analysis	WeChat relationship progress	WeChat 関係の進捗	위챗 관계 진행도
+plugins_phone_calls	WeChat video calls	WeChat ビデオ通話	위챗 영상 통화
+plugins_conn_search	Search by service, ID or provider	サービス名・ID・提供元で検索	서비스, ID 또는 제공자로 검색
+plugins_conn_empty	No matching services	一致するサービスはありません	일치하는 서비스가 없습니다
+plugins_conn_clear	Clear search	検索をクリア	검색 지우기
+plugins_conn_missing	Permissions needed · %1$s	必要な権限 · %1$s	필요한 권한 · %1$s
+plugins_conn_check	Review permissions	権限を確認	권한 확인
+plugins_conn_unavailable	Choice saved. Check the permissions and status of %1$s.	設定を保存しました。%1$s の権限と有効状態を確認してください。	선택을 저장했습니다. %1$s의 권한과 사용 상태를 확인하세요.
+plugins_service_startup	Startup content	起動時の表示内容	시작 시 표시할 내용
+plugins_service_guides	Guides and notices	ガイドとお知らせの画面	안내 및 공지 화면
+plugins_service_character_ui	Character library and editor	キャラクター一覧と編集	캐릭터 목록 및 편집
+plugins_service_world_ui	World books and entry editor	世界書と項目の編集	월드북 및 항목 편집
+plugins_service_extensions_ui	Extensions page	拡張機能の画面	확장 기능 화면
+plugins_service_extensions_manage	Extension management and regex editing	拡張機能の管理と正規表現の編集	확장 기능 관리 및 정규식 편집
+plugins_service_picker	Chat character picker	チャットのキャラクター選択	채팅 캐릭터 선택
+plugins_service_gallery_ui	Media library page	メディアライブラリの画面	미디어 라이브러리 화면
+plugins_service_gallery	Media lookup and deletion	メディアの検索と削除	미디어 조회 및 삭제
+plugins_service_history	Read chat history	チャット履歴を取得	채팅 기록 읽기
+plugins_service_session	Current conversation	現在の会話を取得	현재 대화 조회
+plugins_service_send	Send a chat message	チャットメッセージを送信	채팅 메시지 전송
+plugins_service_character	Current character	現在のキャラクターを取得	현재 캐릭터 조회
+plugins_service_characters	List characters	キャラクター一覧を取得	캐릭터 목록 조회
+plugins_service_models	Model list and connection test	モデル一覧と接続テスト	모델 목록 및 연결 테스트
+plugins_service_generate_media	Generate images and video	画像と動画の生成	이미지 및 동영상 생성
+plugins_service_memory_status	Long-term memory status	長期記憶の状態	장기 기억 상태
+plugins_service_memory_manage	Manage long-term memory	長期記憶の管理	장기 기억 관리
+plugins_service_save_reply	Save quick replies	クイック返信を保存	빠른 답장 저장
+plugins_service_run_reply	Run quick replies	クイック返信を実行	빠른 답장 실행
+plugins_service_books	List world books	世界書一覧を取得	월드북 목록 조회
+plugins_service_presets	List presets	プリセット一覧を取得	프리셋 목록 조회
+plugins_service_theme	Current theme	現在のテーマを取得	현재 테마 조회
+plugins_service_get_variable	Read global variables	グローバル変数を取得	전역 변수 읽기
+plugins_service_set_variable	Write global variables	グローバル変数を保存	전역 변수 쓰기
+plugins_phone_clock	WeChat story time	WeChat の物語時刻	위챗 이야기 시간
+plugins_phone_avatar	WeChat avatar generation	WeChat のアイコン生成	위챗 프로필 사진 생성

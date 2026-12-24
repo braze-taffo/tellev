@@ -5,6 +5,7 @@ import app.tellev.TellevGraph
 import app.tellev.core.extension.VariableStore
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginCallContext
 import app.tellev.core.plugin.postChatCommit
 import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.builtin.LiveChatStateBridge
@@ -29,35 +30,41 @@ internal fun registerLibraryCapabilities(graph: TellevGraph, context: Context) {
     LibraryCapabilities(
         graph.dataStore, CreationRepository(context.filesDir.resolve("ai-creation")), graph.liveChatState,
         (graph.macroEngine as? DefaultMacroEngine)?.variableStore, graph.apiRouter.externalChatWrites,
+        graph.sharedMemoryService,
     ).register(graph.pluginHub)
 }
 
 /** Use the same stores and the same permissions for direct, delegated and WebView calls. */
 internal class LibraryCapabilities(
-    store: StDataStore,
+    private val store: StDataStore,
     drafts: CreationRepository,
     live: LiveChatStateBridge,
     variables: VariableStore? = null,
     port: app.tellev.core.extension.ExternalChatWritePort? = null,
+    memory: app.tellev.core.memory.MemoryService? = null,
 ) {
     private val library = ContentLibrary(store)
     private val creation = DraftLibrary(store, drafts, library)
-    private val conversation = { hub: PluginHub -> ConversationLibrary(store, live, variables, port, hub::postChatCommit) }
+    private val conversation = { hub: PluginHub -> ConversationLibrary(store, live, variables, port, hub, hub::postChatCommit, memory) }
     private val edits = Mutex()
 
     fun register(hub: PluginHub) {
+        hub.chatImages = ChatImages(hub, store.layout.root)
         for ((name, capability) in listOf(
             "host.library" to library,
             "host.creation" to creation,
             "host.conversation" to conversation(hub),
         )) {
             hub.registerHostCapability(name, permissions = capability::permissions) { ctx, params ->
+                if (capability is ConversationLibrary && params["action"] == JsonPrimitive("apply")) {
+                    return@registerHostCapability capability.apply(ctx, params)
+                }
                 // A draft may publish into the same library another call is editing.
                 // Serialize the version check and commit across the three entry points.
                 edits.withLock {
                     currentCoroutineContext().ensureActive()
                     try {
-                        capability.perform(params, ctx.sessionId)
+                        capability.perform(params, ctx)
                     } catch (_: CreationRepository.RevisionConflict) {
                         conflict()
                     } catch (_: java.io.FileNotFoundException) {
@@ -73,7 +80,7 @@ internal class LibraryCapabilities(
 
 internal interface LibraryOperation {
     fun permissions(p: JsonObject): Set<PluginPermission>
-    suspend fun perform(p: JsonObject, sessionId: String?): JsonObject
+    suspend fun perform(p: JsonObject, ctx: PluginCallContext): JsonObject
 }
 
 internal fun invalid(field: String): Nothing = throw PluginException("INVALID_PARAMS", field)
@@ -111,8 +118,17 @@ internal fun JsonObject.checkRevision(actual: String, key: String = "revision") 
     if (string(key) != actual) conflict()
 }
 
-internal fun versionOf(value: JsonElement): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+private const val HEX = "0123456789abcdef"
+internal fun versionOf(value: JsonElement): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(value.toString().toByteArray())
+    return buildString(bytes.size * 2) {
+        for (byte in bytes) {
+            val b = byte.toInt() and 0xff
+            append(HEX[b ushr 4])
+            append(HEX[b and 15])
+        }
+    }
+}
 
 /** Credential-bearing ST fields and provider routing headers are never portable editing data. */
 private val credentialNames = setOf(

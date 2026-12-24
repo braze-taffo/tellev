@@ -1,5 +1,7 @@
 package app.tellev.feature.settings
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,7 +49,6 @@ import app.tellev.LocalTellevGraph
 import app.tellev.core.guide.GuideKind
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
-import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.model.GenerationPreset
 import app.tellev.core.model.Persona
 import app.tellev.core.model.PresetCategory
@@ -99,6 +100,9 @@ internal fun SettingsScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var settingsSection by rememberSaveable { mutableIntStateOf(0) }
+    val visiblePresets = if (settingsSection == 0 && access.presets &&
+        !providerDetailsOnly && !imageGenDetailsOnly && !ttsDetailsOnly
+    ) LibraryChoices.presets.visibleTo(access.actor, state.presets, access.ancestors) else emptyList()
     val context = LocalContext.current
     val versionUnknown = stringResource(R.string.setscreen_version_unknown)
     val versionName = remember(context, versionUnknown) {
@@ -133,9 +137,10 @@ internal fun SettingsScreen(
         chatImmersive = graph.chatImmersiveFlow.collectAsState().value,
     )
     val mediaGen = remember {
-        MediaGenEditState(MediaGenSettingsStore(graph.extensionSettingsStore, graph.secretStore)) {
+        MediaGenEditState(graph.sharedMediaSettingsStore, viewModel.mediaDirectory) {
             // 设置页保存即广播：聊天侧收集后补扫最新楼层，错误模式下 finalized 的楼层自愈。
             graph.mediaSettingsChanges.emit(it)
+            graph.pluginHub.postConfigChange(SettingsPlugin.ID, "media")
         }
     }
     val comfyAdapter = remember {
@@ -152,6 +157,9 @@ internal fun SettingsScreen(
             } catch (_: Exception) {
                 snackbarHostState.showSnackbar(context.getString(R.string.provctl_load_failed, "ComfyUI"))
             }
+        }
+        LaunchedEffect(mediaGen) {
+            graph.mediaSettingsChanges.collect { mediaGen.refresh(it) }
         }
         LaunchedEffect(mediaGen.settings) {
             if (mediaGen.settings != null) {
@@ -304,6 +312,9 @@ internal fun SettingsScreen(
                 if (ttsDetailsOnly) {
                     ttsDetailsItems(
                         runtime = graph.ttsRuntime,
+                        caller = app.tellev.core.plugin.PluginCallContext(
+                            access.actor, "audio.tts", callerChain = access.ancestors,
+                        ),
                         player = graph.ttsPlayer,
                         onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
                     )
@@ -390,7 +401,7 @@ internal fun SettingsScreen(
                     }
 
                     if (access.presets) presetSectionItems(
-                        state = state,
+                        state = state.copy(presets = visiblePresets),
                         selectedPresetCategory = selectedPresetCategory,
                         onSelectCategory = { selectedPresetCategory = it },
                         onImportClick = { if (access.files) presetImportLauncher.launch("*/*") else onManagePlugins() },

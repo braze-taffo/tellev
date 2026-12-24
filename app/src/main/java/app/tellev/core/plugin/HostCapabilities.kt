@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -61,7 +62,12 @@ internal class HostCapabilities(private val hub: PluginHub) {
         block: suspend (Operation, PluginCallContext, () -> Unit) -> T,
     ): T {
         val operation = operations[service] ?: throw PluginServiceNotFoundException(service, caller)
-        val hop = "${PluginPermissionStore.HOST_SYSTEM_CALLER}:$service"
+        // A sync/response service legitimately calls back into host.wechat to read or patch
+        // the same session. Distinguish its validated operation, while keeping true cycles bounded.
+        val action = if (service == PluginPlatformConstants.Services.HOST_WECHAT) {
+            (params["action"] as? JsonPrimitive)?.content?.takeIf { it.matches(Regex("[a-zA-Z.]{1,40}")) }
+        } else null
+        val hop = "${PluginPermissionStore.HOST_SYSTEM_CALLER}:$service" + action?.let { "#$it" }.orEmpty()
         if (hop in callChain || callChain.size >= 32) throw PluginCircularDependencyException(callChain + hop)
         val participants = (callerChain + caller).distinct().filterNot { it == PluginPermissionStore.HOST_SYSTEM_CALLER }
         val required = try {

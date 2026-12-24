@@ -1,0 +1,22 @@
+{
+  "id": "community.pocket",
+  "version": "1.0.0",
+  "minHostVersion": "1.7.3",
+  "name": "随身相册",
+  "description": "本地浏览正文图片与模拟微信媒体。支持悬浮相册、独立标签和媒体库页面，按需在插件连接里选择。",
+  "author": "Tellev Plugin Examples",
+  "main": "main.js",
+  "ui": "ui/index.html",
+  "category": "ui",
+  "lifecycle": "eager",
+  "provides": ["media.library.ui", "app.tabs"],
+  "optional": ["media.library", "host.resources"],
+  "permissions": ["service.call", "service.replace", "ui.register", "chat.read", "wechat.read", "media", "events"],
+  "listens": ["media.library.changed", "chat.session.changed"],
+  "uiContributions": [
+    {
+      "id": "pocket", "type": "widget", "slot": "app.overlay", "label": "悬浮相册",
+      "action": "open_ui", "target": "ui/index.html", "metadata": {"heightDp": 376}
+    }
+  ]
+}

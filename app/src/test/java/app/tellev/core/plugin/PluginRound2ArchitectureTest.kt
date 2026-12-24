@@ -119,10 +119,11 @@ class PluginRound2ArchitectureTest {
         wechatPluginActive: AtomicBoolean = AtomicBoolean(false),
         review: PluginGrantReview = TestPluginReview(),
         providerRegistry: ProviderRegistry = ProviderRegistry(emptyList()),
+        credentials: SecretStore? = null,
     ): FullPlatformFixture {
         val layout = StDirectoryLayout.fromRoot(root.resolve("st-data"))
         val dataStore = FileStDataStore(layout)
-        val secretStore = object : SecretStore {
+        val secretStore = credentials ?: object : SecretStore {
             private val map = linkedMapOf<String, String>()
             override suspend fun putSecret(id: String, value: String) { map[id] = value }
             override suspend fun readSecret(id: String): String? = map[id]
@@ -174,7 +175,7 @@ class PluginRound2ArchitectureTest {
             sharedMediaSettingsStore = mediaSettings,
             memoryService = memoryService,
             wechatStore = wechatStore,
-            wechatComms = wechatComms,
+            phoneClient = { wechatComms },
             onWechatPluginActiveChanged = { active -> wechatPluginActive.set(active) },
         )
         return FullPlatformFixture(root, dataStore, liveChatState, manager, wechatPluginActive, memoryService)

@@ -2,7 +2,9 @@ package app.tellev.core.plugin.builtin
 
 import app.tellev.core.model.TellevError
 import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.capabilities.withOfferedImages
 import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginPlatformConstants
 import app.tellev.core.provider.GenerateChunk
 import app.tellev.core.provider.GenerateRequest
@@ -68,16 +70,23 @@ object PluginAwareLlmBridge {
             ) throw app.tellev.core.plugin.PluginServiceNotFoundException(SERVICE, consumerPluginId)
         }
         ensureCurrent()
+        val target = route.binding ?: route.selected
+        if (hub.nativeCheck(target) &&
+            (request.attachments.isNotEmpty() || request.prompt.messages.any { it.attachments.isNotEmpty() })
+        ) {
+            hub.permissionStore.requireCallChainPermission(consumerPluginId, upstream?.callerChain.orEmpty(), PluginPermission.MEDIA)
+            hub.permissionStore.requirePermission(target, PluginPermission.MEDIA)
+        }
         if (!route.usesHub) {
-            hub.requireNativeRoute(consumerPluginId, SERVICE, route.selected)
+            hub.requireNativeRoute(consumerPluginId, SERVICE, route.selected, upstream?.callerChain.orEmpty())
             return null
         }
         val providerId = requireNotNull(route.binding)
-        val params = buildJsonObject {
+        fun params(handles: Map<String, String>) = buildJsonObject {
             put("model", config.model ?: "")
             put("providerType", config.providerType)
             put("stream", request.stream)
-            put("messages", PluginAwarePromptEngine.serializePromptMessages(request.prompt.messages))
+            put("messages", PluginAwarePromptEngine.serializePromptMessages(request.prompt.messages, handles = handles))
             request.prompt.tailPrompt?.let { put("tailPrompt", it) }
             put("temperature", request.preset.temperature)
             if (consumerPluginId == CreationPlugin.ID) {
@@ -93,7 +102,7 @@ object PluginAwareLlmBridge {
             put("stop", JsonArray((request.preset.stop + request.prompt.stop).distinct().map(::JsonPrimitive)))
             request.prompt.maxTokens?.let { put("maxTokens", it) }
             if (request.attachments.isNotEmpty()) {
-                put("attachments", PluginAwarePromptEngine.serializeAttachments(request.attachments))
+                put("attachments", PluginAwarePromptEngine.serializeAttachments(request.attachments, handles))
             }
         }
 
@@ -102,44 +111,47 @@ object PluginAwareLlmBridge {
             val reasoning = StringBuilder()
             var terminal = false
             ensureCurrent()
-            hub.stream(
-                callerPluginId = consumerPluginId,
-                serviceName = SERVICE,
-                params = params,
-                sessionId = sessionId,
-                explicitProviderPluginId = providerId,
-                generationRequest = request,
-                callerChain = upstream?.callerChain.orEmpty(),
-                callChain = upstream?.callChain.orEmpty(),
-                timeoutMs = upstream?.timeoutMs ?: 120_000L,
-            ).transformWhile { chunk ->
-                emit(chunk)
-                !chunk.done && chunk.type != "done" && chunk.type != "error"
-            }.collect { chunk ->
-                if (chunk.type == "error") {
-                    terminal = true
-                    emit(GenerateChunk.Failed(TellevError("PLUGIN_PROVIDER_ERROR", chunk.error ?: providerId)))
-                    return@collect
+            val files = request.prompt.messages.flatMap { it.attachments } + request.attachments
+            hub.withOfferedImages(consumerPluginId, providerId, upstream?.callerChain.orEmpty(), files) { handles ->
+                hub.stream(
+                    callerPluginId = consumerPluginId,
+                    serviceName = SERVICE,
+                    params = params(handles),
+                    sessionId = sessionId,
+                    explicitProviderPluginId = providerId,
+                    generationRequest = request,
+                    callerChain = upstream?.callerChain.orEmpty(),
+                    callChain = upstream?.callChain.orEmpty(),
+                    timeoutMs = upstream?.timeoutMs ?: 120_000L,
+                ).transformWhile { chunk ->
+                    emit(chunk)
+                    !chunk.done && chunk.type != "done" && chunk.type != "error"
+                }.collect { chunk ->
+                    if (chunk.type == "error") {
+                        terminal = true
+                        emit(GenerateChunk.Failed(TellevError("PLUGIN_PROVIDER_ERROR", chunk.error ?: providerId)))
+                        return@collect
+                    }
+                    if (chunk.type == "reasoning") {
+                        reasoning.append(chunk.text)
+                        emit(GenerateChunk.Delta(text = "", reasoning = chunk.text))
+                    } else if (chunk.type == "delta" && chunk.text.isNotEmpty()) {
+                        text.append(chunk.text)
+                        emit(GenerateChunk.Delta(text = chunk.text))
+                    }
+                    if (chunk.done || chunk.type == "done") {
+                        terminal = true
+                        emit(GenerateChunk.Completed(
+                            text = if (chunk.type == "done" && chunk.text.isNotEmpty()) chunk.text else text.toString(),
+                            finishReason = (chunk.data["finishReason"] as? JsonPrimitive)?.contentOrNull ?: "stop",
+                            reasoning = (chunk.data["reasoning"] as? JsonPrimitive)?.contentOrNull ?: reasoning.toString(),
+                            usage = chunk.data["usage"] as? JsonObject,
+                            toolCalls = chunk.data["toolCalls"] as? JsonArray,
+                        ))
+                    }
                 }
-                if (chunk.type == "reasoning") {
-                    reasoning.append(chunk.text)
-                    emit(GenerateChunk.Delta(text = "", reasoning = chunk.text))
-                } else if (chunk.type == "delta" && chunk.text.isNotEmpty()) {
-                    text.append(chunk.text)
-                    emit(GenerateChunk.Delta(text = chunk.text))
-                }
-                if (chunk.done || chunk.type == "done") {
-                    terminal = true
-                    emit(GenerateChunk.Completed(
-                        text = if (chunk.type == "done" && chunk.text.isNotEmpty()) chunk.text else text.toString(),
-                        finishReason = (chunk.data["finishReason"] as? JsonPrimitive)?.contentOrNull ?: "stop",
-                        reasoning = (chunk.data["reasoning"] as? JsonPrimitive)?.contentOrNull ?: reasoning.toString(),
-                        usage = chunk.data["usage"] as? JsonObject,
-                        toolCalls = chunk.data["toolCalls"] as? JsonArray,
-                    ))
-                }
+                if (!terminal) emit(GenerateChunk.Failed(TellevError("PLUGIN_INCOMPLETE_STREAM", providerId)))
             }
-            if (!terminal) emit(GenerateChunk.Failed(TellevError("PLUGIN_INCOMPLETE_STREAM", providerId)))
         }.catch { error ->
             if (error is kotlinx.coroutines.CancellationException) throw error
             emit(GenerateChunk.Failed(TellevError("PLUGIN_PROVIDER_ERROR", error.message ?: providerId)))

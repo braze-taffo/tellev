@@ -82,7 +82,6 @@ import androidx.compose.ui.window.PopupProperties
 import app.tellev.R
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
-import app.tellev.core.media.ComfyListCache
 import app.tellev.core.media.ComfyWorkflowSurgery
 import app.tellev.core.media.MEDIA_TYPE_IMAGE
 import app.tellev.core.media.MEDIA_TYPE_VIDEO
@@ -120,6 +119,7 @@ import kotlinx.serialization.json.buildJsonObject
  */
 internal class MediaGenEditState(
     private val store: MediaGenSettingsStore,
+    private val directory: MediaDirectory = MediaDirectory(),
     /** Called after each persist; the settings screen emits into [TellevGraph.mediaSettingsChanges]. */
     private val onSaved: (suspend (MediaGenSettings) -> Unit)? = null,
 ) {
@@ -134,15 +134,34 @@ internal class MediaGenEditState(
     /** 裁剪对话框的比例选择（会话内记忆，默认自由；plugin styleCropState.aspect 同款）。 */
     var cropAspectLocked by mutableStateOf(false)
 
+    private var baseline: MediaGenSettings? = null
     suspend fun load() {
-        settings = store.loadForEdit()
+        val latest = store.loadForEdit()
+        baseline = latest
+        settings = latest
+    }
+
+    fun refresh(saved: MediaGenSettings) {
+        if (baseline == saved || settings != baseline) return
+        baseline = saved
+        if (settings == null) settings = saved else update { saved }
     }
 
     suspend fun save() {
-        settings?.let {
-            store.save(it)
-            onSaved?.invoke(it)
+        val desired = settings ?: return
+        val expected = baseline ?: return
+        if (desired == expected) return
+        val saved = store.editProfiles { latest ->
+            // Never replay an old screen over a newer plugin edit or a moved credential.
+            if (latest != expected) {
+                baseline = latest
+                update { latest }
+                throw app.tellev.core.plugin.PluginException("CONFLICT", "media")
+            }
+            desired
         }
+        baseline = saved
+        onSaved?.invoke(saved)
     }
 
     private var connectionRevision = 0L
@@ -189,7 +208,7 @@ internal class MediaGenEditState(
         )
         val lists = try {
             kotlinx.coroutines.withTimeout(cur.fetchTimeoutSec * 1000L) {
-                adapter.fetchConnectionLists(config)
+                directory.lists(config, cur.fetchTimeoutSec * 1000L, adapter::fetchConnectionLists)
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
@@ -210,16 +229,7 @@ internal class MediaGenEditState(
         }
         // Merge: refreshed lists replace their cache entries; failed categories keep old values.
         // Cache lives on the active preset alongside its URL (连接信息随档).
-        val old = cur.comfyListCache?.takeIf { it.url == url }
-        val cache = ComfyListCache(
-            url = url,
-            checkpoints = lists.checkpoints.ifEmpty { old?.checkpoints.orEmpty() },
-            checkpointLabels = lists.checkpointLabels.ifEmpty { old?.checkpointLabels.orEmpty() },
-            samplers = lists.samplers.ifEmpty { old?.samplers.orEmpty() },
-            schedulers = lists.schedulers.ifEmpty { old?.schedulers.orEmpty() },
-            loras = lists.loras.ifEmpty { old?.loras.orEmpty() },
-            upscaleModels = lists.upscaleModels.ifEmpty { old?.upscaleModels.orEmpty() },
-        )
+        val cache = lists.mergedCache(url, cur.comfyListCache)
         updatePreset { it.copy(comfyListCache = cache) }
         comfyStatusText = "✓ " + UiStrings.get(
             S.mediagen_connect_success,
@@ -240,7 +250,7 @@ internal class MediaGenEditState(
     private fun firstFailure(lists: ComfyConnectionLists): String =
         lists.failures.values.firstOrNull() ?: "unknown error"
 
-    private companion object {
+    companion object {
         const val FETCH_LIST_COUNT = 5
     }
 }
@@ -1621,7 +1631,7 @@ internal fun LazyListScope.mediaGenTestItems(
                 maxLines = 5,
             )
             TextButton(
-                enabled = prompt.isNotBlank() && run?.running != true && s.comfyGenerationReady(),
+                enabled = prompt.isNotBlank() && run?.running != true && viewModel.mediaTestReady(testType, s.comfyGenerationReady()),
                 onClick = { viewModel.runMediaTest(prompt, testType) },
             ) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null)

@@ -10,10 +10,12 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [ROUND8-FIX-REPORT.md](ROUND8-FIX-REPORT.md) | 第八轮 1.7.3 业务替换、授权、迁移和实机边界 |
+| [业务服务手册](../../skills/tellev-plugin-developer/references/modules.md) | 页面、聊天、模拟微信、媒体与扩展的请求和响应 |
 | [ROUND7-FIX-REPORT.md](ROUND7-FIX-REPORT.md) | 第七轮原生插槽、消息管线、事件和开发工具验收 |
 | [ROUND6-FIX-REPORT.md](ROUND6-FIX-REPORT.md) | 第六轮长期记忆、角色卡显示及原版对照验证 |
 | [ROUND5-FIX-REPORT.md](ROUND5-FIX-REPORT.md) | 第五轮授权、替换示例、证据与验收边界 |
-| [HOST-API.md](HOST-API.md) | 12 个受控宿主接口、最小 JS 插件、权限与冲突处理 |
+| [HOST-API.md](HOST-API.md) | 15 个受控宿主接口、最小 JS 插件、权限与冲突处理 |
 | [ROUND4-FIX-REPORT.md](ROUND4-FIX-REPORT.md) | 第四轮迁移说明、核验记录和升级授权 |
 | [CREATION.md](CREATION.md) | 制卡与世界书创作 |
 | [COMPAT-SCRIPTS.md](COMPAT-SCRIPTS.md) | ST 扩展与酒馆助手脚本 |

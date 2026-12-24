@@ -1,5 +1,9 @@
 package app.tellev.feature.characters
 
+import app.tellev.core.plugin.builtin.LibraryChoices
+import app.tellev.feature.plugins.visibleTo
+import app.tellev.core.plugin.PluginPlatformConstants.Services
+import app.tellev.core.plugin.moduleId
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -119,6 +123,11 @@ fun CharactersListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var searchActive by remember { mutableStateOf(false) }
     val searchQuery = state.searchQuery
+    val choices = LibraryChoices.characters.visibleTo(moduleId(Services.CHARACTER_UI), state.characters)
+    val displayed = remember(choices, state.filteredCharacters) {
+        val matching = state.filteredCharacters.mapTo(hashSetOf()) { it.id }
+        choices.filter { it.id in matching }
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -252,14 +261,14 @@ fun CharactersListScreen(
                 targetState = state.isLoading,
                 label = "loading_state",
             ) { isLoading ->
-                if (isLoading && state.filteredCharacters.isEmpty()) {
+                if (isLoading && displayed.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator()
                     }
-                } else if (state.filteredCharacters.isEmpty()) {
+                } else if (displayed.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -300,7 +309,7 @@ fun CharactersListScreen(
                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
                     ) {
                         items(
-                            state.filteredCharacters,
+                            displayed,
                             key = { it.id },
                         ) { character ->
                             CharacterListItem(
@@ -972,7 +981,8 @@ fun CharacterDetailScreen(
             }
 
             if (showCastPicker) {
-                CharacterCastPicker(state.characters, castMembers, character?.id.orEmpty(), onApply = { ids ->
+                val choices = LibraryChoices.characters.visibleTo(moduleId(Services.CHARACTER_UI), state.characters)
+                CharacterCastPicker(choices, castMembers, character?.id.orEmpty(), onApply = { ids ->
                     scope.launch {
                         try { castMembers = viewModel.readCastCharacters(ids, castMembers); showCastPicker = false }
                         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -981,6 +991,7 @@ fun CharacterDetailScreen(
                 }, onDismiss = { showCastPicker = false })
             }
             if (showWorldPicker) {
+                val visibleBooks = LibraryChoices.books.visibleTo(moduleId(Services.CHARACTER_UI), worldBooks)
                 AlertDialog(
                     onDismissRequest = { showWorldPicker = false },
                     title = { Text(stringResource(R.string.chars_pick_worldbook)) },
@@ -994,7 +1005,7 @@ fun CharacterDetailScreen(
                                     showWorldPicker = false
                                 },
                             )
-                            if (worldBooks.isEmpty()) {
+                            if (visibleBooks.isEmpty()) {
                                 Text(
                                     text = stringResource(R.string.chars_world_empty_hint),
                                     style = MaterialTheme.typography.bodySmall,
@@ -1003,7 +1014,7 @@ fun CharacterDetailScreen(
                                 )
                             } else {
                                 HorizontalDivider()
-                                worldBooks.forEach { book ->
+                                visibleBooks.forEach { book ->
                                     WorldPickerOption(
                                         label = book.name.ifBlank { book.id },
                                         sublabel = stringResource(R.string.chars_entries_count, book.entryCount),

@@ -18,13 +18,18 @@ val localProps = Properties().apply {
     }
 }
 
-// Only instrumented tests package the two public examples. The application never ships test plugins.
+// Only instrumented tests package the public examples. The application never ships test plugins.
 val pluginTestAssets = layout.buildDirectory.dir("generated/plugin-test-examples")
 val pluginTestExamples = tasks.register<Sync>("preparePluginTestExamples") {
+    from(rootProject.file("plugin-sdk/service-catalog.generated.json"))
     from(rootProject.file("examples/plugins")) {
-        for (id in listOf("community-story-markers", "community-mini-social")) {
+        for (id in listOf("community-story-markers", "community-mini-social", "community-pocket", "community-alt-shell")) {
             include("$id/manifest.json", "$id/main.js", "$id/ui/index.html")
         }
+    }
+    from(rootProject.file("examples/modules/phone")) {
+        into("community-phone")
+        include("manifest.json", "phone.js", "index.html")
     }
     into(pluginTestAssets)
 }

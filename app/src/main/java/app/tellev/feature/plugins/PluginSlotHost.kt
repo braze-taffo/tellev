@@ -63,6 +63,11 @@ internal fun PluginSlots.Chips(
     val rows = if (trailingSlot == null) items(slot) else items(slot) + items(trailingSlot)
     val items = if (excludePluginIds.isEmpty()) rows else rows.filterNot { it.pluginId in excludePluginIds }
     if (items.isEmpty()) return
+    var widget by remember(items, message?.id) { mutableStateOf<app.tellev.core.plugin.RegisteredUiContribution?>(null) }
+    widget?.let { entry ->
+        SlotWidget(entry, message, Modifier.fillMaxWidth()) { widget = null }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -74,7 +79,7 @@ internal fun PluginSlots.Chips(
         for (entry in items) {
             val contrib = entry.contribution
             AssistChip(
-                onClick = { invoke(entry, message) },
+                onClick = { if (contrib.type == "widget") widget = entry else invoke(entry, message) },
                 label = {
                     Text(
                         text = if (contrib.badge.isBlank()) contrib.label else contrib.label + " · " + contrib.badge,

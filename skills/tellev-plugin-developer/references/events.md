@@ -1,6 +1,6 @@
 # 事件与处理管线
 
-以下约定适用于插件分支第七轮。`ctx` 在 QuickJS 的 `main.js` 中可用，`window.tellev` 在插件页面可用。替换聊天引擎或界面后，替代实现自行负责其内部的发送、生成和显示。下文的处理时机以自带的聊天引擎和界面为准。
+以下约定适用于插件分支第八轮。`ctx` 在 QuickJS 的 `main.js` 中可用，`window.tellev` 在插件页面可用。替换聊天引擎或界面后，替代实现自行负责其内部的发送、生成和显示。下文的处理时机以自带的聊天引擎和界面为准。
 
 ## 订阅与发布
 
@@ -28,6 +28,19 @@
 
 `host.conversation` 的 `message.append`、`message.edit`、`message.delete` 在提交后也会触发相应消息事件。酒馆兼容接口追加、插入、删除和整段保存也按真实变更通知。新建会话的非空开场白在首次保存时通知。删除角色时，已被连带删除的会话分别发出会话删除事件。直接写历史不会调用模型，也不会对导入内容重复执行发送管线。
 
+## 手机、媒体和语音
+
+以下事件只能订阅。清单的 `listens` 和 `permissions` 需要同时声明。在回调中按需重读当前会话，处理切换、撤权和事件合并。事件只提供更新提示。
+
+| 事件 | 除 `events` 外还需要 | payload |
+| --- | --- | --- |
+| `social.wechat.changed` | `wechat.read` | 手机存档提交后的 `sessionId` |
+| `social.wechat.wallet.changed` | `wechat.read` | 钱包或推算余额变化的 `sessionId` |
+| `social.wechat.relationship.changed` | `wechat.read` | 关系或分析日志变化的 `sessionId` |
+| `social.wechat.call.changed` | `wechat.read` | `sessionId, pending, records` 描述存档。实时状态为 `sessionId, active, pendingId, dialingChatId`，接通后另带 `callId, minimized, muted` 等字段 |
+| `media.library.changed` | `media` | `source` 提示媒体来源，重新列出当前页面 |
+| `audio.tts.changed` | `media` | `phase` 提示播放阶段，无语音文本和路径 |
+
 ## 文本处理
 
 在 `activate(ctx)` 中注册。`ctx.pipeline.register(stage, handler)` 默认优先级 100，可用数字或 `{priority: 80}` 作为第二个参数，第三个参数传处理器。先按用户指定顺序，再按优先级从小到大和插件 ID 排序。一个处理器返回的对象是下一个的输入。
@@ -37,7 +50,7 @@
 | 阶段 | 时机和效果 |
 | --- | --- |
 | `message.before_send` | 用户发送或编辑重发时，先于原生宏和普通正则。重新生成助手回复时不重复改写用户输入 |
-| `regex.apply` | 原生普通正则完成后，作用于输入、回复和消息编辑。额外字段 `placement` 为 `user`、`assistant`、`system` 或 `tool` |
+| `regex.apply` | 已选的 `chat.text.process` 返回后，作用于输入、回复和消息编辑。额外字段 `placement` 为 `user`、`assistant`、`system` 或 `tool` |
 | `message.after_receive` | 助手回复首次保存成功后，只有内容确实改变才更新当前候选。最终保存事件报告处理后的内容。失败保留已保存的回复 |
 | `message.render` | 原生聊天页展示已完成的纯文本片段，可多次调用。不会写回聊天、加入提示词或执行插件返回的 HTML。媒体、独立脚本面板、推理区和生成中的预览不走此阶段 |
 

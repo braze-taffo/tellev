@@ -32,9 +32,19 @@ internal object SettingsActions {
                 add(PROVIDER_MANAGE)
                 if ("baseUrl" in p) add(NETWORK)
             }
-            "provider.test", "provider.models" -> {
-                add(PROVIDER_MANAGE)
-                add(NETWORK)
+            // The selected native directory or host.network checks the full network grant chain.
+            "provider.test", "provider.models" -> add(PROVIDER_MANAGE)
+            "picker.read" -> { add(SETTINGS_READ); add(CHARACTER_READ) }
+            "picker.update" -> { add(SETTINGS_WRITE); add(CHARACTER_READ) }
+            "logs.read", "logs.clear" -> add(SETTINGS_MANAGE)
+            "media.profile.read" -> {
+                add(MEDIA_MANAGE)
+                if (p["includeEndpoint"] == JsonPrimitive(true)) add(PROVIDER_MANAGE)
+            }
+            "media.profile.create", "media.profile.update", "media.profile.duplicate", "media.profile.rename",
+            "media.profile.select", "media.profile.delete", "media.profile.connect" -> {
+                add(MEDIA_MANAGE); add(MEDIA); add(NETWORK)
+                if ("endpoint" in p || p.action() == "media.profile.connect") add(PROVIDER_MANAGE)
             }
             "media.read" -> add(MEDIA_MANAGE)
             "media.update" -> {
@@ -88,10 +98,12 @@ internal suspend fun safeSettingsOperation(block: suspend () -> JsonObject): Jso
 }
 
 internal fun registerSettingsCapabilities(graph: TellevGraph, context: Context) {
+    registerMediaDirectory(graph.pluginManager, graph.providerRegistry, graph.sharedMediaSettingsStore, graph.secretStore)
     val appearance = settingsPlugin(graph)
-    val providers = ProviderCapabilities(graph.providerRegistry, graph.secretStore)
+    val providers = ProviderCapabilities(graph.providerRegistry, graph.secretStore, graph.pluginHub)
     val data = SettingsDataCapabilities(graph.dataStore, graph.secretStore, graph.sharedMediaSettingsStore) {
         graph.mediaSettingsChanges.emit(it)
+        graph.pluginHub.postConfigChange(SettingsPlugin.ID, "media")
     }
     graph.pluginHub.registerHostCapability(
         SettingsActions.SERVICE,
@@ -114,6 +126,14 @@ internal fun registerSettingsCapabilities(graph: TellevGraph, context: Context) 
                 "appearance.write" -> {
                     p.only("key", "value")
                     appearance.writeAppearance(p)
+                }
+                "picker.read", "picker.update" -> {
+                    checkAccess()
+                    graph.pickerPreferences(p)
+                }
+                "logs.read", "logs.clear" -> {
+                    checkAccess()
+                    logStatistics(p)
                 }
                 "app.read" -> {
                     p.only()
@@ -144,9 +164,9 @@ internal fun registerSettingsCapabilities(graph: TellevGraph, context: Context) 
                     }
                 }
                 else -> if (action.startsWith("provider.")) {
-                    providers.call(p, checkAccess)
+                    providers.call(p, call, checkAccess)
                 } else {
-                    data.call(p, checkAccess)
+                    data.call(p, MediaDirectory(graph.pluginHub, call.callerPluginId, call.callerChain, call), checkAccess)
                 }
             }
         }

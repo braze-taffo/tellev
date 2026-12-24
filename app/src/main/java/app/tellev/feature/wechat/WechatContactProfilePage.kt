@@ -386,6 +386,7 @@ internal fun WechatContactProfilePage(
                                         synthesize = {
                                             check(viewModel.canUseVoice())
                                             graph.ttsRuntime.synthesizeInteractive(
+                                                context = viewModel.voiceCaller,
                                                 key = previewKey,
                                                 voice = voice,
                                                 rawText = text,

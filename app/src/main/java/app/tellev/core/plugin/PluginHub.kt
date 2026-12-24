@@ -25,6 +25,7 @@ import app.tellev.core.plugin.PluginPlatformConstants.Events
 import app.tellev.core.plugin.PluginPlatformConstants.PipelineStages
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonArray
 import app.tellev.core.provider.GenerateRequest
 import app.tellev.core.plugin.PluginPlatformConstants.Services
@@ -148,6 +149,10 @@ class PluginHub(
     private val capabilities = HostCapabilities(this)
     internal val windows = app.tellev.core.plugin.capabilities.PluginHostRequests(this)
     internal var nativeCheck: (String) -> Boolean = { false }
+    /** Session-specific UI controllers are attached and released with their owner. */
+    internal val liveModules = LiveModules(this)
+    internal var chatImages: app.tellev.core.plugin.capabilities.ChatImages? = null
+    internal val activation = PluginActivation()
     internal var enabledCheck: ((String) -> Boolean)? = null
 
     fun isPluginEnabled(id: String): Boolean =
@@ -205,12 +210,13 @@ class PluginHub(
         Services.QUICK_REPLY_LIST to PluginPermission.CHAT_READ,
         Services.QUICK_REPLY_EXECUTE to PluginPermission.CHAT_READ,
         Services.QUICK_REPLY_SAVE to PluginPermission.CHAT_WRITE,
-        Services.LLM_MODELS to PluginPermission.LLM_INVOKE,
     )
 
     /** 敏感事件在 EVENTS 之外还必须满足的内容访问权限，防止仅凭 EVENTS 权限读取完整正文聊天内容。 */
     private val eventRequiredPermissions = Events.chat.associateWith { PluginPermission.CHAT_READ } +
-        (Events.CHARACTER_CHANGED to PluginPermission.CHARACTER_READ)
+        Events.phone.associateWith { PluginPermission.WECHAT_READ } +
+        mapOf(Events.CHARACTER_CHANGED to PluginPermission.CHARACTER_READ,
+            Events.MEDIA_LIBRARY_CHANGED to PluginPermission.MEDIA, Events.AUDIO_TTS_CHANGED to PluginPermission.MEDIA)
 
     private val _servicesSnapshot = MutableStateFlow<List<RegisteredServiceInfo>>(emptyList())
     val servicesSnapshot: StateFlow<List<RegisteredServiceInfo>> = _servicesSnapshot.asStateFlow()
@@ -240,16 +246,13 @@ class PluginHub(
         permissionStore.addChangeListener { changedPluginId, permission, granted ->
             if (!granted) calls.invalidate(changedPluginId, disabled = false)
             if (permission == PluginPermission.CHAT_READ || permission == PluginPermission.CHAT_WRITE) invalidateRender()
-            when (permission) {
-                PluginPermission.MEDIA, PluginPermission.FILES, PluginPermission.WECHAT_READ -> {
-                    if (!granted) resourceRegistry.revokeAllForPlugin(changedPluginId)
-                }
-
-                PluginPermission.SERVICE_REPLACE, PluginPermission.UI_REGISTER -> {
-                    publishServicesSnapshot()
-                    publishUiSnapshot()
-                }
-                else -> publishServicesSnapshot()
+            if (!granted && (permission == PluginPermission.MEDIA || permission == PluginPermission.FILES ||
+                    permission == PluginPermission.WECHAT_READ)
+            ) resourceRegistry.revokeAllForPlugin(changedPluginId)
+            // UI eligibility includes data permissions, even when all replacement grants are unchanged.
+            publishServicesSnapshot()
+            if (permission == PluginPermission.SERVICE_REPLACE || permission == PluginPermission.UI_REGISTER) {
+                publishUiSnapshot()
             }
         }
     }
@@ -375,36 +378,42 @@ class PluginHub(
         }
     }
 
+    private fun ServiceEntry.info(): RegisteredServiceInfo {
+        val missing = providerPermissions(pluginId, serviceName).filterNot { permissionStore.isGranted(pluginId, it) }
+        return RegisteredServiceInfo(
+            serviceName, pluginId, pluginName, official, supportsStreaming,
+            eligible = missing.isEmpty() && !isDegraded(pluginId) && supportsService(pluginId, serviceName),
+            description = description,
+            missingPermissions = missing,
+        )
+    }
+
     fun listProviders(serviceName: String): List<RegisteredServiceInfo> =
-        servicesByName[serviceName].orEmpty().map {
-            RegisteredServiceInfo(
-                serviceName = it.serviceName,
-                pluginId = it.pluginId,
-                pluginName = it.pluginName,
-                official = it.official,
-                streaming = it.supportsStreaming,
-                eligible = !isDegraded(it.pluginId) && canProvideService(it.pluginId, it.serviceName),
-                description = it.description,
-            )
-        }
+        servicesByName[serviceName].orEmpty().map { it.info() }
 
     fun listAllServices(): List<RegisteredServiceInfo> = _servicesSnapshot.value
 
     fun hasService(serviceName: String): Boolean =
         capabilities.has(serviceName) || eligibleCandidates(serviceName, requireStreaming = false).isNotEmpty()
 
+    private fun supportsService(pluginId: String, serviceName: String): Boolean =
+        !serviceName.startsWith("host.") && (serviceName !in PAGE_SERVICES ||
+            nativeCheck(pluginId) || !manifests[pluginId]?.ui.isNullOrBlank())
+
+    private fun providerPermissions(pluginId: String, serviceName: String): Set<PluginPermission> =
+        (if (nativeCheck(pluginId)) nativeGrants else standardGrants)[serviceName].orEmpty()
+
     /** Source labels are for display and default ordering. They never establish authority. */
     fun canProvideService(pluginId: String, serviceName: String): Boolean {
-        if (serviceName.startsWith("host.")) return false
-        if (pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER) return true
-        fun granted(permission: PluginPermission) = permissionStore.isGranted(pluginId, permission)
-        if (serviceName in PAGE_SERVICES) {
-            if (!nativeCheck(pluginId) && manifests[pluginId]?.ui.isNullOrBlank()) return false
-            if (!granted(PluginPermission.UI_REGISTER)) return false
-        }
-        if (modulePermissions[serviceName]?.any { !granted(it) } == true) return false
-        if (nativeCheck(pluginId) && nativeAccess[serviceName]?.any { !granted(it) } == true) return false
-        return serviceName !in CORE_REPLACEABLE_SERVICES || granted(PluginPermission.SERVICE_REPLACE)
+        if (pluginId == PluginPermissionStore.HOST_SYSTEM_CALLER) return !serviceName.startsWith("host.")
+        return supportsService(pluginId, serviceName) &&
+            providerPermissions(pluginId, serviceName).all { permissionStore.isGranted(pluginId, it) }
+    }
+
+    private fun requireProvider(pluginId: String, serviceName: String) {
+        if (canProvideService(pluginId, serviceName)) return
+        providerPermissions(pluginId, serviceName).forEach { permissionStore.requirePermission(pluginId, it) }
+        throw PluginServiceNotFoundException(serviceName, pluginId)
     }
 
     private fun eligibleCandidates(serviceName: String, requireStreaming: Boolean): List<ServiceEntry> {
@@ -447,7 +456,7 @@ class PluginHub(
         }
 
         // An unavailable UI binding may recover to the original page, never an unrelated UI.
-        if (serviceName in MODULE_PAGES && (consumerTarget != null || globalTarget != null)) {
+        if ((serviceName in MODULE_PAGES || serviceName == Services.PROMPT_BUILD) && (consumerTarget != null || globalTarget != null)) {
             return candidates.firstOrNull { it.official }?.pluginId
         }
 
@@ -462,6 +471,17 @@ class PluginHub(
         return profile.consumerConnections[consumer]?.get(service) ?: profile.globalConnections[service]
     }
 
+    internal fun externalModel(consumer: String): Boolean {
+        val target = binding(Services.LLM_GENERATE, consumer) ?: return false
+        return !nativeCheck(target) && resolveProviderId(Services.LLM_GENERATE, consumer, requireStreaming = true) == target
+    }
+
+    private fun operationPermissions(caller: String, service: String, params: JsonObject): Set<PluginPermission> {
+        val required = domainPermissions(service, params)
+        return if (PluginPermission.LLM_INVOKE in required && externalModel(caller)) required - PluginPermission.NETWORK
+        else required
+    }
+
     private fun checkCaller(caller: String, chain: List<String>, service: String, params: JsonObject) {
         // Runtime disposal is asynchronous. A previously issued call must not regain
         // authority through a still-running downstream provider after the caller is off.
@@ -473,7 +493,15 @@ class PluginHub(
         permissionStore.requirePermission(caller, PluginPermission.SERVICE_CALL)
         fun requireAll(permission: PluginPermission) =
             permissionStore.requireCallChainPermission(caller, chain, permission)
-        serviceRequiredPermissions[service]?.let(::requireAll)
+        // Managing a provider authorizes discovery only, never generation.
+        if (service == Services.LLM_MODELS) {
+            for (id in (chain + caller).distinct()) {
+                if (!permissionStore.isGranted(id, PluginPermission.PROVIDER_MANAGE)) {
+                    permissionStore.requirePermission(id, PluginPermission.LLM_INVOKE)
+                }
+            }
+        } else serviceRequiredPermissions[service]?.let(::requireAll)
+        operationPermissions(caller, service, params).forEach(::requireAll)
         when (service) {
             Services.COMPAT_ST, Services.COMPAT_TAVERN_HELPER -> {
                 if (caller != PluginPermissionStore.HOST_SYSTEM_CALLER || chain.isNotEmpty()) {
@@ -512,8 +540,8 @@ class PluginHub(
     private fun chatPermission(params: JsonObject): PluginPermission {
         val action = (params["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
         return when (action) {
-            "send", "stop", "regenerate", "selectcharacter", "switchsession", "createsession" -> PluginPermission.CHAT_WRITE
-            else -> PluginPermission.CHAT_READ
+            null, "status" -> PluginPermission.CHAT_READ
+            else -> PluginPermission.CHAT_WRITE
         }
     }
 
@@ -531,6 +559,7 @@ class PluginHub(
             }
         }
         modulePermissions[service]?.forEach { permissionStore.requirePermission(provider, it) }
+        operationPermissions(caller, service, params).forEach { permissionStore.requirePermission(provider, it) }
         if (isDegraded(provider)) throw PluginServiceNotFoundException(service, caller)
         when (service) {
             Services.CHAT_ENGINE -> {
@@ -540,7 +569,11 @@ class PluginHub(
             Services.QUICK_REPLY_EXECUTE -> if (params["applyToDraft"] == JsonPrimitive(true)) {
                 permissionStore.requirePermission(provider, PluginPermission.CHAT_WRITE)
             }
-            Services.PROMPT_BUILD -> permissionStore.requirePermission(provider, PluginPermission.PROMPT_MODIFY)
+            Services.PROMPT_BUILD -> {
+                permissionStore.requirePermission(provider, PluginPermission.PROMPT_MODIFY)
+                if ("worldBooks" in params) permissionStore.requirePermission(provider, PluginPermission.WORLDBOOK_READ)
+                if ("presetData" in params) permissionStore.requirePermission(provider, PluginPermission.PRESET_READ)
+            }
             Services.LLM_GENERATE -> if (nativeCheck(provider)) {
                 permissionStore.requirePermission(provider, PluginPermission.NETWORK)
                 permissionStore.requirePermission(provider, PluginPermission.LLM_INVOKE)
@@ -548,24 +581,33 @@ class PluginHub(
         }
     }
 
-    internal fun checkNativePrompt(caller: String, provider: String) {
-        // The local builder receives the active inputs directly, without looking up another session.
-        if (manifests[caller] == null) return
-        permissionStore.requirePermission(caller, PluginPermission.SERVICE_CALL)
-        permissionStore.requirePermission(caller, PluginPermission.PROMPT_MODIFY)
-        permissionStore.requirePermission(caller, PluginPermission.CHAT_READ)
+    internal fun checkNativePrompt(caller: String, provider: String, chain: List<String>): Boolean {
+        if (manifests[caller] == null) return false
+        checkCaller(caller, chain, Services.PROMPT_BUILD, JsonObject(emptyMap()))
+        checkTarget(caller, Services.PROMPT_BUILD, provider, JsonObject(emptyMap()))
         if (eligibleCandidates(Services.PROMPT_BUILD, false).none { it.pluginId == provider }) {
             throw PluginServiceNotFoundException(Services.PROMPT_BUILD, caller)
         }
         for (permission in listOf(PluginPermission.CHARACTER_READ, PluginPermission.CHAT_READ, PluginPermission.PROMPT_MODIFY)) {
             permissionStore.requirePermission(provider, permission)
         }
+        return true
+    }
+
+    /** Keep synchronous Compose gestures synchronous only for the selected, authorized implementation. */
+    internal fun useNative(caller: String, service: String, params: JsonObject, chain: List<String> = emptyList()): Boolean {
+        val selected = resolveProviderId(service, caller) ?: throw PluginServiceNotFoundException(service, caller)
+        checkCaller(caller, chain, service, params)
+        checkTarget(caller, service, selected, params)
+        return nativeCheck(selected)
     }
 
     /** Native fast paths must satisfy the same checks as a dispatched service. */
-    internal fun requireNativeRoute(caller: String, service: String, provider: String) {
+    internal fun requireNativeRoute(
+        caller: String, service: String, provider: String, chain: List<String> = emptyList(),
+    ) {
         val params = JsonObject(emptyMap())
-        checkCaller(caller, emptyList(), service, params)
+        checkCaller(caller, chain, service, params)
         checkTarget(caller, service, provider, params)
         if (eligibleCandidates(service, service == Services.LLM_GENERATE).none { it.pluginId == provider }) {
             throw PluginServiceNotFoundException(service, caller)
@@ -592,8 +634,13 @@ class PluginHub(
         onProgress: ((String) -> Unit)? = null,
     ): JsonElement {
         checkCaller(callerPluginId, callerChain, serviceName, params)
+        val requestedSession = if (serviceName in sessionBoundQueries) (params["sessionId"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+        else null
+        if (requestedSession != null && sessionId != null && sessionId != requestedSession) {
+            throw PluginException("STALE_SESSION", "sessionId")
+        }
         val batch = PluginRpcTimeout.isMemoryBatch(serviceName, params)
-        val limit = timeoutMs ?: if (batch) PluginRpcTimeout.MEMORY_IDLE_MS else PluginRpcTimeout.DEFAULT_MS
+        val limit = timeoutMs ?: PluginRpcTimeout.deadline(serviceName, params)
         if (serviceName.startsWith("host.")) {
             if (explicitProviderPluginId != null) throw PluginServiceNotFoundException(serviceName, callerPluginId)
             return capabilities.call(callerPluginId, serviceName, params, sessionId, callChain, callerChain, limit)
@@ -614,16 +661,10 @@ class PluginHub(
             it.pluginId == providerId && it.supportsRpc
         } ?: throw PluginServiceNotFoundException(serviceName, callerPluginId)
 
-        if (!canProvideService(providerId, serviceName)) {
-            throw PluginPermissionDeniedException(
-                providerId,
-                PluginPermission.SERVICE_REPLACE,
-                "插件 $providerId 未获得 service.replace 权限，无法提供或替换核心业务服务 $serviceName",
-            )
-        }
+        requireProvider(providerId, serviceName)
 
-        if (entry.lazy) {
-            onEnsurePluginActivated?.invoke(providerId)
+        if (entry.lazy || activation.loading(providerId)) {
+            activation.await(providerId, callerPluginId, callerChain) { onEnsurePluginActivated?.invoke(providerId) }
             checkCaller(callerPluginId, callerChain, serviceName, params)
             checkTarget(callerPluginId, serviceName, providerId, params)
             entry = eligibleCandidates(serviceName, false).firstOrNull {
@@ -640,20 +681,24 @@ class PluginHub(
             val ctx = PluginCallContext(
                 callerPluginId = callerPluginId,
                 serviceName = serviceName,
-                sessionId = sessionId,
+                sessionId = sessionId ?: requestedSession,
                 callChain = callChain + hopKey,
                 callerChain = nextCallerChain,
                 timeoutMs = limit,
                 reportProgress = progress,
             )
-            return calls.protect(nextCallerChain + providerId, {
+            fun recheck() {
                 checkCaller(callerPluginId, callerChain, serviceName, params)
                 checkTarget(callerPluginId, serviceName, providerId, params)
+                if (serviceName in remoteLookups && nativeCheck(providerId)) {
+                    permissionStore.requireCallChainPermission(callerPluginId, callerChain, PluginPermission.NETWORK)
+                }
                 if (binding(serviceName, callerPluginId) != originalBinding || !canProvideService(providerId, serviceName)) {
                     throw PluginServiceNotFoundException(serviceName, callerPluginId)
                 }
-            }) {
-                entry.rpcHandler!!.invoke(ctx, params)
+            }
+            return calls.protect(nextCallerChain + providerId, ::recheck) {
+                liveModules.dispatch(providerId, ctx, params, ::recheck, entry.rpcHandler!!)
             }
         }
 
@@ -719,13 +764,7 @@ class PluginHub(
             it.pluginId == providerId && it.supportsStreaming
         } ?: throw PluginServiceNotFoundException(serviceName, callerPluginId)
 
-        if (!canProvideService(providerId, serviceName)) {
-            throw PluginPermissionDeniedException(
-                providerId,
-                PluginPermission.SERVICE_REPLACE,
-                "插件 $providerId 未获得 service.replace 权限，无法提供或替换核心流式服务 $serviceName",
-            )
-        }
+        requireProvider(providerId, serviceName)
 
         val nextCallerChain = if (callerPluginId == PluginPermissionStore.HOST_SYSTEM_CALLER) {
             callerChain
@@ -743,7 +782,9 @@ class PluginHub(
         )
         return flow {
             timed(providerId, serviceName, timeoutMs) {
-                if (entry.lazy) onEnsurePluginActivated?.invoke(providerId)
+                if (entry.lazy || activation.loading(providerId)) {
+                    activation.await(providerId, callerPluginId, callerChain) { onEnsurePluginActivated?.invoke(providerId) }
+                }
                 checkCaller(callerPluginId, callerChain, serviceName, params)
                 checkTarget(callerPluginId, serviceName, providerId, params)
                 val live = eligibleCandidates(serviceName, true).firstOrNull {
@@ -1007,7 +1048,7 @@ class PluginHub(
             throw PluginPermissionDeniedException(pluginId, PluginPermission.UI_REGISTER)
         }
         var handler = uiActionHandlers[pluginId]
-        if (handler == null) {
+        if (handler == null || activation.loading(pluginId)) {
             // 支持 ON_DEMAND 插件在用户首次点击 UI 插槽按钮时按需激活
             onEnsurePluginActivated?.invoke(pluginId)
             handler = uiActionHandlers[pluginId]
@@ -1184,19 +1225,7 @@ class PluginHub(
     }
 
     private fun publishServicesSnapshot() {
-        _servicesSnapshot.value = servicesByName.values
-            .flatten()
-            .map {
-                RegisteredServiceInfo(
-                    serviceName = it.serviceName,
-                    pluginId = it.pluginId,
-                    pluginName = it.pluginName,
-                    official = it.official,
-                    streaming = it.supportsStreaming,
-                    eligible = !isDegraded(it.pluginId) && canProvideService(it.pluginId, it.serviceName),
-                    description = it.description,
-                )
-            }
+        _servicesSnapshot.value = servicesByName.values.flatten().map { it.info() }
             .sortedWith(compareBy<RegisteredServiceInfo> { it.serviceName }.thenBy { it.pluginId })
     }
 
@@ -1209,15 +1238,41 @@ class PluginHub(
     companion object {
         const val MAX_CONSECUTIVE_VIOLATIONS = 5
 
-        private val MODULE_PAGES = setOf(Services.SETTINGS_UI, Services.CREATION_UI, Services.WECHAT_UI)
+        private val MODULE_PAGES = setOf(
+            Services.APP_GUIDE_UI,
+            Services.WECHAT_BANNER_UI, Services.WECHAT_INCOMING_UI,
+            Services.SETTINGS_UI, Services.CREATION_UI, Services.WECHAT_UI, Services.CHARACTER_UI,
+            Services.WORLDBOOK_UI, Services.EXTENSIONS_UI, Services.CHAT_PICKER_UI, Services.MEDIA_LIBRARY_UI, Services.LOG_UI,
+        )
         val PAGE_SERVICES = MODULE_PAGES + setOf(Services.APP_HOME, Services.CHAT_UI)
         private val templatePermissions = setOf(
             PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE, PluginPermission.CHARACTER_READ, PluginPermission.PROMPT_MODIFY,
         )
         private val scriptPermissions = templatePermissions + PluginPermission.STORAGE
+        private val sessionBoundQueries = setOf(
+            Services.CHAT_TEXT,
+            Services.CHAT_HISTORY, Services.CHAT_SESSION_CURRENT, Services.CHARACTER_CURRENT,
+            Services.MEMORY_RECORD, Services.MEMORY_STATUS, Services.MEMORY_MANAGE,
+            Services.MEMORY_RETRIEVE, Services.MEMORY_EMBED,
+        )
+        private val remoteLookups = setOf(Services.MEDIA_CONNECT, Services.LLM_MODELS, Services.MEMORY_EMBED)
         // These implementations actually perform storage or network IO. An offline
         // renderer never receives either permission merely by implementing the same service.
         private val nativeAccess = mapOf(
+            Services.CHAT_TEXT to setOf(PluginPermission.STORAGE),
+            Services.APP_STARTUP to setOf(PluginPermission.STORAGE, PluginPermission.SETTINGS_READ, PluginPermission.SERVICE_CALL),
+            Services.APP_GUIDE_UI to setOf(PluginPermission.STORAGE, PluginPermission.SETTINGS_READ),
+            Services.APP_UPDATE_CHECK to setOf(PluginPermission.NETWORK, PluginPermission.SERVICE_CALL),
+            Services.WECHAT_INCOMING_UI to setOf(PluginPermission.MEDIA, PluginPermission.SERVICE_CALL),
+            Services.WECHAT_BANNER_UI to setOf(PluginPermission.MEDIA),
+            Services.CHARACTER_UI to setOf(PluginPermission.CHARACTER_READ, PluginPermission.CHARACTER_WRITE, PluginPermission.STORAGE),
+            Services.WORLDBOOK_UI to setOf(PluginPermission.WORLDBOOK_READ, PluginPermission.WORLDBOOK_WRITE, PluginPermission.STORAGE),
+            Services.CHAT_PICKER_UI to setOf(PluginPermission.CHARACTER_READ, PluginPermission.STORAGE,
+                PluginPermission.SETTINGS_READ, PluginPermission.SERVICE_CALL, PluginPermission.CHAT_WRITE),
+            Services.EXTENSIONS_UI to extensionGrants + PluginPermission.SERVICE_CALL,
+            Services.MEDIA_LIBRARY_UI to setOf(PluginPermission.MEDIA, PluginPermission.CHAT_READ,
+                PluginPermission.SERVICE_CALL, PluginPermission.STORAGE),
+            Services.LOG_UI to setOf(PluginPermission.SETTINGS_MANAGE, PluginPermission.STORAGE),
             Services.SETTINGS_UI to setOf(PluginPermission.STORAGE, PluginPermission.SERVICE_CALL),
             Services.CREATION_UI to setOf(PluginPermission.STORAGE, PluginPermission.CREATION_READ, PluginPermission.SERVICE_CALL),
             Services.WECHAT_UI to setOf(PluginPermission.WECHAT_READ, PluginPermission.WECHAT_WRITE,
@@ -1225,18 +1280,44 @@ class PluginHub(
             // The native editor reads the card and directly edits existing messages and sessions.
             Services.CHAT_UI to setOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE,
                 PluginPermission.CHARACTER_READ, PluginPermission.STORAGE, PluginPermission.SERVICE_CALL),
+            Services.MEDIA_LIBRARY to setOf(PluginPermission.STORAGE),
+            Services.AUDIO_TTS to setOf(PluginPermission.NETWORK, PluginPermission.STORAGE, PluginPermission.MEDIA),
             Services.IMAGE_GENERATE to setOf(PluginPermission.NETWORK, PluginPermission.STORAGE),
             Services.MEDIA_GENERATE to setOf(PluginPermission.NETWORK, PluginPermission.STORAGE),
             Services.CREATION_GENERATE to setOf(PluginPermission.LLM_INVOKE, PluginPermission.NETWORK, PluginPermission.SERVICE_CALL),
             Services.LLM_GENERATE to setOf(PluginPermission.NETWORK, PluginPermission.LLM_INVOKE),
+            Services.MEDIA_CONNECT to setOf(PluginPermission.NETWORK, PluginPermission.STORAGE),
+            Services.MEMORY_EMBED to setOf(PluginPermission.NETWORK, PluginPermission.STORAGE),
             Services.LLM_MODELS to setOf(PluginPermission.NETWORK, PluginPermission.LLM_INVOKE),
             Services.SOCIAL_WECHAT_STATUS to setOf(PluginPermission.STORAGE),
             Services.SOCIAL_WECHAT_SYNC to setOf(PluginPermission.STORAGE),
-        )
+            Services.WECHAT_STORY to setOf(PluginPermission.STORAGE),
+        ) + phoneCommandServices.associateWith { setOf(PluginPermission.STORAGE, PluginPermission.SERVICE_CALL) }
         private val modulePermissions = mapOf(
+            Services.APP_STARTUP to setOf(PluginPermission.SETTINGS_READ),
+            Services.APP_UPDATE_CHECK to setOf(PluginPermission.NETWORK),
+            Services.EXTENSIONS_MANAGE to setOf(PluginPermission.SETTINGS_MANAGE, PluginPermission.STORAGE),
+            Services.WECHAT_BANNER_UI to setOf(PluginPermission.WECHAT_READ),
+            Services.WECHAT_INCOMING_UI to setOf(PluginPermission.WECHAT_READ),
+            Services.APP_TABS to setOf(PluginPermission.UI_REGISTER),
+            Services.CARD_LAYOUT to setOf(PluginPermission.UI_REGISTER),
+            Services.CHAT_TEXT to textPermissions,
+            Services.CHAT_GESTURE to setOf(PluginPermission.UI_REGISTER, PluginPermission.CHAT_READ),
+            Services.WECHAT_STORY to setOf(PluginPermission.WECHAT_READ, PluginPermission.CHAT_READ, PluginPermission.PROMPT_MODIFY),
+            Services.WECHAT_WALLET to setOf(PluginPermission.WECHAT_READ),
+            Services.WECHAT_CLOCK to setOf(PluginPermission.WECHAT_READ, PluginPermission.CHAT_READ),
+            Services.WECHAT_AVATAR to setOf(PluginPermission.WECHAT_READ, PluginPermission.MEDIA),
+            Services.WECHAT_RELATIONSHIP to setOf(PluginPermission.WECHAT_READ),
+            Services.WECHAT_CALL to setOf(PluginPermission.WECHAT_READ),
+            Services.WECHAT_PROXY to setOf(PluginPermission.WECHAT_READ, PluginPermission.WECHAT_WRITE),
+            Services.WECHAT_CHAT to setOf(PluginPermission.WECHAT_READ, PluginPermission.WECHAT_WRITE),
+            Services.MEDIA_LIBRARY to setOf(PluginPermission.MEDIA),
+            Services.AUDIO_TTS to setOf(PluginPermission.MEDIA),
             Services.QUICK_REPLY_LIST to setOf(PluginPermission.STORAGE),
             Services.QUICK_REPLY_SAVE to setOf(PluginPermission.STORAGE),
             Services.QUICK_REPLY_EXECUTE to setOf(PluginPermission.STORAGE),
+            Services.MEDIA_CONNECT to setOf(PluginPermission.MEDIA_MANAGE, PluginPermission.PROVIDER_MANAGE),
+            Services.MEMORY_EMBED to setOf(PluginPermission.CHAT_READ, PluginPermission.LLM_INVOKE),
             Services.MEMORY_RECORD to setOf(PluginPermission.CHAT_READ, PluginPermission.CHAT_WRITE, PluginPermission.STORAGE),
             Services.MEMORY_RETRIEVE to setOf(PluginPermission.CHAT_READ, PluginPermission.STORAGE),
             Services.MEMORY_STATUS to setOf(PluginPermission.CHAT_READ, PluginPermission.STORAGE),
@@ -1263,28 +1344,23 @@ class PluginHub(
             Services.SETTINGS_WRITE to setOf(PluginPermission.SETTINGS_WRITE),
         )
         private val STRICT_BINDINGS = modulePermissions.keys + setOf(
-            Services.CHAT_ENGINE, Services.LLM_GENERATE, Services.CREATION_GENERATE,
+            Services.CHAT_ENGINE, Services.LLM_GENERATE, Services.LLM_MODELS, Services.CREATION_GENERATE,
         )
 
         /** 核心业务服务的每个提供者都需要用户授予 service.replace。 */
-        val CORE_REPLACEABLE_SERVICES: Set<String> = MODULE_PAGES + STRICT_BINDINGS + setOf(
-            Services.LLM_MODELS,
-            PluginPlatformConstants.Services.APP_HOME,
-            PluginPlatformConstants.Services.CHAT_UI,
-            PluginPlatformConstants.Services.CHAT_ENGINE,
-            PluginPlatformConstants.Services.PROMPT_BUILD,
-            PluginPlatformConstants.Services.LLM_GENERATE,
-            PluginPlatformConstants.Services.IMAGE_GENERATE,
-            PluginPlatformConstants.Services.MEDIA_GENERATE,
-            PluginPlatformConstants.Services.MEMORY_RETRIEVE,
-            PluginPlatformConstants.Services.MEMORY_RECORD,
-            PluginPlatformConstants.Services.MEMORY_STATUS,
-            PluginPlatformConstants.Services.MEMORY_MANAGE,
-            PluginPlatformConstants.Services.QUICK_REPLY_LIST,
-            PluginPlatformConstants.Services.QUICK_REPLY_SAVE,
-            PluginPlatformConstants.Services.QUICK_REPLY_EXECUTE,
-            PluginPlatformConstants.Services.SOCIAL_WECHAT_STATUS,
-            PluginPlatformConstants.Services.SOCIAL_WECHAT_SYNC,
-        )
+        val CORE_REPLACEABLE_SERVICES: Set<String> = PAGE_SERVICES + STRICT_BINDINGS + Services.PROMPT_BUILD
+
+        // Eligibility is queried on every dispatch. Compute the immutable sets once and use
+        // the same data for service selection and the user-facing connection directory.
+        private val standardGrants = CORE_REPLACEABLE_SERVICES.associateWith { service ->
+            buildSet {
+                addAll(modulePermissions[service].orEmpty())
+                if (service in PAGE_SERVICES) add(PluginPermission.UI_REGISTER)
+                add(PluginPermission.SERVICE_REPLACE)
+            }
+        }
+        private val nativeGrants = standardGrants.mapValues { (service, grants) ->
+            grants + nativeAccess[service].orEmpty()
+        }
     }
 }

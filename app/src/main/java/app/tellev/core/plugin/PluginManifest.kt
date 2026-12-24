@@ -150,7 +150,7 @@ data class ServiceDeclaration(
 data class UiSlotContribution(
     val id: String,
     val slot: String,
-    val type: String = "button", // button | menu_item | nav_item | setting | status_bar | banner | page_entry
+    val type: String = "button", // button | menu_item | nav_item | setting | status_bar | banner | page_entry | widget
     val label: String,
     val icon: String = "",
     val order: Int = 100,
@@ -245,7 +245,7 @@ object PluginManifestValidator {
     private val SERVICE_NAME_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$")
     private val SEMVER_REGEX = Regex("^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$")
     private val VALID_UI_TYPES = setOf(
-        "button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry",
+        "button", "menu_item", "nav_item", "setting", "status_bar", "banner", "page_entry", "widget",
     )
 
     val json = Json {
@@ -370,6 +370,9 @@ object PluginManifestValidator {
         }
         if (manifest.listens.isNotEmpty() || manifest.publishes.isNotEmpty()) checkSubscription(PluginPermission.EVENTS)
         if (manifest.listens.any { it in PluginPlatformConstants.Events.chat }) checkSubscription(PluginPermission.CHAT_READ)
+        if (manifest.listens.any { it in PluginPlatformConstants.Events.phone }) checkSubscription(PluginPermission.WECHAT_READ)
+        if (manifest.listens.any { it == PluginPlatformConstants.Events.MEDIA_LIBRARY_CHANGED ||
+                it == PluginPlatformConstants.Events.AUDIO_TTS_CHANGED }) checkSubscription(PluginPermission.MEDIA)
         if (PluginPlatformConstants.Events.CHARACTER_CHANGED in manifest.listens) checkSubscription(PluginPermission.CHARACTER_READ)
 
         return ManifestValidationResult(
@@ -385,6 +388,12 @@ object PluginManifestValidator {
             }
             if (ui.slot !in PluginPlatformConstants.Slots.all) invalid("slot", "宿主没有此插槽 " + ui.slot)
             if (ui.label.isBlank()) invalid("label", "请输入显示文字")
+            if (ui.type == "widget") {
+                if (ui.action != "open_ui") invalid("action", "widget requires open_ui")
+                if (ui.slot in setOf(PluginPlatformConstants.Slots.CHAT_MESSAGE_MENU, PluginPlatformConstants.Slots.CHAT_BACKGROUND)) {
+                    invalid("slot", "widget requires an inline or overlay slot")
+                }
+            }
             if (PluginPermission.UI_REGISTER !in manifest.permissions) {
                 add(ManifestDiagnostic("/permissions", "error", "使用插槽需要声明 ui.register"))
             }

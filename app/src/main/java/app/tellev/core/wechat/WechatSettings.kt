@@ -1,5 +1,7 @@
 package app.tellev.core.wechat
 
+import kotlinx.coroutines.sync.withLock
+
 import app.tellev.core.extension.ExtensionSettingsStore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -393,7 +395,30 @@ class WechatSettingsStore(private val settingsStore: ExtensionSettingsStore) {
         })
     }
 
-    suspend fun save(settings: WechatSettings) {
+    private val editLock = kotlinx.coroutines.sync.Mutex()
+    private val updates = kotlinx.coroutines.flow.MutableSharedFlow<WechatSettings>(
+        extraBufferCapacity = 1, onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    internal val changes: kotlinx.coroutines.flow.SharedFlow<WechatSettings> get() = updates
+
+    suspend fun save(settings: WechatSettings) = editLock.withLock { persist(settings) }
+
+    internal suspend fun edit(
+        credentials: WechatApiCredentials? = null,
+        editedKeys: Map<String, String> = emptyMap(),
+        transform: suspend (WechatSettings) -> WechatSettings,
+    ): WechatSettings = editLock.withLock {
+        val current = loadForEdit()
+        val next = transform(current)
+        if (credentials != null && (current.customApiProfiles != next.customApiProfiles || editedKeys.isNotEmpty())) {
+            credentials.saveEdits(current.customApiProfiles, next.customApiProfiles, editedKeys) {
+                if (next != current) persist(next)
+            }
+        } else if (next != current) persist(next)
+        next
+    }
+
+    private suspend fun persist(settings: WechatSettings) {
         val root = settingsStore.getSettings(EXTENSION_ID)
         // Never overwrite a malformed settings payload with fallback defaults.
         decode(root)
@@ -405,6 +430,7 @@ class WechatSettingsStore(private val settingsStore: ExtensionSettingsStore) {
             }
         )
         settingsStore.saveSettings(EXTENSION_ID, merged)
+        updates.tryEmit(settings)
     }
 
     companion object {

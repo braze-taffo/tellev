@@ -69,7 +69,10 @@ internal class SettingsPlugin(
             PluginPermission.CLIPBOARD,
         ),
         provides = listOf(Services.SETTINGS_UI, Services.SETTINGS_READ, Services.SETTINGS_WRITE),
-        optional = listOf(Services.SETTINGS_WRITE),
+        optional = listOf(
+            Services.SETTINGS_WRITE, Services.LLM_MODELS, Services.AUDIO_TTS,
+            Services.MEDIA_CONNECT, Services.MEDIA_GENERATE, Services.IMAGE_GENERATE, Services.PRESET_LIST,
+        ),
     )
 
     override suspend fun activate(hub: PluginHub) {

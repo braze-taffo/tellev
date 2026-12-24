@@ -1,5 +1,8 @@
 package app.tellev.feature.settings
 
+import app.tellev.core.plugin.PluginHub
+import app.tellev.core.plugin.PluginCallContext
+import app.tellev.core.plugin.builtin.ModelDirectory
 import app.tellev.core.plugin.PluginException
 import app.tellev.core.provider.CustomProviderConfig
 import app.tellev.core.provider.OpenAiCompatibilitySettings
@@ -24,24 +27,27 @@ import java.util.UUID
 internal class ProviderCapabilities(
     private val registry: ProviderRegistry,
     private val store: SecretStore,
+    private val hub: PluginHub? = null,
 ) {
     private val edits = Mutex()
 
-    suspend fun call(p: JsonObject, checkAccess: () -> Unit): JsonObject {
+    suspend fun call(p: JsonObject, upstream: PluginCallContext? = null, checkAccess: () -> Unit): JsonObject {
         val action = p.action()
         if (action == "provider.test" || action == "provider.models") {
             p.only("id")
             val id = validatedId(p)
-            val adapter = registry.require(Config.adapterIdFor(id))
+            val source = ModelDirectory(
+                hub, upstream?.callerPluginId ?: SettingsPlugin.ID, upstream?.callerChain.orEmpty(), upstream,
+            )
             val config = Config.loadProviderConfig(store, id)
             checkAccess()
             if (action == "provider.test") {
-                val status = adapter.checkStatus(config)
+                val status = source.status(registry, config)
                 return buildJsonObject { put("available", status.available) }
             }
             // Never include response bodies, status messages or provider metadata.
             val protected = (config.headers.values + listOfNotNull(config.apiKey)).filter { it.isNotEmpty() }
-            val models = adapter.listModels(config).map { it.id }.filter { model ->
+            val models = source.models(registry, config).map { it.id }.filter { model ->
                 model.length in 1..512 && protected.none { model.contains(it) }
             }.take(1024)
             return buildJsonObject { put("models", JsonArray(models.map { JsonPrimitive(it) })) }
