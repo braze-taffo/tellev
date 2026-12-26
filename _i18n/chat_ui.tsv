@@ -113,6 +113,7 @@ chat_generate	生成
 chat_image_gen_cancel	取消
 chat_no_characters	暂无角色
 chat_import_hint	请先在“角色”页导入角色卡。
+chat_open_library	打开角色库
 chat_character_card_interface	角色卡界面
 chat_close_character_card_interface	关闭角色卡界面
 chat_previous_page	上一页
@@ -140,6 +141,7 @@ nav_update_apk_size	安装包约 %1$s MB
 nav_update_now	立即更新
 nav_update_download_started	开始下载新版本…
 chat_picker_layout_title	聊天页布局
+chat_picker_change_layout	调整聊天布局
 chat_picker_columns_label	%1$d列
 chat_picker_sort_title	排序方式
 chat_picker_sort_import_newest	导入时间·新→旧

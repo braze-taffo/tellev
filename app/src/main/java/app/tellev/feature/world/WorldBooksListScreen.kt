@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -44,8 +43,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,9 +60,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageHeader
+import app.tellev.ui.PageMargin
+import app.tellev.ui.pageWidth
 import app.tellev.core.model.WorldBookSummary
-import app.tellev.ui.QuietTag
-import androidx.compose.foundation.background
+import app.tellev.ui.PageEmptyState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -74,6 +75,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import app.tellev.util.UriUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -142,8 +144,8 @@ fun WorldBooksListScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.wblist_title)) },
+            PageHeader(
+                title = stringResource(R.string.wblist_title),
                 actions = {
                     TextButton(onClick = onCreateWithAi) { Text(stringResource(R.string.wblist_ai_create)) }
                     IconButton(onClick = { showSettingsDialog = true }) {
@@ -155,13 +157,13 @@ fun WorldBooksListScreen(
                         Icon(Icons.Default.FileUpload, contentDescription = stringResource(R.string.wblist_import_cd))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
+                shape = RoundedCornerShape(28.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 onClick = {
                     newBookName = ""
                     showCreateDialog = true
@@ -187,40 +189,23 @@ fun WorldBooksListScreen(
                 }
             } else if (visibleBooks.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
+                    modifier = Modifier.fillMaxSize().padding(padding).padding(bottom = 76.dp).verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.Public,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(R.string.wblist_empty),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.wblist_empty_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
+                    PageEmptyState(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        title = stringResource(R.string.wblist_empty),
+                        detail = stringResource(R.string.wblist_empty_hint),
+                    )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(padding).pageWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp,
+                        start = PageMargin, end = PageMargin, top = 12.dp, bottom = 96.dp,
                     ),
                 ) {
                     items(visibleBooks, key = { it.id }) { book ->
@@ -440,29 +425,27 @@ private fun WorldBookListItem(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(start = 14.dp, end = 2.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (activated) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.width(54.dp).height(74.dp),
+                color = if (activated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.align(Alignment.CenterStart).width(5.dp).height(74.dp)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)))
                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                        tint = if (activated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(23.dp))
                 }
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = book.name,
@@ -477,17 +460,18 @@ private fun WorldBookListItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(6.dp))
-                QuietTag(stringResource(if (activated) R.string.ui_world_enabled else R.string.ui_world_disabled))
             }
 
+            val activationLabel = stringResource(if (activated) R.string.ui_world_enabled else R.string.ui_world_disabled)
             Switch(
                 checked = activated,
                 onCheckedChange = { onToggleActivation() },
-                modifier = Modifier.semantics { contentDescription = book.name },
+                modifier = Modifier.semantics {
+                    contentDescription = book.name
+                    stateDescription = activationLabel
+                },
             )
 
-            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
 
             Box {
                 IconButton(onClick = { showMenu = true }) {

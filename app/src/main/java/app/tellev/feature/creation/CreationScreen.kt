@@ -7,11 +7,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -37,7 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -46,9 +48,8 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import app.tellev.core.model.CharacterSummary
 import app.tellev.ui.CharacterCastPicker
@@ -60,8 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -69,7 +68,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +95,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.tellev.R
 import app.tellev.ui.AtmosphereIntro
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.TabDestination
+import app.tellev.ui.TabStrip
+import app.tellev.ui.pageWidth
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
 import app.tellev.util.UriUtils
@@ -137,7 +140,7 @@ private fun InputStream.readBounded(limit: Int): ByteArray {
     return out.toByteArray()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreationHomeScreen(
     viewModel: CreationViewModel,
@@ -163,89 +166,94 @@ fun CreationHomeScreen(
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.crs_cancel)) } },
         )
     }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.crs_home_title)) }, navigationIcon = {
-        TextButton(onClick = onBack) { Text(stringResource(R.string.crs_back)) }
-    }) }) { padding ->
+    Scaffold(topBar = {
+        PageToolbar(stringResource(R.string.crs_home_title), stringResource(R.string.crs_back), onBack)
+    }) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(18.dp),
+            Modifier.fillMaxSize().padding(padding).pageWidth(),
+            contentPadding = PaddingValues(horizontal = PageMargin, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "creation_intro") {
-            AtmosphereIntro(
-                title = stringResource(R.string.ui_creation_intro),
-                subtitle = stringResource(R.string.ui_creation_intro_hint),
-                icon = Icons.Filled.Badge,
-            )
+                AtmosphereIntro(
+                    title = stringResource(R.string.ui_creation_intro),
+                    subtitle = stringResource(R.string.ui_creation_intro_hint),
+                    icon = Icons.Filled.Badge,
+                )
             }
             item(key = "creation_start") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CreationStartCard(
-                    modifier = Modifier.weight(1f),
-                    icon = { Icon(Icons.Filled.Badge, contentDescription = null) },
-                    title = stringResource(R.string.crs_new_character),
-                    description = stringResource(R.string.crs_new_character_desc),
-                    enabled = !state.busy,
-                    onClick = {
-                        val before = viewModel.state.value.current?.id
-                        viewModel.start(CreationKind.Character)
-                        if (viewModel.state.value.current?.id != before) onOpenEditor()
-                    },
-                )
-                CreationStartCard(
-                    modifier = Modifier.weight(1f),
-                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                    title = stringResource(R.string.crs_new_worldbook),
-                    description = stringResource(R.string.crs_new_worldbook_desc),
-                    enabled = !state.busy,
-                    onClick = {
-                        val before = viewModel.state.value.current?.id
-                        viewModel.start(CreationKind.WorldBook)
-                        if (viewModel.state.value.current?.id != before) onOpenEditor()
-                    },
-                )
-            }
+                val config = LocalConfiguration.current
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    maxItemsInEachRow = if (config.screenWidthDp < 365 || config.fontScale > 1.2f) 1 else 2,
+                ) {
+                    CreationStartCard(
+                        modifier = Modifier.weight(1f),
+                        icon = { Icon(Icons.Filled.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        title = stringResource(R.string.crs_new_character),
+                        description = stringResource(R.string.crs_new_character_desc),
+                        enabled = !state.busy,
+                        onClick = {
+                            val before = viewModel.state.value.current?.id
+                            viewModel.start(CreationKind.Character)
+                            if (viewModel.state.value.current?.id != before) onOpenEditor()
+                        },
+                    )
+                    CreationStartCard(
+                        modifier = Modifier.weight(1f),
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        title = stringResource(R.string.crs_new_worldbook),
+                        description = stringResource(R.string.crs_new_worldbook_desc),
+                        enabled = !state.busy,
+                        onClick = {
+                            val before = viewModel.state.value.current?.id
+                            viewModel.start(CreationKind.WorldBook)
+                            if (viewModel.state.value.current?.id != before) onOpenEditor()
+                        },
+                    )
+                }
             }
             item(key = "drafts_header") {
                 Text(stringResource(R.string.crs_drafts_title), style = MaterialTheme.typography.titleMedium)
             }
-                items(state.sessions, key = CreationSessionSummary::id) { session ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = !state.busy) {
-                                viewModel.open(session.id)
-                                onOpenEditor()
-                            }.padding(14.dp)) {
-                                val sessionName = session.cardName.ifBlank { session.worldName.ifBlank {
-                                    stringResource(if (session.kind == CreationKind.Character) R.string.crs_unnamed_character else R.string.crs_unnamed_worldbook)
-                                } }
-                                Text(sessionName, style = MaterialTheme.typography.titleSmall)
-                                val kindLabel = stringResource(if (session.kind == CreationKind.Character) R.string.crs_kind_character else R.string.crs_kind_worldbook)
-                                Text(
-                                    stringResource(R.string.crs_session_meta, kindLabel, session.turnsCount, session.loreCount),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                if (session.sourceLength > 0) {
-                                    Text(stringResource(R.string.crs_source_extracted_short, session.sourceCursor, session.sourceLength), style = MaterialTheme.typography.bodySmall)
-                                }
+            items(state.sessions, key = CreationSessionSummary::id) { session ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(enabled = !state.busy) {
+                            viewModel.open(session.id)
+                            onOpenEditor()
+                        }.padding(14.dp)) {
+                            val sessionName = session.cardName.ifBlank { session.worldName.ifBlank {
+                                stringResource(if (session.kind == CreationKind.Character) R.string.crs_unnamed_character else R.string.crs_unnamed_worldbook)
+                            } }
+                            Text(sessionName, style = MaterialTheme.typography.titleSmall)
+                            val kindLabel = stringResource(if (session.kind == CreationKind.Character) R.string.crs_kind_character else R.string.crs_kind_worldbook)
+                            Text(
+                                stringResource(R.string.crs_session_meta, kindLabel, session.turnsCount, session.loreCount),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (session.sourceLength > 0) {
+                                Text(stringResource(R.string.crs_source_extracted_short, session.sourceCursor, session.sourceLength), style = MaterialTheme.typography.bodySmall)
                             }
-                            IconButton(onClick = { pendingDelete = session }, enabled = !state.busy) {
-                                Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.crs_delete),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        }
+                        IconButton(onClick = { pendingDelete = session }, enabled = !state.busy) {
+                            Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.crs_delete),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
+            }
         }
     }
 }
 
-/** Wide tinted entry card for starting a new creation session. */
+/** Adapt the two creation actions to the width and text size of the device. */
 @Composable
 private fun CreationStartCard(
     modifier: Modifier = Modifier,
@@ -257,19 +265,18 @@ private fun CreationStartCard(
 ) {
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier.clip(RoundedCornerShape(22.dp)).clickable(enabled = enabled, onClick = onClick),
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 154.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
                     .padding(8.dp),
             ) { icon() }
-            Text(title, style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Text(description, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -369,8 +376,10 @@ fun CreationEditorScreen(
     LaunchedEffect(session?.id) { tab = 0 }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(stringResource(if (session?.kind == CreationKind.WorldBook) R.string.crs_editor_title_worldbook else R.string.crs_editor_title_character)) },
-                navigationIcon = { TextButton(onClick = { viewModel.close(); onBack() }) { Text(stringResource(R.string.crs_back)) } },
+            PageToolbar(
+                title = stringResource(if (session?.kind == CreationKind.WorldBook) R.string.crs_editor_title_worldbook else R.string.crs_editor_title_character),
+                backLabel = stringResource(R.string.crs_back),
+                onBack = { viewModel.close(); onBack() },
                 actions = {
                     TextButton(onClick = { viewModel.saveArtifact(onSaved) }, enabled = session != null && !state.busy) {
                         Text(stringResource(if (session?.kind == CreationKind.WorldBook) R.string.crs_save_to_worldbook else R.string.crs_save_to_character_list))
@@ -396,7 +405,7 @@ fun CreationEditorScreen(
             }
             return@Scaffold
         }
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).pageWidth()) {
             state.error?.let { CreationBanner(it, isError = true) }
             state.info?.let { CreationBanner(it, isError = false) }
             when (tab) {
@@ -418,33 +427,26 @@ fun CreationEditorScreen(
 /** Bottom navigation across the editor tabs; the chat tab carries an activity badge. */
 @Composable
 private fun CreationBottomNav(tab: Int, kind: CreationKind, busy: Boolean, onSelect: (Int) -> Unit) {
-    NavigationBar {
-        NavigationBarItem(
-            selected = tab == 0, onClick = { onSelect(0) },
-            icon = {
-                if (busy) {
-                    BadgedBox(badge = { Badge() }) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) }
-                } else Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null)
-            },
-            label = { Text(stringResource(R.string.crs_tab_chat)) },
-        )
-        if (kind == CreationKind.Character) {
-            NavigationBarItem(selected = tab == 1, onClick = { onSelect(1) },
-                icon = { Icon(Icons.Filled.Badge, contentDescription = null) },
-                label = { Text(stringResource(R.string.crs_kind_character)) })
-            NavigationBarItem(selected = tab == 2, onClick = { onSelect(2) },
-                icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                label = { Text(stringResource(R.string.crs_kind_worldbook)) })
-            NavigationBarItem(selected = tab == 3, onClick = { onSelect(3) },
-                icon = { Icon(Icons.Filled.Preview, contentDescription = null) },
-                label = { Text(stringResource(R.string.crs_tab_frontend)) })
-            NavigationBarItem(selected = tab == 4, onClick = { onSelect(4) },
-                icon = { Icon(Icons.Filled.Tune, contentDescription = null) },
-                label = { Text(stringResource(R.string.crs_tab_advanced)) })
-        } else {
-            NavigationBarItem(selected = tab == 2, onClick = { onSelect(2) },
-                icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                label = { Text(stringResource(R.string.crs_kind_worldbook)) })
+    val destinations = remember(kind) {
+        buildList {
+            add(Triple(0, R.string.crs_tab_chat, Icons.AutoMirrored.Filled.Chat))
+            if (kind == CreationKind.Character) add(Triple(1, R.string.crs_kind_character, Icons.Filled.Badge))
+            add(Triple(2, R.string.crs_kind_worldbook, Icons.AutoMirrored.Filled.MenuBook))
+            if (kind == CreationKind.Character) {
+                add(Triple(3, R.string.crs_tab_frontend, Icons.Filled.Preview))
+                add(Triple(4, R.string.crs_tab_advanced, Icons.Filled.Tune))
+            }
+        }
+    }
+    TabStrip(
+        count = destinations.size, selectedIndex = destinations.indexOfFirst { it.first == tab },
+        compact = false, slots = {},
+    ) { width ->
+        destinations.forEach { (index, label, icon) ->
+            TabDestination(
+                label = stringResource(label), icon = icon, width = width, selected = tab == index,
+                compact = false, onClick = { onSelect(index) }, showBadge = busy && index == 0,
+            )
         }
     }
 }
@@ -614,7 +616,7 @@ private fun CreationConversation(session: CreationSession, state: CreationUiStat
         listState.scrollToItem(1 + session.turns.size +
             (if (busy) 1 else 0) + (if (questionPending) 1 else 0))
     }
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = PageMargin, vertical = 10.dp)) {
         LazyColumn(Modifier.weight(1f), state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -694,7 +696,7 @@ private fun CreationConversation(session: CreationSession, state: CreationUiStat
             }
             state.pendingQuestion?.let { question ->
                 item(key = "creation-question") {
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(stringResource(R.string.crs_agent_asking),
                                 style = MaterialTheme.typography.labelMedium,
@@ -769,9 +771,9 @@ private fun CreationConversation(session: CreationSession, state: CreationUiStat
                     input = ""
                 },
                 enabled = (!busy || questionPending) && input.isNotBlank(),
-                modifier = Modifier.padding(bottom = 2.dp),
+                modifier = Modifier.padding(bottom = 4.dp).size(48.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.crs_send))
+                Icon(Icons.Default.ArrowUpward, contentDescription = stringResource(R.string.crs_send))
             }
         }
     }
@@ -917,7 +919,7 @@ private fun CreationBriefForm(kind: CreationKind, busy: Boolean, onStart: (Strin
     var multipleCharacters by remember(kind) { mutableStateOf(false) }
     var detail by remember(kind) { mutableStateOf(CreationDetail.Normal) }
     var loreOneByOne by remember(kind) { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.crs_brief_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.crs_brief_hint), style = MaterialTheme.typography.bodySmall)
@@ -976,13 +978,12 @@ private fun CreationBriefForm(kind: CreationKind, busy: Boolean, onStart: (Strin
     }
 }
 
-/** Rounded outlined panel giving the editor sections a consistent card look. */
+/** Group related draft fields on one surface. */
 @Composable
 private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
@@ -996,14 +997,13 @@ private fun DraftSection(title: String, initiallyExpanded: Boolean = false, cont
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .clickable { expanded = !expanded }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -1030,7 +1030,7 @@ private fun CharacterDraftEditor(
     val coverBitmap = remember(coverPng) {
         coverPng?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DraftSection(stringResource(R.string.crs_section_cover)) {
             if (coverBitmap != null) {
@@ -1079,7 +1079,7 @@ private fun AdvancedAssetsPanel(session: CreationSession, viewModel: CreationVie
     val regexes = extensions["regex_scripts"] as? JsonArray ?: JsonArray(emptyList())
     val variables = helper?.get("variables") as? JsonObject ?: JsonObject(emptyMap())
     fun JsonObject.label(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.crs_assets_summary, scripts.size, regexes.size, variables.size),
             style = MaterialTheme.typography.titleMedium)
@@ -1138,7 +1138,7 @@ private fun WorldDraftEditor(
     // fields ≈ 32k LayoutNodes / ~300k mutable states ≈ 200MB heap) froze the
     // main thread in GC and caused the world-draft OOM/ANR. LazyColumn keeps
     // only visible entry cards composed.
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp),
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "header") {
             CreationWorkflowPanel(session, busy, viewModel)
@@ -1172,7 +1172,7 @@ private fun WorldDraftEditor(
             }
         }
         itemsIndexed(session.lore, key = { index, _ -> "lore-$index" }) { index, item ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DraftField(stringResource(R.string.crs_field_lore_title), item.title, busy) { viewModel.editLore(index, item.copy(title = it)) }
                     DraftField(stringResource(R.string.crs_field_keys), item.keys.joinToString(", "), busy) { text ->
@@ -1230,7 +1230,7 @@ private fun FrontendPreview(card: CharacterDraft, viewModel: CreationViewModel, 
     // Share the screen with the editor field below instead of a fixed 360dp slab:
     // opening pages are designed for a full screen and were cut in half.
     val previewHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PageMargin, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(R.string.crs_frontend_hint))
         if (card.frontendHtml.isNotBlank()) {

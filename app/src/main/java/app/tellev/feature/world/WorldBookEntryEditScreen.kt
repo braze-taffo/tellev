@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,8 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.PageMargin
+import app.tellev.ui.pageWidth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,13 +120,13 @@ fun WorldBookEntryEditScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(if (entry?.content?.isBlank() == true || entry?.keys?.isEmpty() == true) stringResource(R.string.wbedit_new_entry) else stringResource(R.string.wbedit_edit_entry)) },
-                navigationIcon = {
-                    IconButton(onClick = { leaveEditor() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.wbedit_back_cd))
-                    }
-                },
+            PageToolbar(
+                title = stringResource(
+                    if (entry?.content?.isBlank() == true || entry?.keys?.isEmpty() == true) R.string.wbedit_new_entry
+                    else R.string.wbedit_edit_entry,
+                ),
+                backLabel = stringResource(R.string.wbedit_back_cd),
+                onBack = ::leaveEditor,
                 actions = {
                     IconButton(
                         enabled = !state.isSaving,
@@ -139,9 +139,6 @@ fun WorldBookEntryEditScreen(
                         Icon(Icons.Default.Save, contentDescription = stringResource(R.string.wbedit_save_entry_cd))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
             )
         },
         modifier = modifier,
@@ -166,9 +163,9 @@ fun WorldBookEntryEditScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .padding(padding).pageWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(horizontal = PageMargin, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

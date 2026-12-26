@@ -63,6 +63,16 @@ class TopLevelNavigationAndroidTest {
     }
 
     @Test
+    fun pickerLayoutButtonOpensTheSameSheetAndBackDismissesIt() {
+        tap(R.string.chat_picker_change_layout)
+        waitUntil { matches(R.string.chat_picker_layout_title).isNotEmpty() }
+        shell("input keyevent 4")
+        waitUntil { chatPickerVisible() && matches(R.string.chat_picker_layout_title).isEmpty() }
+        assertTrue(tabsVisible())
+        assertFalse(activity.isFinishing)
+    }
+
+    @Test
     fun longPressOpensLayoutAndPinsACardWithoutOpeningAConversation() {
         val preferences = AppPreferences(activity)
         val columns = preferences.chatPickerColumns

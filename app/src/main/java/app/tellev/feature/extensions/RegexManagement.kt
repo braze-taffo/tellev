@@ -44,10 +44,11 @@ internal fun RegexRuleRow(
 @Composable
 internal fun GlobalRegexCard(state: ExtensionsUiState, viewModel: ExtensionsViewModel, onDelete: (RegexDeleteTarget) -> Unit) {
     val summaries = remember(state.globalRegexScripts) { CharacterRegexApplier.summarizeScripts(state.globalRegexScripts) }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ri_global_title, summaries.size), style = MaterialTheme.typography.titleSmall)
-            if (summaries.isEmpty()) Text(stringResource(R.string.ri_global_empty), style = MaterialTheme.typography.bodySmall)
+            if (summaries.isEmpty()) Text(stringResource(R.string.ri_global_empty), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             summaries.forEach { script ->
                 key(script.id) {
                     RegexRuleRow(script, state.regexBusy,
@@ -63,12 +64,12 @@ internal fun GlobalRegexCard(state: ExtensionsUiState, viewModel: ExtensionsView
 @Composable
 internal fun PresetRegexCard(state: ExtensionsUiState, viewModel: ExtensionsViewModel, onDelete: (RegexDeleteTarget) -> Unit) {
     val info = state.presetRegex ?: return
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.ri_preset_title, info.presetName, info.scripts.size), style = MaterialTheme.typography.titleSmall)
             Text(
                 stringResource(if (info.scripts.isEmpty()) R.string.ri_preset_empty else R.string.ri_preset_hint),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val scope = RegexScope.Preset(info.category, info.presetId)
             info.scripts.forEach { script ->

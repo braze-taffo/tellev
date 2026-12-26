@@ -87,7 +87,7 @@ data class SettingsUiState(
     val secretIds: List<String> = emptyList(),
     val interfaceStyle: InterfaceStyle = InterfaceStyle.Classic,
     val themeMode: ThemeMode = ThemeMode.System,
-    val themeAccent: ThemeAccent = ThemeAccent.Warm,
+    val themeAccent: ThemeAccent = ThemeAccent.Classic,
     val chatBubbleAlpha: Float = 0.6f,
     val chatFontSizeSp: Int = 16,
     val chatImmersive: Boolean = false,
@@ -130,7 +130,7 @@ class SettingsViewModel(
     // Media-backed ComfyUI preset store (shared storage layout with the chat coordinators).
     private val mediaSettingsStore = MediaGenSettingsStore(ExtensionSettingsStore(dataStore.layout.extensions), secretStore)
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val _uiState = MutableStateFlow(SettingsUiState(themeAccent = themeAccentFlow.value))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     // Domain Controllers

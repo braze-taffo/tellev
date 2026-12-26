@@ -1,61 +1,50 @@
-<!-- release-version: 1.7.3 -->
+<!-- release-version: 2.0.0 -->
 
-## 1.7.3 · Call a character
+## 2.0.0 · Choose plugin permissions
 
-Start a simulated video call in a one-on-one WeChat conversation. The Text only option shows dialogue. Pictures can also generate scenes.
-
-<!-- where -->
-- WeChat → Private chat → + → Video call
-
-<!-- steps -->
-1. Type an opening line or leave it blank to let the character speak first. Minimize the call and tap the floating window to return.
-2. After hanging up, tap the call record in the chat to review it.
-3. To have AI speak for you, choose AI compose under +. Tapping Generate sends the messages directly to this chat.
-
-## Give each character a voice
-
-Connect IndexTTS or VoxCPM2 to play WeChat voice messages and spoken lines during calls.
+Plugins now handle chat, prompts and WeChat. You decide what each plugin can do.
 
 <!-- where -->
-- Settings → Models and presets → TTS Voice
+- Choose plugin permissions at startup
+- Extras → Plugin Center → Permissions
 
 <!-- steps -->
-1. Enable TTS, choose a provider, enter the server address and tap Connect. If you need to set up a server, copy the installation prompt at the bottom.
-2. Preview a voice, then assign it under Voice settings in a WeChat contact’s profile.
-3. Tap a voice message or a line in a call to hear it.
+1. When the permission screen appears, tap Details. Clear any permissions you don't want to grant, then continue.
+2. To change access later, find the plugin under Permissions. You can adjust both built-in and third-party plugins here.
 
-## Track spending and relationships
+## Install from the Plugin Market
 
-The wallet tracks fictional red packets and transfers in each session. No real money changes hands. Relationship progress shows how a relationship has evolved.
+Browse plugins by cover and author, then install or update them without leaving the app.
 
 <!-- where -->
-- WeChat → Me → Wallet
-- WeChat → Contact profile → Relationship progress
+- Extras → Plugin Center → Plugin Market
 
 <!-- steps -->
-1. Tap Set up with AI and check the starting balance. Review red packets and transfers under Transactions.
-2. Under Relationship progress, tap Analyze to find milestones in your chats and story.
+1. Search for a plugin or author. Open the listing to check the version and requested permissions.
+2. If you trust the author, tap Install and enable. Sensitive permissions need separate approval. Tap Update and enable when a new version is available.
+3. To share your own plugin, tap Publish. Sign in on the website and upload your package and cover.
 
-## Find characters and pictures faster
+## Choose a service provider
 
-Pin favorite characters and browse story illustrations, WeChat media and previous avatars from the current session together.
+When several plugins provide the same service, you can choose a default and make exceptions for individual plugins.
+
+<!-- where -->
+- Extras → Plugin Center → Bindings
+- Plugin Center → Profiles
+
+<!-- steps -->
+1. Search for a service under Bindings. Pick a default provider or leave it on Automatic.
+2. Under Choose separately for each plugin, tap the button next to a plugin to set an exception. Choose Follow global to remove it.
+3. Under Profiles, tap Save Profile As and name your setup so you can switch back to it later.
+
+## Adjust the chat list and colors
+
+Classic has a new navigation bar, search fields and grouped settings. Your saved style and colors stay in place.
 
 <!-- where -->
 - Chat → Character list
-- WeChat → Discover → Media Library
+- Settings → Appearance
 
 <!-- steps -->
-1. Press and hold a card and choose Pin to top. Set column count and sort order in Chat page layout.
-2. Browse the library by category and tap a thumbnail to preview it. When WeChat is off, open the library from the story chat.
-
-## Manage separate model and image settings
-
-Save multiple WeChat API configurations and choose individual prompt entries. Image settings follow the active preset.
-
-<!-- where -->
-- WeChat → Me → API settings or Prompt settings
-- Settings → Models and presets → Image generation → ComfyUI
-
-<!-- steps -->
-1. Choose Separate API, add a configuration and test the connection. To reuse a preset, enable Unlocked preset mode under Prompt settings and choose a preset and entries.
-2. Switch presets in the ComfyUI basics tab to set up workflows, automatic images and styles independently.
+1. Tap the grid above the character list to change the column count or sort by name or import date.
+2. To try the new blue palette, choose Classic under Appearance, then select Classic blue under Color theme.

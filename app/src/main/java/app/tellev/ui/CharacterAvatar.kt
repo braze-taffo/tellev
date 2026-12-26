@@ -35,7 +35,7 @@ fun CharacterAvatar(
         modifier = modifier.clip(shape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        val initial = fallbackText.firstOrNull()?.uppercase()?.toString() ?: "?"
+        val initial = characterInitial(fallbackText).uppercase().ifBlank { "?" }
         if (file != null && file.exists()) {
             SubcomposeAsyncImage(
                 model = file,
@@ -44,7 +44,9 @@ fun CharacterAvatar(
                 modifier = Modifier.fillMaxSize(),
                 loading = {},
                 error = {
-                    Initials(initial, fallbackTextStyle)
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Initials(initial, fallbackTextStyle)
+                    }
                 },
             )
         } else {
@@ -53,10 +55,15 @@ fun CharacterAvatar(
     }
 }
 
+internal fun characterInitial(name: String): String = name.trimStart().let {
+    if (it.isEmpty()) "" else it.substring(0, it.offsetByCodePoints(0, 1))
+}
+
 @Composable
 private fun Initials(initial: String, style: TextStyle) {
     Text(
         text = initial,
+        maxLines = 1,
         style = style,
         color = MaterialTheme.colorScheme.onPrimaryContainer,
         fontWeight = FontWeight.Bold,

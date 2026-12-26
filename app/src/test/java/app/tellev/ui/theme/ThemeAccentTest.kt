@@ -1,12 +1,22 @@
 package app.tellev.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
 
 class ThemeAccentTest {
+    @Test
+    fun `classic navigation labels remain legible in both modes`() {
+        listOf(ThemeAccent.Classic.lightColors(), ThemeAccent.Classic.darkColors()).forEach { scheme ->
+            val selected = scheme.primary.copy(alpha = .12f).compositeOver(scheme.surface)
+            assertTrue(contrastRatio(scheme.primary, selected) >= 4.5)
+            assertTrue(contrastRatio(scheme.onSurfaceVariant, scheme.surface) >= 4.5)
+        }
+    }
+
     @Test
     fun `parses persisted enum names`() {
         assertEquals(ThemeAccent.Warm, parseThemeAccent("Warm"))

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,12 +27,11 @@ import androidx.compose.material.icons.filled.ExtensionOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,8 +44,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -58,9 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageHeader
+import app.tellev.ui.PageMargin
+import app.tellev.ui.pageWidth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,8 +112,8 @@ fun ExtensionsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.ext_title)) },
+            PageHeader(
+                title = stringResource(R.string.ext_title),
                 actions = {
                     TextButton(onClick = { regexPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }, enabled = !state.regexBusy) {
                         Text(stringResource(R.string.ri_import))
@@ -119,9 +122,6 @@ fun ExtensionsScreen(
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.ext_refresh_cd))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
         modifier = modifier,
@@ -139,17 +139,18 @@ fun ExtensionsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding).pageWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = PageMargin, vertical = 12.dp),
             ) {
                 item(key = "plugin_center_entry") {
                     val graph = app.tellev.LocalTellevGraph.current
                     val pluginList by graph.pluginManager.plugins.collectAsState()
                     val activeCount = pluginList.count { it.enabled }
                     val serviceList by graph.pluginHub.servicesSnapshot.collectAsState()
-                    ElevatedCard(
+                    Card(
                         onClick = onOpenPluginCenter,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -158,6 +159,16 @@ fun ExtensionsScreen(
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Extension, null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.plugins_center_card_title),
@@ -176,9 +187,9 @@ fun ExtensionsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = onOpenPluginCenter) {
-                                Text(stringResource(R.string.plugins_center_card_manage))
-                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.plugins_center_card_manage),
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -324,13 +335,7 @@ private fun ExtensionCard(
     val hasDebug = extension.installed || hasSettings
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (extension.loaded) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-            },
-        ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
         Column(
             modifier = Modifier
@@ -353,37 +358,16 @@ private fun ExtensionCard(
                     },
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = extension.name,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = extension.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (hasSettings) {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.ext_settings_cd),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                if (hasDebug) {
-                    TextButton(onClick = onOpenDebug) {
-                        Text(stringResource(R.string.ext_debug_button))
-                    }
-                }
+                Text(extension.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = extension.name },
                     checked = extension.loaded,
                     enabled = !extension.locked,
                     onCheckedChange = { onToggle() },
                 )
             }
+            Text(extension.description, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             runtimeStatus?.lastError?.let { lastError ->
                 Text(
@@ -394,24 +378,35 @@ private fun ExtensionCard(
                 )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                extension.permissions.forEach { permission ->
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(permission) },
-                    )
+            if (extension.permissions.isNotEmpty() || extension.locked) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    extension.permissions.forEach { permission -> ExtensionLabel(permission) }
+                    if (extension.locked) ExtensionLabel(stringResource(R.string.ext_auto_enable_chip))
                 }
-                if (extension.locked) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(stringResource(R.string.ext_auto_enable_chip)) },
-                    )
+            }
+            if (hasSettings || hasDebug) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (hasSettings) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.ext_settings_cd),
+                                tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    if (hasDebug) {
+                        TextButton(onClick = onOpenDebug) { Text(stringResource(R.string.ext_debug_button)) }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ExtensionLabel(label: String) {
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
     }
 }
 
@@ -428,7 +423,7 @@ private fun CharacterAssetCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
     ) {
         Column(
@@ -456,17 +451,17 @@ private fun CharacterAssetCard(
                 } else {
                     stringResource(R.string.ext_worldbook_imported)
                 }
-                AssistChip(onClick = {}, label = { Text(worldLabel) })
-                AssistChip(onClick = {}, label = { Text(stringResource(R.string.ext_regex_count, asset.regexScripts)) })
-                AssistChip(onClick = {}, label = { Text(stringResource(R.string.ext_th_scripts_count, asset.tavernHelperScripts)) })
-                AssistChip(onClick = {}, label = { Text(stringResource(R.string.ext_data_count, asset.tavernHelperData)) })
+                ExtensionLabel(worldLabel)
+                ExtensionLabel(stringResource(R.string.ext_regex_count, asset.regexScripts))
+                ExtensionLabel(stringResource(R.string.ext_th_scripts_count, asset.tavernHelperScripts))
+                ExtensionLabel(stringResource(R.string.ext_data_count, asset.tavernHelperData))
             }
             if (asset.regexScriptSummaries.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { regexExpanded = !regexExpanded }
-                        .padding(vertical = 2.dp),
+                        .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -505,7 +500,7 @@ private fun EmptyAssetState() {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
     ) {
         Column(
