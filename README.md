@@ -1,22 +1,49 @@
 ![Tellev](docs/tellev.svg)
 
 <p align="center">
-  <strong>Android 原生 AI 角色聊天客户端，兼容 SillyTavern 角色卡、世界书和预设。</strong>
+  <strong>Tellev 2.0.0 · 在 Android 上和角色聊天、写故事，用插件定制自己的酒馆。</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/braze-taffo/tellev/releases"><strong>下载正式版 APK</strong></a>　·
+  <a href="https://github.com/braze-taffo/tellev/releases/latest"><strong>下载 APK</strong></a>　·
+  <a href="https://tellev.tellev.click/plugins/"><strong>插件市场</strong></a>　·
   <a href="https://tellev.tellev.click/">官网</a>　·
   <a href="https://tellev.tellev.click/sillytavern-android/">安装与配置教程</a>　·
   <a href="CHANGELOG.md">更新记录</a>
 </p>
 
-## Tellev 有什么特点？
+Tellev 是一款原生 Android AI 角色聊天客户端。导入 SillyTavern 的角色卡、世界书和预设，接上自己的模型服务，就能在手机或平板上开始故事。**无需安装 Termux，也不用运行 SillyTavern 服务器。**
 
-装好 APK，接上自己的模型服务，就能在手机上导入酒馆角色卡、写世界书、跑剧情。**无需在手机上安装 Termux 或启动 SillyTavern 服务器。** 角色、会话和世界书由应用在本机管理，生成回复时会把所需的对话上下文发送给你配置的模型服务。
+## 开始第一次对话
 
-### 原生 Android 界面，适合读长对话
+1. **安装应用**　准备一台 Android 12 或更高版本的设备，从 [GitHub Releases](https://github.com/braze-taffo/tellev/releases/latest) 下载 `tellev-X.Y.Z.apk`。首次启动时，点「详情」查看内置插件申请的权限，按需勾选后继续。
+2. **连接模型**　在「设置 → 模型与预设 → 管理模型服务配置」填写 API 地址、密钥和模型名称。可以连接 DeepSeek、Gemini、OpenAI 兼容接口或自建的 Ollama 服务。
+3. **选一个角色**　在「聊天」页点「打开角色库」，或直接进入「角色」页。导入 PNG、JSON 等格式的角色卡，也可以点「新建角色」自己写，或让「AI 创建」帮你起草。
+4. **开始聊天**　回到「聊天」页，选中角色，输入第一条消息并发送。想让同一个故事换个走向，可以切换候选回复，或在「会话」里另开一条剧情。
 
-在手机上开启「沉浸式聊天」，向上滑动时顶栏、导航栏和输入框会自动收起，双击消息区就能恢复。换到平板上，聊天可以用双栏布局，管理角色和资料时可以用三栏布局。
+角色、会话和世界书保存在本机。Tellev 不内置聊天模型，生成回复时会把所需的对话上下文发送给你选择的模型服务。
+
+## 用插件搭配自己的酒馆
+
+想把聊天窗口换成视觉小说界面，同时保留原来的角色和会话？在「扩展 → 插件中心」安装并授权[视觉小说聊天插件](examples/plugins/community-vn-chat-ui)，然后打开「连接」，为「聊天界面」选择这个插件。想换回来，选回原来的提供者即可。
+
+聊天、提示词、微信、创作和设置等功能都由插件提供。内置插件和第三方插件通过同一个中枢连接，声明自己能提供的服务和需要的能力。通常由中枢自动匹配，你也可以自己选。
+
+| 想做什么 | 在插件中心怎么操作 |
+| --- | --- |
+| 找插件 | 打开「插件市场」，按名称或作者搜索。点开详情，核对作者、版本和权限后选「下载并启用」。已有新版时可直接更新。 |
+| 管理权限 | 在「权限」里分别调整每个插件的授权。第三方插件安装后会启用，读取聊天等敏感权限需要另行允许。 |
+| 切换服务 | 在「连接」里搜索聊天界面、提示词引擎等服务。可以更换全局默认提供者，也可以只为某个插件单独指定。 |
+| 保存几套搭配 | 在「方案」里点「另存当前方案」，分别保存日常聊天、写作等场景下启用的插件和连接，之后一键切换。 |
+
+也可以直接在浏览器访问 [插件市场](https://tellev.tellev.click/plugins/)。浏览和下载无需注册。要分享自己的作品，登录后点「发布插件」，上传 `.tvplugin` 或 ZIP 包并选一张封面。已发布的作品可以在「我的发布」里单独换封面。
+
+## 从一张角色卡开始写故事
+
+### 适合长对话的原生界面
+
+在「设置 → 外观」里选择经典或 DSH 界面。新版经典界面支持浅色、深色和跟随系统，保留你选过的配色。点聊天角色列表上方的网格按钮可以调整列数和排序，长按角色卡可以置顶。
+
+开启「沉浸式聊天」后，向上滑动时顶栏、导航栏和输入框会自动收起，双击消息区就能恢复。换到平板上，聊天可以用双栏布局，管理角色和资料时可以用三栏布局。
 
 - **读回复** · 文字可以边生成边显示，支持 Markdown 表格、推理内容分区显示和角色卡里的 HTML 片段。
 - **改剧情** · 编辑已有消息、重新生成并切换候选回复，或为同一角色另开会话。会话面板可以查看各条剧情的消息数和 Token 用量。
@@ -40,9 +67,11 @@
 
 ### 每条剧情都有自己的虚拟手机
 
-在「微信」页，角色可以给你发私信、在群里聊天、发朋友圈。每个会话都有独立的联系人和消息记录，同一张卡开两条剧情，手机里的故事也各自发展。
+在模拟的「微信」里，角色可以发私信、在群里聊天、发朋友圈。每个会话都有独立的联系人和消息记录，同一张卡开两条剧情，手机里的故事也各自发展。
 
 正文和手机可以互通。例如角色在正文里说「地址发你了」，模型可通过 `<wechat>` 标签把消息送到虚拟手机。手机时间跟随正文里的时间标签，剧情跳到三天后，手机里的时间也会跟着走。
+
+在私聊里点「＋ → 视频通话」可以和角色模拟通话，挂断后还能回看。接入 IndexTTS 或 VoxCPM2 后，可以给联系人选音色，听语音消息和通话台词。
 
 ### 让插图出现在对应的消息里
 
@@ -51,15 +80,6 @@
 手动配图可以选择 **ComfyUI 或 NovelAI**。点开图片能按消息浏览、重新生成或重试失败的任务。想找之前的插图，直接打开当前会话的媒体库即可。
 
 [虚拟手机、配图与聊天功能指南](docs/FEATURES.md) · [移动端酒馆选择指南](https://tellev.tellev.click/mobile-tavern/)
-
-## 开始第一次对话
-
-你需要一台 **Android 12 或更高版本**的设备，以及一个可用的模型服务。Tellev 不内置聊天模型。
-
-1. **安装应用。** 在 [GitHub Releases](https://github.com/braze-taffo/tellev/releases) 选择文件名形如 `tellev-X.Y.Z.apk` 的正式版。带 `-mnn` 后缀的是独立的生图版。
-2. **连接模型。** 打开「设置 → 模型服务 → 管理模型服务配置」，新增连接，填写 API 地址、密钥和模型名。支持 DeepSeek、Gemini、OpenAI 兼容接口，也可以连接自建的 Ollama 服务。
-3. **选择角色。** 在「角色」页点右上角的「导入角色卡」，选择 PNG 或 JSON 文件。手头没有卡片时，可以点「新建角色」自己写，或用「AI 创建」生成初稿。
-4. **发送消息。** 回到「聊天」页，点选角色开始对话。想用同一个角色尝试另一条剧情时，在顶栏「会话」里新建会话即可。
 
 ## SillyTavern 兼容到什么程度？
 
@@ -77,7 +97,24 @@
 
 [格式与扩展兼容范围](docs/COMPATIBILITY.md) · [MVU 兼容说明](docs/MVU-COMPATIBILITY.md)
 
-## 参与开发
+## 写一个自己的插件
+
+用 JavaScript 写逻辑，用 HTML 和 CSS 做页面，不用修改 Android 主程序。可以先给聊天输入栏加一个按钮，也可以做一整套带独立页面和消息通知的应用。
+
+- **跟着示例改**　从 [聊天工具](examples/plugins/community-chat-tools)、[视觉小说聊天界面](examples/plugins/community-vn-chat-ui) 或 [多页社交应用](examples/plugins/community-mini-social) 选一个起点。
+- **让 AI 帮你写**　把 [插件开发 Skill](skills/tellev-plugin-developer/SKILL.md) 交给编程助手，按里面的模板声明服务、权限和页面入口。
+- **查接口**　[插件开发指南](docs/plugin-architecture/PLUGIN-SDK.md) · [类型定义](plugin-sdk/tellev-plugin-sdk.d.ts) · [服务与事件目录](plugin-sdk/service-catalog.generated.json)
+
+装好 Node.js 后，在仓库根目录运行下面两条命令，即可校验并打包示例插件。
+
+```sh
+node plugin-sdk/tools/validate-plugin.mjs examples/plugins/community-chat-tools
+node plugin-sdk/tools/package-plugin.mjs examples/plugins/community-chat-tools app/build/plugin-packages/community-chat-tools.tvplugin
+```
+
+把生成的 `.tvplugin` 文件传到手机，在「扩展 → 插件中心 → 安装插件包」里选择它。打开一段对话，点输入栏旁的「插入旁白」就能填入动作描写。允许插件读取聊天后，还能在消息菜单里选「统计本楼字数」。
+
+## 参与主程序开发
 
 项目使用 Kotlin、Jetpack Compose 和 Material 3。准备好 JDK 17 和 Android SDK 36 后，可在仓库根目录运行 `.\gradlew.bat test`。
 
