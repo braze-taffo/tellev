@@ -13,7 +13,7 @@ setabout_qq_copied	已复制群号 754350480
 setabout_qq_group	QQ 交流群：tellev酒馆交流群
 setabout_title	关于
 setabout_version	tellev v%1$s
-setapp_accent_classic	经典蓝紫
+setapp_accent_classic	经典蓝
 setapp_accent_label	配色主题
 setapp_accent_amber	琥珀
 setapp_accent_forest	森绿
@@ -32,7 +32,7 @@ setapp_theme_dark	深色
 setapp_theme_light	浅色
 setapp_theme_system	跟随系统
 setapp_title	主题
-setappctl_accent_classic	经典蓝紫
+setappctl_accent_classic	经典蓝
 setappctl_accent_amber	琥珀
 setappctl_accent_forest	森绿
 setappctl_accent_lavender	薰衣草

@@ -40,8 +40,7 @@ class AppPreferences(
     /**
      * Accent palette preference stored as the enum name so the storage layer
      * stays independent of the UI-layer ThemeAccent type; callers parse with
-     * [app.tellev.ui.theme.parseThemeAccent]. Defaults to the Warm palette so
-     * existing installs (which have no stored value) pick up the new look.
+     * [app.tellev.ui.theme.parseThemeAccent]. An explicit selection always wins.
      */
     var themeAccentName: String
         get() = prefs.getString(KEY_THEME_ACCENT, DEFAULT_THEME_ACCENT) ?: DEFAULT_THEME_ACCENT
@@ -211,9 +210,8 @@ class AppPreferences(
          *  string so this layer does not depend on the UI enum. */
         const val DEFAULT_THEME_MODE = "System"
 
-        /** Literal "Warm" — the ThemeAccent.Warm enum name; same rationale as
-         *  [DEFAULT_THEME_MODE]. */
-        const val DEFAULT_THEME_ACCENT = "Warm"
+        /** Blue is the default only when no accent has been stored. */
+        const val DEFAULT_THEME_ACCENT = "Classic"
 
         /** Legacy hardcoded bubble alpha in ChatScreen; keep as default so
          *  existing installs see no visual change. */

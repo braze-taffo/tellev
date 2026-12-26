@@ -1,6 +1,11 @@
 package app.tellev.feature.settings
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -37,10 +42,10 @@ internal fun SectionHeader(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
-            .padding(10.dp)) {
+        Box(Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+            .padding(7.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.primary)
+                tint = MaterialTheme.colorScheme.onPrimary)
         }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -73,5 +78,34 @@ internal fun SectionHeader(
                 )
             }
         }
+    }
+}
+
+/** Shared row for links and switches inside an inset settings group. */
+@Composable
+internal fun SettingsEntry(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.background(colors.primaryContainer, RoundedCornerShape(10.dp)).padding(7.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.primary)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        if (trailing != null) trailing()
+        else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = colors.onSurfaceVariant)
     }
 }

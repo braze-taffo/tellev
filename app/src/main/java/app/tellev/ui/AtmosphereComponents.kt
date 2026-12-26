@@ -1,10 +1,11 @@
 package app.tellev.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,11 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,53 +46,57 @@ fun CharacterPortraitCard(
     onLongClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
-            CharacterCover(file, name, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                listOf(Color.Transparent, Color.Black.copy(alpha = 0.3f)),
-            )))
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { trailing() }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = maxWidth < 116.dp
+        val type = MaterialTheme.typography
+        val captionHeight = with(LocalDensity.current) {
+            if (compact) type.titleSmall.lineHeight.toDp()
+            else type.titleMedium.lineHeight.toDp() + type.bodySmall.lineHeight.toDp() + 3.dp
         }
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text(tags.take(2).joinToString(" · ").ifBlank { "✦" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val subtitle = tags.filter(String::isNotBlank).take(2).joinToString(" · ")
+        Column(Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(if (compact) 13.dp else 19.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+            Box(Modifier.fillMaxWidth().heightIn(max = 430.dp).aspectRatio(.88f)) {
+                CharacterCover(file, name, Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.TopEnd).padding(if (compact) 3.dp else 6.dp)) { trailing() }
+            }
+            Column(
+                Modifier.padding(horizontal = if (compact) 6.dp else 13.dp, vertical = if (compact) 8.dp else 12.dp)
+                    .heightIn(min = captionHeight),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                Text(name, style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    maxLines = if (compact || subtitle.isNotEmpty()) 1 else 2, overflow = TextOverflow.Ellipsis)
+                if (!compact && subtitle.isNotEmpty()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
 
+private val coverTints = listOf(
+    Color(0xFF5183BA), Color(0xFF498D88), Color(0xFF886FAD),
+    Color(0xFFB36D5C), Color(0xFF5A75BE), Color(0xFF9E6287),
+)
+
 /** Presentation only: covers reuse the card image and never write to the card. */
 @Composable
 fun CharacterCover(file: File?, name: String, modifier: Modifier = Modifier) {
-    val palettes = listOf(
-        listOf(Color(0xFF684637), Color(0xFF282129)),
-        listOf(Color(0xFF375953), Color(0xFF1D3038)),
-        listOf(Color(0xFF5C4B70), Color(0xFF292635)),
-        listOf(Color(0xFF6A5941), Color(0xFF353331)),
-    )
-    val colors = palettes[(name.hashCode() and Int.MAX_VALUE) % palettes.size]
+    val tint = coverTints[(name.hashCode() and Int.MAX_VALUE) % coverTints.size]
+    val top = androidx.compose.ui.graphics.lerp(tint, Color.White, .38f)
+    val bottom = androidx.compose.ui.graphics.lerp(tint, Color.Black, .14f)
     Box(
-        modifier = modifier.background(Brush.linearGradient(colors)).clearAndSetSemantics { },
+        modifier = modifier.background(Brush.linearGradient(listOf(top, bottom))).clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color.White.copy(alpha = 0.06f), size.width * 0.7f,
-                Offset(size.width * 0.85f, size.height * 0.1f))
-            drawCircle(Color.White.copy(alpha = 0.04f), size.width * 0.5f,
-                Offset(size.width * 0.1f, size.height * 0.9f))
-        }
+        val first = characterInitial(name)
         Text(
-            name.take(1).ifBlank { "✦" },
-            style = MaterialTheme.typography.displayLarge,
-            color = Color.White.copy(alpha = 0.38f),
+            first, style = MaterialTheme.typography.displayMedium, maxLines = 1,
+            fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = .9f),
         )
         // The gradient/initial stays visible for JSON cards and failed image decodes.
         if (file != null) {
@@ -116,33 +119,18 @@ fun AtmosphereIntro(
     label: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceContainerLow))),
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(colors.primary.copy(alpha = 0.06f), size.width * 0.35f,
-                Offset(size.width, 0f))
+        Surface(shape = RoundedCornerShape(14.dp), color = colors.primaryContainer) {
+            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.padding(11.dp).size(24.dp))
         }
-        Row(
-            Modifier.fillMaxWidth().padding(22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (label != null) {
-                    Text(label, style = MaterialTheme.typography.labelMedium,
-                        color = colors.primary, fontWeight = FontWeight.SemiBold)
-                }
-                Text(title, style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant)
-            }
-            Surface(shape = RoundedCornerShape(18.dp), color = colors.surface.copy(alpha = 0.65f)) {
-                Icon(icon, contentDescription = null, tint = colors.primary,
-                    modifier = Modifier.padding(14.dp).size(28.dp))
-            }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
     }
 }

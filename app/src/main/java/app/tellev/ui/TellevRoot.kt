@@ -46,27 +46,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubble
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,13 +82,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -141,14 +139,15 @@ private enum class TellevTab(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val outline: ImageVector,
     val contentDescription: String = label,
 ) {
-    Chat("chat", "聊天", Icons.Default.ChatBubble),
-    Wechat("wechat", "微信", Icons.Default.Forum),
-    Characters("characters", "角色", Icons.Default.People),
-    World("world", "世界书", Icons.Default.Public),
-    Extensions("extensions", "扩展", Icons.Default.Extension),
-    Settings("settings", "设置", Icons.Default.Settings),
+    Chat("chat", "聊天", Icons.Default.ChatBubble, Icons.Outlined.ChatBubble),
+    Wechat("wechat", "微信", Icons.Default.Forum, Icons.Outlined.Forum),
+    Characters("characters", "角色", Icons.Default.People, Icons.Outlined.People),
+    World("world", "世界书", Icons.Default.Public, Icons.Outlined.Public),
+    Extensions("extensions", "扩展", Icons.Default.Extension, Icons.Outlined.Extension),
+    Settings("settings", "设置", Icons.Default.Settings, Icons.Outlined.Settings),
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -435,37 +434,22 @@ fun TellevRoot() {
                 enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(200)),
                 exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(200)) + fadeOut(tween(200)),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(
-                        topStart = if (chatImmersive) 20.dp else 24.dp,
-                        topEnd = if (chatImmersive) 20.dp else 24.dp,
-                    ),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shadowElevation = 8.dp,
-                ) {
-                Column {
-                appSlots.Chips(Slots.APP_NAVIGATION)
-                NavigationBar(
-                    containerColor = Color.Transparent,
-                    tonalElevation = 0.dp,
-                    // 沉浸模式：压掉 NavigationBar 自带的底部 inset，改由外层
-                    // navigationBarsPadding 撑出这段高度——Surface 背景随之画到
-                    // 屏幕最下沿，手势条叠在底栏上而不是露出一截黑边。
-                    windowInsets = if (chatImmersive) WindowInsets(0, 0, 0, 0) else NavigationBarDefaults.windowInsets,
-                    modifier = if (chatImmersive) Modifier.navigationBarsPadding().height(64.dp) else Modifier,
-                ) {
+                TabStrip(
+                    count = tabs.size,
+                    selectedIndex = tabs.indexOfFirst { it.provider == null && it.route == currentTab?.route },
+                    compact = chatImmersive,
+                    slots = { appSlots.Chips(Slots.APP_NAVIGATION) },
+                ) { width ->
                     tabs.forEach { item ->
                         val tab = TellevTab.entries.find { it.route == item.route && item.provider == null }
                         if (tab == null) {
-                            val label = item.label ?: stringResource(R.string.plugins_center_title)
-                            NavigationBarItem(
-                                selected = false,
+                            TabDestination(
+                                label = item.label ?: stringResource(R.string.plugins_center_title),
+                                icon = Icons.Outlined.Extension, width = width, selected = false, compact = chatImmersive,
                                 onClick = {
                                     if (item.provider == null) navController.navigate("plugins")
                                     else modulePluginPage(item.provider, item.route)
                                 },
-                                icon = { Icon(Icons.Default.Extension, contentDescription = label) },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             )
                             return@forEach
                         }
@@ -477,14 +461,13 @@ fun TellevRoot() {
                             TellevTab.Extensions -> R.string.nav_tab_extensions
                             TellevTab.Settings -> R.string.nav_tab_settings
                         }
-                        NavigationBarItem(
-                            // 微信 tab：覆盖层打开时点亮（底栏此时隐藏，回来时保持选中一致）。
-                            selected = (tab == TellevTab.Wechat && wechatOpen) || currentTab == tab,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            ),
+                        val selected = (tab == TellevTab.Wechat && wechatOpen) || currentTab == tab
+                        TabDestination(
+                            label = item.label ?: stringResource(tabLabelRes),
+                            icon = if (selected) tab.icon else tab.outline,
+                            width = width,
+                            selected = selected,
+                            compact = chatImmersive,
                             onClick = {
                                 if (tab == TellevTab.Wechat) {
                                     if (wechatPluginActive) {
@@ -502,25 +485,8 @@ fun TellevRoot() {
                                     showChatPickerLayoutSheet = true
                                 }
                             } else Modifier,
-                            icon = {
-                                Icon(
-                                    tab.icon,
-                                    contentDescription = item.label ?: stringResource(tabLabelRes),
-                                    modifier = Modifier.size(if (chatImmersive) 22.dp else 24.dp),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = item.label ?: stringResource(tabLabelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 11.sp,
-                                )
-                            },
                         )
                     }
-                }
-                }
                 }
             }
         },
@@ -528,7 +494,8 @@ fun TellevRoot() {
         NavHost(
             navController = navController,
             startDestination = TellevTab.Chat.route,
-            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
             fun NavGraphBuilder.appPage(
                 route: String,
@@ -609,6 +576,8 @@ fun TellevRoot() {
                         interfaceStyle = interfaceStyle,
                         immersive = chatImmersive,
                         onBarsVisibleChange = { chatBarsVisible = it },
+                        onPickerLayout = { showChatPickerLayoutSheet = true },
+                        onOpenCharacters = { navigateToTab(TellevTab.Characters.route) },
                         onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
                         onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
                         onOpenProviderSettings = { navController.navigate("settings/providers") },
@@ -985,7 +954,7 @@ fun TellevRoot() {
 }
 
 /**
- * NavigationBarItem consumes the down event as a selectable. Observe the initial pass
+ * The selectable tab consumes the down event as a selectable. Observe the initial pass
  * without stealing taps from it. Only a stationary hold consumes the final up event.
  */
 private fun Modifier.chatLayoutShortcut(label: String, open: () -> Unit): Modifier =

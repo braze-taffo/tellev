@@ -199,14 +199,15 @@ chat_generate	Generate	生成	생성
 chat_image_gen_cancel	Cancel	キャンセル	취소
 chat_no_characters	No characters	キャラクターがいません	캐릭터가 없습니다
 chat_import_hint	Import a character card on the Characters page first.	先に「キャラクター」ページでキャラカードをインポートしてください。	먼저 "캐릭터" 페이지에서 캐릭터 카드를 가져오세요.
+chat_open_library	Open Characters	キャラクター一覧を開く	캐릭터 목록 열기
 chat_character_card_interface	Character card view	キャラカード画面	캐릭터 카드 화면
 chat_close_character_card_interface	Close character card view	キャラカード画面を閉じる	캐릭터 카드 화면 닫기
 chat_previous_page	Previous	前のページ	이전 페이지
 chat_next_page	Next	次のページ	다음 페이지
 nav_tab_chat	Chat	チャット	채팅
-nav_tab_characters	Characters	キャラクター	캐릭터
-nav_tab_world	World Books	ワールドブック	월드북
-nav_tab_extensions	Extensions	拡張	확장
+nav_tab_characters	Cards	キャラ	캐릭터
+nav_tab_world	Books	世界書	월드북
+nav_tab_extensions	Extras	拡張	확장
 nav_tab_settings	Settings	設定	설정
 nav_preset_limit_title	Please check your current generation preset	現在の生成プリセットを確認してください	현재 생성 프리셋을 확인하세요
 nav_preset_limit_message	The legacy default preset caps context at only 4096 and output at 300, which can badly truncate world books and replies. The new built-in defaults are 1,000,000 / 131,072. Imported or manually edited presets are never overwritten — go to "Settings → Generation Presets" to switch or review the current preset.	旧デフォルトプリセットはコンテキスト上限4096・出力上限300しかなく、ワールドブックや応答が大きく切り詰められる可能性があります。新版の内蔵デフォルトは1,000,000 / 131,072に調整済みです。インポートまたは手動変更したプリセットは強制上書きされません。「設定 → 生成プリセット」から切り替え・確認してください。	기존 기본 프리셋은 컨텍스트上限 4096, 출력上限 300으로 월드북과 응답이 크게 잘릴 수 있습니다. 새 기본값은 1,000,000 / 131,072로 조정되었습니다. 가져오거나 직접 수정한 프리셋은 강제로 덮어쓰지 않으니 "설정 → 생성 프리셋"에서 확인하세요.
@@ -720,7 +721,7 @@ setabout_qq_copied	Copied group number 754350480	グループ番号754350480を�
 setabout_qq_group	QQ group: tellev酒馆交流群	QQグループ：tellev酒館交流群	QQ 그룹: tellev酒馆交流群
 setabout_title	About	このアプリについて	정보
 setabout_version	tellev v%1$s	tellev v%1$s	tellev v%1$s
-setapp_accent_classic	Classic blue-violet	クラシック青紫	클래식 청보라
+setapp_accent_classic	Classic blue	クラシックブルー	클래식 블루
 setapp_accent_label	Color theme	カラーテーマ	색상 테마
 setapp_accent_amber	Amber	アンバー	앰버
 setapp_accent_forest	Forest	フォレスト	포레스트
@@ -739,7 +740,7 @@ setapp_theme_dark	Dark	ダーク	다크
 setapp_theme_light	Light	ライト	라이트
 setapp_theme_system	Follow system	システムに従う	시스템 설정 따름
 setapp_title	Theme	テーマ	테마
-setappctl_accent_classic	Classic blue-violet	クラシック青紫	클래식 청보라
+setappctl_accent_classic	Classic blue	クラシックブルー	클래식 블루
 setappctl_accent_amber	Amber	アンバー	앰버
 setappctl_accent_forest	Forest	フォレスト	포레스트
 setappctl_accent_lavender	Lavender	ラベンダー	라벤더
@@ -1340,8 +1341,8 @@ chat_input_voice_listening	Listening…	聞き取り中…	듣는 중…
 chat_render_pending	Processing message…	メッセージを処理中…	메시지 처리 중…
 creng_phase_waiting_user	Waiting for you to pick an option…	選択肢を選ぶのを待っています…	선택을 기다리는 중…
 crs_agent_asking	Waiting for your choice	あなたの選択を待っています	선택을 기다리는 중
-crs_new_character_desc	Craft a full character card with AI	AIと一緒にキャラカードを作る	AI와 함께 캐릭터 카드 만들기
-crs_new_worldbook_desc	Turn lore or source text into a world book	設定や原文からワールドブックを作る	설정이나 원문에서 월드북 만들기
+crs_new_character_desc	Design a character and opening line	キャラと第一声を作る	캐릭터와 첫 대사 만들기
+crs_new_worldbook_desc	Organize lore and settings	背景や設定を整理する	배경과 설정 정리하기
 crs_section_advanced	Advanced fields	詳細設定	고급 설정
 crs_section_basic	Basics	基本情報	기본 정보
 crs_section_cover	Cover & export	表紙とエクスポート	표지 및 내보내기
@@ -1968,7 +1969,8 @@ wx_inject_story_window	Injected record time range	注入記録の時間範囲	�
 wx_inject_story_window_hint	Only chat history and Moments within this range of the current WeChat time are injected into the story request; anything older is left out (shared by private chats, group chats and Moments). Time filtering runs first, then the counts above trim the rest. Choose Unlimited to skip time filtering. Default: the last 3 days.	本文のリクエストに注入するチャット履歴とモーメンツは、WeChat の現在時刻からこの範囲内の内容だけを読み込み、範囲外は含めません（個人チャット・グループチャット・モーメンツ共通）。先に時間で絞ってから、上の件数で切り詰めます。「無制限」を選ぶと時間で絞りません。既定は直近 3 日。	본문 요청에 주입하는 채팅 기록과 모멘트는 현재 위챗 시각에서 이 범위 안의 내용만 가져오고 범위 밖은 제외합니다(개인 채팅·그룹 채팅·모멘트 공통). 시간 필터를 먼저 적용한 뒤 위의 개수로 잘라냅니다. 「제한 없음」을 고르면 시간으로 거르지 않습니다. 기본값은 최근 3일.
 wx_inject_done	Done	完了	완료
 chat_picker_layout_title	Chat page layout	チャット画面レイアウト	채팅 화면 레이아웃
-chat_picker_columns_label	Columns · %1$d	%1$d列	%1$d단
+chat_picker_change_layout	Change chat layout	チャットのレイアウトを変更	채팅 레이아웃 변경
+chat_picker_columns_label	Cols %1$d	%1$d列	%1$d단
 chat_picker_sort_title	Sort order	並べ替え	정렬 방식
 chat_picker_sort_import_newest	Import time · new → old	取り込み日時・新→旧	가져오기 시간 · 새로움→오래됨
 chat_picker_sort_import_oldest	Import time · old → new	取り込み日時・旧→新	가져오기 시간 · 오래됨→새로움
@@ -2243,8 +2245,8 @@ wx_profile_key_failure	Could not access the API key for this profile. Try again.
 wx_media_delete_failure	Some media could not be deleted. The library has been refreshed.	一部のメディアを削除できませんでした。ライブラリを更新しました。	일부 미디어를 삭제하지 못했습니다. 라이브러리를 새로고침했습니다.
 wx_api_invalid_endpoint	Check the endpoint. Use the same protocol, host and port for models and chat.	接続先を確認してください。モデル一覧とチャットには同じプロトコル、ホスト、ポートを使用してください。	주소를 확인하세요. 모델 목록과 채팅에 동일한 프로토콜, 호스트, 포트를 사용하세요.
 wx_api_models_unavailable	Could not read the models. Check the endpoint and models path.	モデル一覧を取得できません。接続先とモデル一覧のパスを確認してください。	모델 목록을 읽을 수 없습니다. 주소와 모델 목록 경로를 확인하세요.
-plugins_center_card_title	Plugin Center · Everything is a Plugin	プラグインセンター · Everything is a Plugin	플러그인 센터 · Everything is a Plugin
-plugins_center_card_summary	Enabled: %1$d/%2$d · Services: %3$d · Install plugins, switch bindings, permissions & recovery	%1$d/%2$d プラグイン有効 · %3$d サービス · 導入・接続切替・権限と復旧	플러그인 %1$d/%2$d개 활성 · 서비스 %3$d개 · 설치, 연결 전환, 권한 및 복구
+plugins_center_card_title	Plugin Center	プラグインセンター	플러그인 센터
+plugins_center_card_summary	Enabled %1$d/%2$d · Services %3$d	%1$d/%2$d 件有効 · サービス %3$d 件	%1$d/%2$d개 활성 · 서비스 %3$d개
 plugins_center_card_manage	Manage	管理	관리
 plugins_center_title	Plugin Center	プラグインセンター	플러그인 센터
 plugins_back	Back	戻る	뒤로
@@ -2448,3 +2450,25 @@ plugins_service_get_variable	Read global variables	グローバル変数を取�
 plugins_service_set_variable	Write global variables	グローバル変数を保存	전역 변수 쓰기
 plugins_phone_clock	WeChat story time	WeChat の物語時刻	위챗 이야기 시간
 plugins_phone_avatar	WeChat avatar generation	WeChat のアイコン生成	위챗 프로필 사진 생성
+market_title	Plugin Market	プラグイン市場	플러그인 마켓
+market_back	Back to plugins	プラグインに戻る	플러그인으로 돌아가기
+market_publish	Publish	公開する	게시하기
+market_search	Search plugins or authors	プラグインや作者を検索	플러그인 또는 작성자 검색
+market_fetch_error	Cannot load the market. Check your connection and retry.	読み込めません。接続を確認して再試行してください。	마켓을 불러올 수 없습니다. 연결을 확인하세요.
+market_retry	Retry	再試行	다시 시도
+market_empty	No matching plugins	該当するプラグインはありません	검색 결과가 없습니다
+market_prev	Previous	前へ	이전
+market_next	Next	次へ	다음
+market_refresh	Refresh	更新	새로고침
+market_perms	Requested permissions	要求される権限	요청 권한
+market_none	None	なし	없음
+market_notice	Install only if you trust this author. The plugin will be enabled. Sensitive permissions require separate approval.	信頼できる作者の場合のみインストールしてください。導入後は有効になり、重要な権限には別途許可が必要です。	신뢰하는 작성자의 플러그인만 설치하세요. 설치하면 활성화되며 민감한 권한은 별도로 허용해야 합니다.
+market_install	Install and enable	導入して有効化	설치 및 활성화
+market_update	Update and enable	更新して有効化	업데이트 및 활성화
+market_installed	Installed	導入済み	설치됨
+market_incompatible	Requires Tellev %1$s or newer	Tellev %1$s 以降が必要です	Tellev %1$s 이상 필요
+market_conflict	An existing plugin with this ID has a different source. Cannot overwrite it.	同じ ID のプラグインは入手元が違うため上書きできません。	같은 ID의 플러그인 출처가 달라 덮어쓸 수 없습니다.
+market_install_error	Download or validation failed. Refresh and retry.	ダウンロードまたは検証に失敗しました。更新して再試行してください。	다운로드 또는 검증 실패. 새로고침 후 다시 시도하세요.
+market_done	Installed and enabled. Review access in Permissions.	導入して有効化しました。権限を確認できます。	설치 및 활성화되었습니다. 권한을 확인하세요.
+market_close	Close	閉じる	닫기
+market_inactive	Installed but not running. Check permissions and connections in the plugin center.	導入済みですが起動できません。権限と接続を確認してください。	설치되었으나 실행되지 않습니다. 권한과 연결을 확인하세요.

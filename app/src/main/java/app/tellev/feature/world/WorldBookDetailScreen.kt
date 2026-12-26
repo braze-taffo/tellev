@@ -17,15 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Badge
+import app.tellev.ui.QuietTag
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,15 +32,12 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,6 +53,12 @@ import androidx.compose.ui.unit.dp
 import app.tellev.R
 import app.tellev.core.model.WorldBookEntry
 import app.tellev.ui.AtmosphereIntro
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageSearchField
+import app.tellev.ui.pageWidth
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -92,13 +93,10 @@ fun WorldBookDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(book?.name ?: stringResource(R.string.wbdetail_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.wbdetail_back_cd))
-                    }
-                },
+            PageToolbar(
+                title = stringResource(R.string.wbdetail_title),
+                backLabel = stringResource(R.string.wbdetail_back_cd),
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { searchActive = !searchActive }) {
                         Icon(
@@ -112,9 +110,6 @@ fun WorldBookDetailScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
         floatingActionButton = {
@@ -123,7 +118,10 @@ fun WorldBookDetailScreen(
                     onClick = {
                         onEditEntry("new")
                     },
-                    icon = { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.wbdetail_new_entry)) },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     text = { Text(stringResource(R.string.wbdetail_new_entry)) },
                 )
             }
@@ -133,34 +131,29 @@ fun WorldBookDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(padding).pageWidth()
                 .animateContentSize(),
         ) {
             Crossfade(targetState = searchActive, label = "search_bar") { active ->
                 if (active) {
-                    OutlinedTextField(
+                    PageSearchField(
                         value = searchQuery,
                         onValueChange = {
                             searchQuery = it
                             viewModel.searchEntries(it)
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        placeholder = { Text(stringResource(R.string.wbdetail_search_placeholder)) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    searchQuery = ""
-                                    viewModel.searchEntries("")
-                                }) {
-                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.wbdetail_clear_cd))
-                                }
+                        modifier = Modifier.padding(horizontal = PageMargin, vertical = 8.dp),
+                        placeholder = stringResource(R.string.wbdetail_search_placeholder),
+                    ) {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = {
+                                searchQuery = ""
+                                viewModel.searchEntries("")
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.wbdetail_clear_cd))
                             }
-                        },
-                    )
+                        }
+                    }
                 }
             }
 
@@ -183,7 +176,9 @@ fun WorldBookDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.padding(PageMargin), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(book.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             text = if (searchQuery.isNotEmpty()) stringResource(R.string.wbdetail_no_match) else stringResource(R.string.wbdetail_empty),
                             style = MaterialTheme.typography.bodyLarge,
@@ -204,7 +199,7 @@ fun WorldBookDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp,
+                        start = PageMargin, end = PageMargin, top = 12.dp, bottom = 104.dp,
                     ),
                 ) {
                     item(key = "book_intro") {
@@ -254,8 +249,7 @@ private fun WorldBookEntryItem(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
         colors = CardDefaults.cardColors(
-            containerColor = if (entry.enabled) MaterialTheme.colorScheme.surfaceContainerLowest
-            else MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = if (entry.enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
         ),
     ) {
         Column(
@@ -277,93 +271,36 @@ private fun WorldBookEntryItem(
                 )
 
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = displayTitle },
                     checked = entry.enabled,
                     onCheckedChange = { onToggleEnabled() },
                 )
             }
 
             if (entry.keys.size > 1) {
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    entry.keys.take(4).forEach { key ->
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                Text(
-                                    text = key,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                            modifier = Modifier.height(24.dp),
-                        )
-                    }
-                    if (entry.keys.size > 4) {
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.wbdetail_more_keys, entry.keys.size - 4),
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            },
-                            modifier = Modifier.height(24.dp),
-                        )
-                    }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entry.keys.take(4).forEach { key -> QuietTag(key) }
+                    if (entry.keys.size > 4) QuietTag(stringResource(R.string.wbdetail_more_keys, entry.keys.size - 4))
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Badge(containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Text(
-                        stringResource(R.string.wbdetail_priority_badge, entry.priority),
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    QuietTag(stringResource(R.string.wbdetail_priority_badge, entry.priority))
+                    QuietTag(stringResource(R.string.wbdetail_depth_badge, entry.depth))
+                    if (entry.constant) QuietTag(stringResource(R.string.wbdetail_badge_constant))
+                    if (entry.selective) QuietTag(stringResource(R.string.wbdetail_badge_selective))
                 }
-                Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(
-                        stringResource(R.string.wbdetail_depth_badge, entry.depth),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                if (entry.constant) {
-                    Badge(containerColor = MaterialTheme.colorScheme.errorContainer) {
-                        Text(
-                            stringResource(R.string.wbdetail_badge_constant),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-                if (entry.selective) {
-                    Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) {
-                        Text(
-                            stringResource(R.string.wbdetail_badge_selective),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
                 IconButton(
                     onClick = { showDeleteDialog = true },
-                    modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = stringResource(R.string.wbdetail_delete_entry_cd),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(21.dp),
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }

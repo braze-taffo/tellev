@@ -924,10 +924,6 @@ internal fun LazyListScope.presetSectionItems(
     onDeletePreset: (GenerationPreset) -> Unit,
     onEditPreset: (GenerationPreset) -> Unit,
 ) {
-    item(key = "divider_1") {
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    }
-
     item(key = "preset_header") {
         SectionHeader(
             icon = Icons.Default.Settings,

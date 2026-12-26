@@ -167,6 +167,13 @@ class PluginManager(
         result
     }
 
+    internal suspend fun installMarket(item: MarketPlugin, bytes: ByteArray): PluginInstallResult = mutex.withLock {
+        item.verify(bytes)
+        val result = installer.installFromZip(bytes.inputStream(), item)
+        registerInstalledResultLocked(result, autoEnable = true)
+        result
+    }
+
     suspend fun installDirectory(sourceDir: Path, autoEnable: Boolean = false): PluginInstallResult = mutex.withLock {
         val result = installer.installFromDirectory(sourceDir)
         registerInstalledResultLocked(result, autoEnable)

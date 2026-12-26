@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,12 +63,13 @@ internal fun MemoryExtensionCard() {
         vectorChoices = custom
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.extmem_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.extmem_subtitle), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.extmem_subtitle), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = saved.enabled, onCheckedChange = { enabled ->
                     val next = saved.copy(enabled = enabled)

@@ -8,11 +8,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.CircleShape
+import app.tellev.ui.PageHeader
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageEmptyState
+import app.tellev.ui.LibraryWidth
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
@@ -22,7 +35,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,47 +61,54 @@ internal fun CharacterPickerScreen(
     pinnedIds: Set<String>,
     onTogglePinned: (String) -> Unit,
     actor: String,
+    onLayout: () -> Unit,
+    onOpenCharacters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val sorted = remember(characters, pinnedIds, sort) {
         sortChatPickerCharacters(characters, pinnedIds, sort)
     }
     val ordered = LibraryChoices.characters.visibleTo(actor, sorted)
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns.coerceIn(1, 5)),
-        modifier = modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(18.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (isLoading && ordered.isEmpty()) {
-            item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+    // A user-selected one- or two-column layout should not turn into a wall of enlarged images on tablets.
+    val count = columns.coerceIn(1, 5)
+    val gridWidth = if (count == 1) 448.dp else (300.dp * count + PageMargin * 2).coerceAtMost(LibraryWidth)
+    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        PageHeader(stringResource(R.string.nav_tab_chat), modifier = Modifier.widthIn(max = gridWidth), library = true) {
+            IconButton(onClick = onLayout) {
+                Icon(Icons.Outlined.GridView, contentDescription = stringResource(R.string.chat_picker_change_layout))
             }
-        } else if (ordered.isEmpty()) {
-            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                Box(Modifier.fillMaxWidth().height(280.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.chat_no_characters),
-                            style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.chat_import_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (ordered.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                if (isLoading) CircularProgressIndicator()
+                else PageEmptyState(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    title = stringResource(R.string.chat_no_characters),
+                    detail = stringResource(R.string.chat_import_hint),
+                ) {
+                    Button(onClick = onOpenCharacters, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.chat_open_library))
                     }
                 }
             }
         } else {
-            items(ordered, key = { it.id }) { character ->
-                CharacterCardWithOptions(
-                    character = character,
-                    pinned = character.id in pinnedIds,
-                    avatarFile = avatarFiles[character.id],
-                    onClick = { onCharacterSelected(character.id) },
-                    onTogglePinned = { onTogglePinned(character.id) },
-                )
+            val gap = if (count >= 4) 8.dp else 14.dp
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(count),
+                modifier = Modifier.widthIn(max = gridWidth).fillMaxSize(),
+                contentPadding = PaddingValues(start = PageMargin, end = PageMargin, top = 12.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(ordered, key = { it.id }) { character ->
+                    CharacterCardWithOptions(
+                        character = character,
+                        pinned = character.id in pinnedIds,
+                        avatarFile = avatarFiles[character.id],
+                        onClick = { onCharacterSelected(character.id) },
+                        onTogglePinned = { onTogglePinned(character.id) },
+                    )
+                }
             }
         }
     }
@@ -125,12 +144,14 @@ private fun CharacterCardWithOptions(
             onLongClick = { menuOpen = true },
             trailing = if (pinned) {
                 @Composable {
-                    Icon(
-                        Icons.Default.PushPin,
-                        contentDescription = stringResource(R.string.chat_picker_pinned_badge),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = stringResource(R.string.chat_picker_pinned_badge),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(5.dp).size(16.dp),
+                        )
+                    }
                 }
             } else {
                 @Composable {}

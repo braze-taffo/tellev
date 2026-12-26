@@ -1,6 +1,7 @@
 package app.tellev.feature.guide
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,15 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -40,6 +37,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.PageMargin
+import app.tellev.ui.pageWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import app.tellev.core.guide.GuideDocument
 import app.tellev.core.guide.GuideKind
 import app.tellev.core.guide.GuidePage
@@ -66,7 +71,6 @@ private sealed interface GuideState {
  * 窗口几何。放进应用窗口后，inset 语义与 App 自己的底栏完全一致（顶栏照旧自己让开
  * 状态栏，底部行让开导航栏）。宿主需保证它盖在页面之上，见 `TellevRoot` 与 `SettingsScreen`。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GuideOverlay(kind: GuideKind, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -87,14 +91,12 @@ internal fun GuideOverlay(kind: GuideKind, onDismiss: () -> Unit) {
     BackHandler(onBack = onDismiss)
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = { Text(stringResource(titleRes)) },
-                navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.guide_close))
-                    }
-                },
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            PageToolbar(
+                title = stringResource(titleRes),
+                backLabel = stringResource(R.string.guide_close),
+                onBack = onDismiss,
+                backIcon = Icons.Default.Close,
             )
             // 正文区必须按 weight 拿「顶栏剩下的高度」。这里用 fillMaxSize 会让
             // Column 按整块可用高度去量它，整体比可用空间高出正好一个顶栏。
@@ -125,33 +127,31 @@ internal fun GuideOverlay(kind: GuideKind, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GuidePager(kind: GuideKind, document: GuideDocument, onFinish: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { document.pages.size })
     val scope = rememberCoroutineScope()
     val lastIndex = document.pages.lastIndex
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().pageWidth()) {
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { index ->
             GuidePageView(document.pages[index])
         }
         HorizontalDivider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 顶部不用管——Material3 的 TopAppBar 会自己让开状态栏；底部这一行
-                // 让开导航栏，否则按钮会压在手势条下。
+        FlowRow(
+            modifier = Modifier.fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = PageMargin, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
+                modifier = Modifier.align(Alignment.CenterVertically),
                 text = stringResource(R.string.guide_page_indicator, pagerState.currentPage + 1, document.pages.size),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pagerState.currentPage > 0) {
                     TextButton(
                         onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
@@ -181,10 +181,10 @@ private fun GuidePageView(page: GuidePage) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = PageMargin, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(text = page.title, style = MaterialTheme.typography.headlineSmall)
+        Text(text = page.title, style = MaterialTheme.typography.headlineMedium)
         Text(text = page.summary, style = MaterialTheme.typography.bodyLarge)
         LabeledList(label = stringResource(R.string.guide_label_where), items = page.where)
         LabeledList(label = stringResource(R.string.guide_label_how), items = page.steps, numbered = true)
@@ -193,7 +193,8 @@ private fun GuidePageView(page: GuidePage) {
 
 @Composable
 private fun LabeledList(label: String, items: List<String>, numbered: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+        .padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,

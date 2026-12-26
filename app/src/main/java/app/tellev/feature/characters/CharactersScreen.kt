@@ -12,7 +12,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,17 +33,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.material.icons.filled.Save
-import app.tellev.ui.CharacterCover
 import app.tellev.ui.CharacterPortraitCard
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -77,8 +72,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -95,6 +88,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageHeader
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.PageEmptyState
+import app.tellev.ui.PageSearchField
+import app.tellev.ui.PageMargin
+import app.tellev.ui.pageWidth
 import app.tellev.core.model.CharacterCard
 import app.tellev.core.model.CharacterWorldBinding
 import app.tellev.core.model.CharacterCastBinding
@@ -193,8 +192,9 @@ fun CharactersListScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.chars_title)) },
+            PageHeader(
+                title = stringResource(R.string.chars_title),
+                library = true,
                 actions = {
                     TextButton(onClick = onCreateWithAi) { Text(stringResource(R.string.chars_ai_create)) }
                     IconButton(onClick = { importLauncher.launch("*/*") }) {
@@ -211,14 +211,14 @@ fun CharactersListScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onCreateClick,
+                shape = RoundedCornerShape(28.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text(stringResource(R.string.chars_new_character)) },
             )
@@ -229,22 +229,17 @@ fun CharactersListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .pageWidth(library = true)
                 .animateContentSize(),
         ) {
             Crossfade(targetState = searchActive, label = "search_bar") { active ->
                 if (active) {
-                    OutlinedTextField(
+                    PageSearchField(
                         value = searchQuery,
-                        onValueChange = {
-                            viewModel.search(it)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        placeholder = { Text(stringResource(R.string.chars_search_placeholder)) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
+                        onValueChange = { viewModel.search(it) },
+                        modifier = Modifier.padding(horizontal = PageMargin, vertical = 8.dp),
+                        placeholder = stringResource(R.string.chars_search_placeholder),
+                        trailing = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = {
                                     viewModel.search("")
@@ -270,43 +265,22 @@ fun CharactersListScreen(
                     }
                 } else if (displayed.isEmpty()) {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(bottom = 76.dp).verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Default.People,
-                                contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = if (searchQuery.isNotEmpty()) {
-                                    stringResource(R.string.chars_no_match)
-                                } else {
-                                    stringResource(R.string.chars_empty_list)
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (searchQuery.isEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = stringResource(R.string.chars_empty_hint),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                )
-                            }
-                        }
+                        PageEmptyState(
+                            icon = Icons.Default.People,
+                            title = stringResource(if (searchQuery.isNotEmpty()) R.string.chars_no_match else R.string.chars_empty_list),
+                            detail = if (searchQuery.isEmpty()) stringResource(R.string.chars_empty_hint) else null,
+                        )
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(148.dp),
+                        columns = GridCells.Adaptive(132.dp),
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
+                        contentPadding = PaddingValues(start = PageMargin, end = PageMargin, top = 12.dp, bottom = 96.dp),
                     ) {
                         items(
                             displayed,
@@ -358,9 +332,9 @@ private fun CharacterListItem(
         onLongClick = { showContextMenu = true },
         trailing = {
             Box {
-                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.4f)) {
-                    IconButton(onClick = { showContextMenu = true }) {
-                        Icon(Icons.Default.MoreVert, tint = Color.White,
+                IconButton(onClick = { showContextMenu = true }) {
+                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.46f)) {
+                        Icon(Icons.Default.MoreVert, tint = Color.White, modifier = Modifier.padding(5.dp).size(21.dp),
                             contentDescription = stringResource(R.string.chars_more_options_cd))
                     }
                 }
@@ -575,39 +549,15 @@ fun CharacterDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (isCreating) {
-                            stringResource(R.string.chars_new_character)
-                        } else {
-                            character?.name ?: stringResource(R.string.chars_detail_title)
-                        },
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chars_back_cd))
-                    }
-                },
+            PageToolbar(
+                title = stringResource(if (isCreating) R.string.chars_new_character else R.string.chars_detail_title),
+                backLabel = stringResource(R.string.chars_back_cd),
+                onBack = onBack,
                 actions = {
-                    IconButton(
-                        onClick = ::saveCard,
-                        enabled = !state.isLoading,
-                    ) {
-                        Icon(
-                            Icons.Default.Save,
-                            contentDescription = if (isCreating) {
-                                stringResource(R.string.chars_create_character)
-                            } else {
-                                stringResource(R.string.chars_save_cd)
-                            },
-                        )
+                    TextButton(onClick = ::saveCard, enabled = !state.isLoading) {
+                        Text(stringResource(if (isCreating) R.string.chars_create_character else R.string.chars_save_cd))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
             )
         },
         modifier = modifier,
@@ -636,76 +586,45 @@ fun CharacterDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .padding(padding).pageWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(horizontal = PageMargin, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (!isCreating) detailActions(character.id)
-                // Cover and avatar are presentation only; the picked image stays
-                // in the existing draft until Create is pressed.
-                Box(Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(24.dp))) {
-                    CharacterCover(
-                        file = if (isCreating) null else state.avatarFiles[character.id],
-                        name = name,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (pendingAvatar != null && isCreating) {
-                        Image(bitmap = pendingAvatar, contentDescription = null,
-                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    }
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.1f), Color.Black.copy(alpha = 0.8f)),
-                    )))
-                    Row(
-                        modifier = Modifier.align(Alignment.BottomStart).padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                    if (pendingAvatar != null && isCreating) {
-                        Image(
-                            bitmap = pendingAvatar,
-                            contentDescription = stringResource(R.string.chars_avatar_preview_cd),
-                            modifier = Modifier.size(72.dp).clip(CircleShape).clickable { avatarPicker.launch("image/*") },
-                        )
-                    } else {
-                        CharacterAvatar(
-                            file = if (isCreating) null else state.avatarFiles[character.id],
-                            fallbackText = name,
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clickable { avatarPicker.launch("image/*") },
-                            fallbackTextStyle = MaterialTheme.typography.headlineMedium,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = name.ifBlank { stringResource(R.string.chars_card_section) },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (isCreating) {
-                                stringResource(R.string.chars_name_only_hint)
-                            } else {
-                                stringResource(R.string.chars_card_section)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f),
-                        )
-                        TextButton(onClick = { avatarPicker.launch("image/*") }) {
-                            Text(
-                                if (isCreating) {
-                                    stringResource(R.string.chars_pick_avatar_optional)
-                                } else {
-                                    stringResource(R.string.chars_change_avatar)
-                                },
-                                color = Color.White,
+                // Keep the draft preview local until the user explicitly creates the character.
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val photoShape = RoundedCornerShape(22.dp)
+                        val photo = Modifier.size(88.dp).clip(photoShape).clickable { avatarPicker.launch("image/*") }
+                        if (pendingAvatar != null && isCreating) {
+                            Image(
+                                bitmap = pendingAvatar,
+                                contentDescription = stringResource(R.string.chars_avatar_preview_cd),
+                                contentScale = ContentScale.Crop, modifier = photo,
+                            )
+                        } else {
+                            CharacterAvatar(
+                                file = if (isCreating) null else state.avatarFiles[character.id],
+                                fallbackText = name, modifier = photo, shape = photoShape,
+                                fallbackTextStyle = MaterialTheme.typography.headlineMedium,
                             )
                         }
-                    }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = name.ifBlank { stringResource(R.string.chars_card_section) },
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            if (isCreating) {
+                                Text(stringResource(R.string.chars_name_only_hint),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { avatarPicker.launch("image/*") }, contentPadding = PaddingValues(0.dp)) {
+                                Text(stringResource(if (isCreating) R.string.chars_pick_avatar_optional else R.string.chars_change_avatar))
+                            }
+                        }
                     }
                 }
 

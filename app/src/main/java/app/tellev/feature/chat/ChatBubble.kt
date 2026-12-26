@@ -131,10 +131,15 @@ internal fun ChatBubble(
         }
     }
     val isUser = message.role == MessageRole.User
+    val bubbleColor = when {
+        useDsh -> MaterialTheme.colorScheme.surfaceVariant
+        isUser -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
     val textBubbleModifier = if (useDsh && !isUser) Modifier.fillMaxWidth()
         else Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(if (useDsh) 20.dp else 12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = bubbleAlpha))
+            .clip(RoundedCornerShape(if (useDsh) 20.dp else 18.dp))
+            .background(bubbleColor.copy(alpha = bubbleAlpha))
     var dragAmount by remember { mutableFloatStateOf(0f) }
     var showActions by remember { mutableStateOf(false) }
 
@@ -168,12 +173,13 @@ internal fun ChatBubble(
             Box {
                 IconButton(
                     onClick = { showActions = true },
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(if (useDsh) 24.dp else 40.dp),
                 ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = stringResource(R.string.chat_actions),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(if (useDsh) 16.dp else 20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(

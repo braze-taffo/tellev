@@ -10,8 +10,8 @@ chat_input_voice_listening	正在聆听…
 chat_render_pending	正在处理消息…
 creng_phase_waiting_user	等待你在选项中点选…
 crs_agent_asking	等待你的选择
-crs_new_character_desc	与 AI 协作创作完整角色卡
-crs_new_worldbook_desc	从设定或原文整理世界书
+crs_new_character_desc	设计角色和开场白
+crs_new_worldbook_desc	整理背景与设定
 crs_section_advanced	高级设定
 crs_section_basic	基本信息
 crs_section_cover	封面与导出

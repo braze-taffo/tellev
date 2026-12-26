@@ -48,7 +48,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.filled.MoreVert
 import app.tellev.core.model.ChatSessionSummary
 import androidx.compose.material3.AlertDialog
@@ -95,6 +96,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -141,6 +143,8 @@ fun ChatScreen(
     interfaceStyle: InterfaceStyle = InterfaceStyle.Classic,
     immersive: Boolean = false,
     onBarsVisibleChange: (Boolean) -> Unit = {},
+    onPickerLayout: () -> Unit = {},
+    onOpenCharacters: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenPlugins: () -> Unit = {},
     onOpenProviderSettings: () -> Unit = {},
@@ -192,6 +196,8 @@ fun ChatScreen(
                 val updatePicker = app.tellev.feature.settings.rememberPickerUpdate(picker)
                 CharacterPickerScreen(
                     actor = picker,
+                    onLayout = onPickerLayout,
+                    onOpenCharacters = onOpenCharacters,
                     characters = state.characters,
                     avatarFiles = state.characterAvatarFiles,
                     isLoading = state.isLoading,
@@ -627,37 +633,41 @@ private fun ChatContentScreen(
                     .height(with(density) { WindowInsets.statusBars.getTop(density).toDp() }),
             )
         }
+        val compactHeader = LocalConfiguration.current.screenWidthDp < 360 || density.fontScale > 1.2f
+        val collapseNewSession = compactHeader || state.characterUiExtensionId != null
         TopAppBar(
             modifier = if (immersive) Modifier.height(56.dp) else Modifier,
             windowInsets = if (immersive) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CharacterAvatar(file = state.characterAvatarFile,
-                    fallbackText = state.selectedCharacter?.name.orEmpty(),
-                    modifier = Modifier.size(38.dp))
-                Column {
-                    Text(
-                        text = state.selectedCharacter?.name ?: "",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (state.currentSession != null) {
+                val characterName = state.selectedCharacter?.name.orEmpty()
+                val sessionName = state.currentSession?.title.orEmpty().trim()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!compactHeader) {
+                        CharacterAvatar(file = state.characterAvatarFile, fallbackText = characterName,
+                            modifier = Modifier.size(38.dp))
+                    }
+                    Column {
                         Text(
-                            text = state.currentSession?.title ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = characterName,
+                            style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (sessionName.isNotBlank() && sessionName != characterName.trim() && density.fontScale <= 1.2f) {
+                            Text(
+                                text = sessionName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
                 }
             },
             navigationIcon = {
                 IconButton(onClick = { viewModel.deselectCharacter() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = stringResource(R.string.chat_back))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.chat_back))
                 }
             },
             actions = {
@@ -666,19 +676,20 @@ private fun ChatContentScreen(
                         Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.chat_sessions))
                     }
                 }
-                if (state.characterUiExtensionId != null) {
+                if (state.characterUiExtensionId != null && !compactHeader) {
                     TextButton(onClick = { showCharacterInterface = true }) {
                         Text(stringResource(R.string.chat_card_interface))
                     }
                 }
                 if (!useDsh) {
-                    TextButton(onClick = { showSessionPanel = true }) {
-                        Text(stringResource(R.string.chat_sessions))
+                    IconButton(onClick = { showSessionPanel = true }) {
+                        Icon(Icons.Outlined.Forum, contentDescription = stringResource(R.string.chat_sessions))
                     }
                 }
-
-                IconButton(onClick = { viewModel.createNewSession() }) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.chat_new_session))
+                if (!collapseNewSession) {
+                    IconButton(onClick = { viewModel.createNewSession() }) {
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.chat_new_session))
+                    }
                 }
 
                 Box {
@@ -689,6 +700,18 @@ private fun ChatContentScreen(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
                     ) {
+                        if (collapseNewSession) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_new_session)) },
+                                onClick = { showMoreMenu = false; viewModel.createNewSession() },
+                            )
+                        }
+                        if (compactHeader && state.characterUiExtensionId != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_card_interface)) },
+                                onClick = { showCharacterInterface = true; showMoreMenu = false },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.chat_long_term_memory)) },
                             onClick = { viewModel.refreshMemory(); showMemoryDialog = true; showMoreMenu = false },
@@ -765,6 +788,8 @@ private fun ChatContentScreen(
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background,
+                navigationIconContentColor = MaterialTheme.colorScheme.primary,
+                actionIconContentColor = MaterialTheme.colorScheme.primary,
             ),
         )
 

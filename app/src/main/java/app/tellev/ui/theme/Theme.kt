@@ -20,43 +20,57 @@ import android.content.ContextWrapper
 private val ClassicLightColors = lightColorScheme(
     primary = Color(0xFF2364AA),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE9F6),
-    onPrimaryContainer = Color(0xFF183957),
-    secondary = Color(0xFF5B6C5D),
-    secondaryContainer = Color(0xFFDFEADF),
-    onSecondaryContainer = Color(0xFF293B2C),
-    tertiary = Color(0xFF9A5C1F),
-    tertiaryContainer = Color(0xFFF2E4D4),
-    onTertiaryContainer = Color(0xFF533415),
-    background = Color(0xFFFBFCFE),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFE5E9F0),
+    primaryContainer = Color(0xFFE4F0FF),
+    onPrimaryContainer = Color(0xFF124E92),
+    secondary = Color(0xFF445A78),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE5EEFB),
+    onSecondaryContainer = Color(0xFF1C4B85),
+    tertiary = Color(0xFF306A5D),
+    tertiaryContainer = Color(0xFFD9F2EB),
+    onTertiaryContainer = Color(0xFF165844),
+    background = Color(0xFFF2F2F7),
+    onBackground = Color(0xFF19191C),
+    surface = Color.White,
+    onSurface = Color(0xFF19191C),
+    surfaceVariant = Color(0xFFE8E8ED),
+    onSurfaceVariant = Color(0xFF595960),
+    outline = Color(0xFF818188),
+    outlineVariant = Color(0xFFD5D5DB),
+    surfaceTint = Color.Transparent,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF4F7FB),
-    surfaceContainer = Color(0xFFEEF2F7),
-    surfaceContainerHigh = Color(0xFFE7ECF3),
-    surfaceContainerHighest = Color(0xFFE1E7EF),
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFF7F7FA),
+    surfaceContainerHigh = Color(0xFFFCFCFE),
+    surfaceContainerHighest = Color(0xFFE3E3EA),
 )
 
 private val ClassicDarkColors = darkColorScheme(
-    primary = Color(0xFF8AB4F8),
+    primary = Color(0xFF75B8FF),
     onPrimary = Color(0xFF0B1D33),
     primaryContainer = Color(0xFF243C59),
     onPrimaryContainer = Color(0xFFD9E9FE),
-    secondary = Color(0xFFB8C8BA),
-    secondaryContainer = Color(0xFF344637),
-    onSecondaryContainer = Color(0xFFDCEBDD),
-    tertiary = Color(0xFFE2B37D),
-    tertiaryContainer = Color(0xFF53412D),
-    onTertiaryContainer = Color(0xFFF6DDC0),
-    background = Color(0xFF101214),
-    surface = Color(0xFF171A1D),
-    surfaceVariant = Color(0xFF2A3036),
-    surfaceContainerLowest = Color(0xFF0D1014),
-    surfaceContainerLow = Color(0xFF191D23),
-    surfaceContainer = Color(0xFF20252B),
-    surfaceContainerHigh = Color(0xFF282D35),
-    surfaceContainerHighest = Color(0xFF30363F),
+    secondary = Color(0xFFB5CAE6),
+    onSecondary = Color(0xFF182943),
+    secondaryContainer = Color(0xFF25364F),
+    onSecondaryContainer = Color(0xFFDCEAFC),
+    tertiary = Color(0xFF8DDBBF),
+    tertiaryContainer = Color(0xFF1B483D),
+    onTertiaryContainer = Color(0xFFB3F5DA),
+    background = Color.Black,
+    onBackground = Color(0xFFF5F5F7),
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color(0xFFF5F5F7),
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFFC3C3CA),
+    outline = Color(0xFF94949C),
+    outlineVariant = Color(0xFF414145),
+    surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color(0xFF1C1C1E),
+    surfaceContainerLow = Color(0xFF1C1C1E),
+    surfaceContainer = Color(0xFF222225),
+    surfaceContainerHigh = Color(0xFF28282B),
+    surfaceContainerHighest = Color(0xFF333337),
 )
 
 // Muted copper over paper/ink surfaces. Both accents define their own tonal
@@ -119,12 +133,12 @@ private val WarmDarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF35363B),
 )
 
-internal val LocalThemeAccent = androidx.compose.runtime.compositionLocalOf { ThemeAccent.Warm }
+internal val LocalThemeAccent = androidx.compose.runtime.compositionLocalOf { ThemeAccent.Classic }
 
 @Composable
 fun TellevTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    accent: ThemeAccent = ThemeAccent.Warm,
+    accent: ThemeAccent = ThemeAccent.Classic,
     interfaceStyle: InterfaceStyle = InterfaceStyle.Classic,
     content: @Composable () -> Unit,
 ) {
@@ -159,7 +173,7 @@ private fun SystemBarAppearance(colors: ColorScheme, darkTheme: Boolean) {
                 // them to the page; on newer edge-to-edge windows only icon
                 // appearance needs updating when the in-app theme changes.
                 activity.window.statusBarColor = colors.background.toArgb()
-                activity.window.navigationBarColor = colors.surfaceContainerLow.toArgb()
+                activity.window.navigationBarColor = colors.background.toArgb()
                 WindowCompat.getInsetsController(activity.window, view).apply {
                     isAppearanceLightStatusBars = !darkTheme
                     isAppearanceLightNavigationBars = !darkTheme
@@ -187,7 +201,7 @@ fun parseThemeMode(name: String?): ThemeMode =
 
 /** App-wide accent palette preference; persisted as its name in AppPreferences. */
 enum class ThemeAccent {
-    /** Muted copper — the default palette. */
+    /** Muted copper, also used for legacy or unrecognized stored names. */
     Warm,
 
     /** Blue accent with matching cool surfaces. */

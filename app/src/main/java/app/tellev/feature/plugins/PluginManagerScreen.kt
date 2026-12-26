@@ -16,13 +16,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Delete
@@ -46,11 +46,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,9 +61,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageSegments
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.pageWidth
 import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginSourceType
@@ -114,6 +117,18 @@ fun PluginManagerScreen(
     var showSaveProfileDialog by remember { mutableStateOf(false) }
     var newProfileName by remember { mutableStateOf("") }
 
+    var showMarket by remember { mutableStateOf(false) }
+    if (showMarket) {
+        PluginMarketScreen(
+            manager = pluginManager,
+            onBack = { showMarket = false },
+            onOpen = onOpenPluginPage,
+            onReview = { showMarket = false; permissionFocus = it; selectedTab = 3 },
+            modifier = modifier,
+        )
+        return
+    }
+
     val installLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
@@ -139,15 +154,10 @@ fun PluginManagerScreen(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.plugins_center_title)) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.plugins_back))
-                        }
-                    }
-                },
+            PageToolbar(
+                title = stringResource(R.string.plugins_center_title),
+                backLabel = stringResource(R.string.plugins_back),
+                onBack = onBack,
                 actions = {
                     TextButton(onClick = { advancedMode = !advancedMode }) {
                         Text(stringResource(if (advancedMode) R.string.plugins_view_normal else R.string.plugins_view_advanced))
@@ -162,14 +172,19 @@ fun PluginManagerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding).pageWidth(),
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.plugins_tab_plugins, plugins.size), maxLines = 1) })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.plugins_tab_connections), maxLines = 1) })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.plugins_tab_profiles), maxLines = 1) })
-                Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text(stringResource(R.string.plugins_tab_permissions), maxLines = 1) })
-            }
+            PageSegments(
+                labels = listOf(
+                    stringResource(R.string.plugins_tab_plugins, plugins.size),
+                    stringResource(R.string.plugins_tab_connections),
+                    stringResource(R.string.plugins_tab_profiles),
+                    stringResource(R.string.plugins_tab_permissions),
+                ),
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.padding(horizontal = PageMargin, vertical = 4.dp),
+            )
 
             when (selectedTab) {
                 0 -> PluginsListTab(
@@ -179,6 +194,7 @@ fun PluginManagerScreen(
                     filterMode = filterMode,
                     advancedMode = advancedMode,
                     onFilterChange = { filterMode = it },
+                    onMarketClick = { showMarket = true },
                     onInstallClick = { installLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                     onToggle = { id, enabled ->
                         scope.launch {
@@ -342,6 +358,7 @@ private fun PluginsListTab(
     filterMode: String,
     advancedMode: Boolean,
     onFilterChange: (String) -> Unit,
+    onMarketClick: () -> Unit,
     onInstallClick: () -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onOpenUi: (String, String) -> Unit,
@@ -358,42 +375,38 @@ private fun PluginsListTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = PageMargin, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = filterMode == "all", onClick = { onFilterChange("all") }, label = { Text(stringResource(R.string.plugins_filter_all)) })
-                    FilterChip(selected = filterMode == "third_party", onClick = { onFilterChange("third_party") }, label = { Text(stringResource(R.string.plugins_filter_third_party)) })
-                    FilterChip(selected = filterMode == "official", onClick = { onFilterChange("official") }, label = { Text(stringResource(R.string.plugins_filter_official)) })
-                }
-                OutlinedButton(onClick = onInstallClick) {
-                    Text(stringResource(R.string.plugins_install_button))
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = onMarketClick) { Text(stringResource(R.string.market_title)) }
+                OutlinedButton(onClick = onInstallClick) { Text(stringResource(R.string.plugins_install_button)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = filterMode == "all", onClick = { onFilterChange("all") }, label = { Text(stringResource(R.string.plugins_filter_all)) })
+                FilterChip(selected = filterMode == "third_party", onClick = { onFilterChange("third_party") }, label = { Text(stringResource(R.string.plugins_filter_third_party)) })
+                FilterChip(selected = filterMode == "official", onClick = { onFilterChange("official") }, label = { Text(stringResource(R.string.plugins_filter_official)) })
             }
         }
 
         items(filtered, key = { it.id }) { item ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                     text = item.manifest.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Spacer(Modifier.width(6.dp))
                                 Text(
+                                    modifier = Modifier.align(Alignment.CenterVertically),
                                     text = stringResource(if (item.manifest.official) R.string.plugins_badge_official else R.string.plugins_badge_third_party),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (item.manifest.official) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
@@ -408,6 +421,7 @@ private fun PluginsListTab(
                             }
                         }
                         Switch(
+                            modifier = Modifier.semantics { contentDescription = item.manifest.name },
                             checked = item.enabled,
                             onCheckedChange = { onToggle(item.id, it) },
                         )
@@ -496,7 +510,7 @@ private fun ProfilesTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = PageMargin, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -512,7 +526,7 @@ private fun ProfilesTab(
                 colors = if (isActive) {
                     CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 } else {
-                    CardDefaults.cardColors()
+                    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 },
             ) {
                 Row(
@@ -561,7 +575,7 @@ private fun PermissionsAndRecoveryTab(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = PageMargin, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -588,7 +602,7 @@ private fun PermissionsAndRecoveryTab(
         val withPerms = plugins.filter { it.manifest.permissions.isNotEmpty() }
         items(withPerms, key = { it.id }) { plugin ->
             val rec = permState[plugin.id]
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
                         text = "${plugin.manifest.name} (${plugin.id})",
@@ -602,13 +616,15 @@ private fun PermissionsAndRecoveryTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .toggleable(granted, role = Role.Switch) { onTogglePermission(plugin.id, perm, it) }
-                                .padding(vertical = 2.dp),
+                                .heightIn(min = 48.dp).padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = permissionFriendlyLabel(perm) + if (perm.highRisk) stringResource(R.string.plugins_perm_high_risk_suffix) else "",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (perm.highRisk) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(end = 10.dp),
                                 )
                             }
                             Switch(checked = granted, onCheckedChange = null)

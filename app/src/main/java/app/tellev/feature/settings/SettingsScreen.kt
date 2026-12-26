@@ -15,14 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -30,8 +26,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,11 +50,13 @@ import app.tellev.core.provider.ComfyUiAdapter
 import app.tellev.core.provider.ProviderCatalog
 import app.tellev.feature.update.UpdateViewModel
 import app.tellev.util.UriUtils
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import app.tellev.ui.PageHeader
+import app.tellev.ui.PageToolbar
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageSegments
+import app.tellev.ui.pageWidth
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,6 +94,11 @@ internal fun SettingsScreen(
     val updateState by updateViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val topLevel = !providerDetailsOnly && !imageGenDetailsOnly && !ttsDetailsOnly
+    val showProviders = access.providers
+    val showServiceGroup = access.media || access.tts || access.preferences
+    val missingModelAccess = !showProviders || !access.media || !access.tts ||
+        !access.presets || !access.secrets || !access.preferences
     val scope = rememberCoroutineScope()
     var settingsSection by rememberSaveable { mutableIntStateOf(0) }
     val visiblePresets = if (settingsSection == 0 && access.presets &&
@@ -234,8 +235,9 @@ internal fun SettingsScreen(
             !imageGenDetailsOnly && !ttsDetailsOnly
         ) {
             settingsSection = 0
-            // Provider card/divider, image card/divider, TTS card/divider, wechat card/divider.
-            listState.animateScrollToItem(7)
+            // Only groups visible to this provider precede the first preset.
+            val preceding = listOf(missingModelAccess, showProviders, showServiceGroup).count { it }
+            listState.requestScrollToItem(preceding)
         }
     }
 
@@ -248,31 +250,19 @@ internal fun SettingsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        when {
-                            providerDetailsOnly -> stringResource(R.string.setscreen_title_provider)
-                            imageGenDetailsOnly -> stringResource(R.string.setscreen_title_imagegen)
-                            ttsDetailsOnly -> stringResource(R.string.setscreen_title_tts)
-                            else -> stringResource(R.string.setscreen_title_settings)
-                        },
-                    )
-                },
-                navigationIcon = {
-                    if (providerDetailsOnly || imageGenDetailsOnly || ttsDetailsOnly) {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.setscreen_back_cd),
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+            if (topLevel) {
+                PageHeader(stringResource(R.string.setscreen_title_settings))
+            } else {
+                PageToolbar(
+                    title = stringResource(when {
+                        providerDetailsOnly -> R.string.setscreen_title_provider
+                        imageGenDetailsOnly -> R.string.setscreen_title_imagegen
+                        else -> R.string.setscreen_title_tts
+                    }),
+                    backLabel = stringResource(R.string.setscreen_back_cd),
+                    onBack = onBack,
+                )
+            }
         },
         modifier = modifier,
     ) { padding ->
@@ -286,193 +276,175 @@ internal fun SettingsScreen(
                 CircularProgressIndicator()
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(padding)) {
-            if (!providerDetailsOnly && !imageGenDetailsOnly && !ttsDetailsOnly) {
-                rememberPluginSlots().Chips(Slots.APP_SETTINGS)
-                val categories = listOf(R.string.ui_settings_models, R.string.ui_settings_identity,
-                    R.string.ui_settings_appearance, R.string.ui_settings_data)
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    categories.forEachIndexed { index, label ->
-                        FilterChip(
-                            selected = settingsSection == index,
-                            onClick = { settingsSection = index; scope.launch { listState.scrollToItem(0) } },
-                            label = { Text(stringResource(label)) },
-                        )
-                    }
+            Column(Modifier.fillMaxSize().padding(padding).pageWidth()) {
+                if (topLevel) {
+                    rememberPluginSlots().Chips(Slots.APP_SETTINGS)
+                    val categories = listOf(R.string.ui_settings_models, R.string.ui_settings_identity,
+                        R.string.ui_settings_appearance, R.string.ui_settings_data)
+                    PageSegments(
+                        labels = categories.map { stringResource(it) },
+                        selected = settingsSection,
+                        onSelect = { settingsSection = it; listState.requestScrollToItem(0) },
+                        modifier = Modifier.padding(horizontal = PageMargin),
+                    )
                 }
-            }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(16.dp),
-            ) {
-                if (ttsDetailsOnly) {
-                    ttsDetailsItems(
-                        runtime = graph.ttsRuntime,
-                        caller = app.tellev.core.plugin.PluginCallContext(
-                            access.actor, "audio.tts", callerChain = access.ancestors,
-                        ),
-                        player = graph.ttsPlayer,
-                        onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
-                    )
-                } else if (imageGenDetailsOnly) {
-                    imageGenDetailsItems(
-                        state = state,
-                        viewModel = viewModel,
-                        mediaGen = mediaGen,
-                        comfyAdapter = comfyAdapter,
-                        comfyTab = comfyTab,
-                        onComfyTabChange = { comfyTab = it },
-                        onOpenNovelAiParamsDialog = { showNovelAiParamsDialog = true },
-                        novelAiTokenVisible = novelAiTokenVisible,
-                        onToggleNovelAiTokenVisible = { novelAiTokenVisible = !novelAiTokenVisible },
-                        onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
-                    )
-                } else if (providerDetailsOnly) {
-                    providerDetailsItems(
-                        state = state,
-                        viewModel = viewModel,
-                        apiKeyVisible = apiKeyVisible,
-                        onToggleApiKeyVisible = { apiKeyVisible = !apiKeyVisible },
-                        onOpenAdvancedDialog = { showAdvancedDialog = true },
-                        onDeleteCustomConfigClick = { pendingDeleteConfigId = it },
-                    )
-                } else {
-                    val missing = when (settingsSection) {
-                        0 -> !access.providers || !access.media || !access.tts || !access.presets || !access.secrets || !access.preferences
-                        1 -> !access.personas
-                        2 -> !access.appearance || !access.preferences
-                        else -> !access.backup || !access.network
-                    }
-                    if (missing) item {
-                        Column {
-                            Text(
-                                stringResource(R.string.plugins_section_permissions, access.actor),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(horizontal = PageMargin, vertical = 14.dp),
+                ) {
+                    if (ttsDetailsOnly) {
+                        ttsDetailsItems(
+                            runtime = graph.ttsRuntime,
+                            caller = app.tellev.core.plugin.PluginCallContext(
+                                access.actor, "audio.tts", callerChain = access.ancestors,
+                            ),
+                            player = graph.ttsPlayer,
+                            onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
+                        )
+                    } else if (imageGenDetailsOnly) {
+                        imageGenDetailsItems(
+                            state = state,
+                            viewModel = viewModel,
+                            mediaGen = mediaGen,
+                            comfyAdapter = comfyAdapter,
+                            comfyTab = comfyTab,
+                            onComfyTabChange = { comfyTab = it },
+                            onOpenNovelAiParamsDialog = { showNovelAiParamsDialog = true },
+                            novelAiTokenVisible = novelAiTokenVisible,
+                            onToggleNovelAiTokenVisible = { novelAiTokenVisible = !novelAiTokenVisible },
+                            onNotify = { scope.launch { snackbarHostState.showSnackbar(it) } },
+                        )
+                    } else if (providerDetailsOnly) {
+                        providerDetailsItems(
+                            state = state,
+                            viewModel = viewModel,
+                            apiKeyVisible = apiKeyVisible,
+                            onToggleApiKeyVisible = { apiKeyVisible = !apiKeyVisible },
+                            onOpenAdvancedDialog = { showAdvancedDialog = true },
+                            onDeleteCustomConfigClick = { pendingDeleteConfigId = it },
+                        )
+                    } else {
+                        val missing = when (settingsSection) {
+                            0 -> missingModelAccess
+                            1 -> !access.personas
+                            2 -> !access.appearance || !access.preferences
+                            else -> !access.backup || !access.network
+                        }
+                        if (missing) item {
+                            Column {
+                                Text(
+                                    stringResource(R.string.plugins_section_permissions, access.actor),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = onManagePlugins) { Text(stringResource(R.string.plugins_manage_modules)) }
+                            }
+                        }
+                        if (settingsSection == 0) {
+                            if (showProviders) item(key = "provider_quick_switch") {
+                                ProviderQuickSwitchCard(
+                                    state = state,
+                                    onSelect = viewModel::activateProvider,
+                                    onManage = onOpenProviderSettings,
+                                )
+                            }
+
+                            if (showServiceGroup) item(key = "service_group") {
+                                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+                                    Column {
+                                        if (access.media) {
+                                            ImageGenEntryCard(state, state.mediaConfigured, onOpenImageGenSettings)
+                                        }
+                                        if (access.tts) {
+                                            if (access.media) HorizontalDivider(Modifier.padding(start = 60.dp))
+                                            val ttsSettings by graph.ttsRuntime.settings.collectAsState()
+                                            TtsEntryCard(ttsSettings, onOpenTtsSettings)
+                                        }
+                                        if (access.preferences) {
+                                            if (access.media || access.tts) HorizontalDivider(Modifier.padding(start = 60.dp))
+                                            val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
+                                            WechatSwitchCard(wechatEnabled) { if (access.preferences) graph.setWechatEnabled(it) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (access.presets) presetSectionItems(
+                                state = state.copy(presets = visiblePresets),
+                                selectedPresetCategory = selectedPresetCategory,
+                                onSelectCategory = { selectedPresetCategory = it },
+                                onImportClick = { if (access.files) presetImportLauncher.launch("*/*") else onManagePlugins() },
+                                onCreateClick = { showPresetDialog = true },
+                                onSelectPreset = { viewModel.selectPreset(it) },
+                                onExportPreset = {
+                                    if (access.files) {
+                                        pendingPresetExport = it
+                                        presetExportLauncher.launch("${it.id}.json")
+                                    } else onManagePlugins()
+                                },
+                                onDeletePreset = { viewModel.deletePreset(it.id, it.providerType) },
+                                onEditPreset = { editingPreset = it },
                             )
-                            TextButton(onClick = onManagePlugins) { Text(stringResource(R.string.plugins_manage_modules)) }
+                            if (access.secrets) secretSectionItems(
+                                state = state,
+                                onAddSecret = { showAddSecretDialog = true },
+                                onDeleteSecret = { viewModel.deleteSecret(it) },
+                            )
+                        }
+
+                        if (settingsSection == 1) {
+                            if (access.personas) personaSectionItems(
+                                state = state,
+                                onAddPersona = {
+                                    editingPersona = null
+                                    showPersonaDialog = true
+                                },
+                                onEditPersona = {
+                                    editingPersona = it
+                                    showPersonaDialog = true
+                                },
+                                onDeletePersona = { viewModel.deletePersona(it) },
+                            )
+                        }
+
+                        if (settingsSection == 2) {
+                            if (access.appearance) appearanceSectionItems(
+                                state = appearance,
+                                onSetThemeMode = viewModel::setThemeMode,
+                                onSetThemeAccent = viewModel::setThemeAccent,
+                                onSetChatBubbleAlpha = viewModel::setChatBubbleAlpha,
+                                onSetChatFontSizeSp = viewModel::setChatFontSizeSp,
+                                onSetChatImmersive = viewModel::setChatImmersive,
+                                onSetInterfaceStyle = viewModel::setInterfaceStyle,
+                            )
+
+                            if (access.preferences) languageSectionItems(
+                                state = state,
+                                onSetLanguage = { tag ->
+                                    viewModel.setLanguage(tag)
+                                    (context as? android.app.Activity)?.recreate()
+                                },
+                            )
+                        }
+
+                        if (settingsSection == 3) {
+                            if (access.backup) backupSectionItems(
+                                onExportClick = { showExportDialog = true },
+                                onImportClick = { showImportDialog = true },
+                            )
+
+                            if (access.network) aboutSectionItems(
+                                versionName = versionName,
+                                updateState = updateState,
+                                updateViewModel = updateViewModel,
+                                onOpenGuide = onOpenGuide,
+                            )
                         }
                     }
-                    if (settingsSection == 0) {
-                    if (access.providers) item(key = "provider_quick_switch") {
-                        ProviderQuickSwitchCard(
-                            state = state,
-                            onSelect = viewModel::activateProvider,
-                            onManage = onOpenProviderSettings,
-                        )
-                    }
-
-                    if (access.providers) item(key = "provider_quick_divider") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-
-                    if (access.media) item(key = "imagegen_entry") {
-                        ImageGenEntryCard(
-                            state = state,
-                            mediaConfigured = state.mediaConfigured,
-                            onClick = onOpenImageGenSettings,
-                        )
-                    }
-
-                    if (access.media) item(key = "imagegen_entry_divider") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-
-                    if (access.tts) item(key = "tts_entry") {
-                        val ttsSettings by graph.ttsRuntime.settings.collectAsState()
-                        TtsEntryCard(settings = ttsSettings, onClick = onOpenTtsSettings)
-                    }
-
-                    if (access.tts) item(key = "tts_entry_divider") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-
-                    if (access.preferences) item(key = "wechat_switch") {
-                        val wechatEnabled by graph.wechatEnabledFlow.collectAsState()
-                        WechatSwitchCard(enabled = wechatEnabled, onToggle = { if (access.preferences) graph.setWechatEnabled(it) })
-                    }
-
-                    if (access.preferences) item(key = "wechat_switch_divider") {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    }
-
-                    if (access.presets) presetSectionItems(
-                        state = state.copy(presets = visiblePresets),
-                        selectedPresetCategory = selectedPresetCategory,
-                        onSelectCategory = { selectedPresetCategory = it },
-                        onImportClick = { if (access.files) presetImportLauncher.launch("*/*") else onManagePlugins() },
-                        onCreateClick = { showPresetDialog = true },
-                        onSelectPreset = { viewModel.selectPreset(it) },
-                        onExportPreset = {
-                            if (access.files) {
-                                pendingPresetExport = it
-                                presetExportLauncher.launch("${it.id}.json")
-                            } else onManagePlugins()
-                        },
-                        onDeletePreset = { viewModel.deletePreset(it.id, it.providerType) },
-                        onEditPreset = { editingPreset = it },
-                    )
-                    if (access.secrets) secretSectionItems(
-                        state = state,
-                        onAddSecret = { showAddSecretDialog = true },
-                        onDeleteSecret = { viewModel.deleteSecret(it) },
-                    )
-                    }
-
-                    if (settingsSection == 1) {
-                    if (access.personas) personaSectionItems(
-                        state = state,
-                        onAddPersona = {
-                            editingPersona = null
-                            showPersonaDialog = true
-                        },
-                        onEditPersona = {
-                            editingPersona = it
-                            showPersonaDialog = true
-                        },
-                        onDeletePersona = { viewModel.deletePersona(it) },
-                    )
-                    }
-
-                    if (settingsSection == 2) {
-                    if (access.appearance) appearanceSectionItems(
-                        state = appearance,
-                        onSetThemeMode = viewModel::setThemeMode,
-                        onSetThemeAccent = viewModel::setThemeAccent,
-                        onSetChatBubbleAlpha = viewModel::setChatBubbleAlpha,
-                        onSetChatFontSizeSp = viewModel::setChatFontSizeSp,
-                        onSetChatImmersive = viewModel::setChatImmersive,
-                        onSetInterfaceStyle = viewModel::setInterfaceStyle,
-                    )
-
-                    if (access.preferences) languageSectionItems(
-                        state = state,
-                        onSetLanguage = { tag ->
-                            viewModel.setLanguage(tag)
-                            (context as? android.app.Activity)?.recreate()
-                        },
-                    )
-                    }
-
-                    if (settingsSection == 3) {
-                    if (access.backup) backupSectionItems(
-                        onExportClick = { showExportDialog = true },
-                        onImportClick = { showImportDialog = true },
-                    )
-
-                    if (access.network) aboutSectionItems(
-                        versionName = versionName,
-                        updateState = updateState,
-                        updateViewModel = updateViewModel,
-                        onOpenGuide = onOpenGuide,
-                    )
-                    }
                 }
-            }
             }
         }
     }

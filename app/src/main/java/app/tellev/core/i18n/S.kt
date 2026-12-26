@@ -1312,6 +1312,7 @@ object S {
     const val chat_image_gen_cancel = "chat_image_gen_cancel"
     const val chat_no_characters = "chat_no_characters"
     const val chat_import_hint = "chat_import_hint"
+    const val chat_open_library = "chat_open_library"
     const val chat_character_card_interface = "chat_character_card_interface"
     const val chat_close_character_card_interface = "chat_close_character_card_interface"
     const val chat_previous_page = "chat_previous_page"
@@ -1339,6 +1340,7 @@ object S {
     const val nav_update_now = "nav_update_now"
     const val nav_update_download_started = "nav_update_download_started"
     const val chat_picker_layout_title = "chat_picker_layout_title"
+    const val chat_picker_change_layout = "chat_picker_change_layout"
     const val chat_picker_columns_label = "chat_picker_columns_label"
     const val chat_picker_sort_title = "chat_picker_sort_title"
     const val chat_picker_sort_import_newest = "chat_picker_sort_import_newest"
@@ -1681,6 +1683,28 @@ object S {
     const val plugins_service_set_variable = "plugins_service_set_variable"
     const val plugins_phone_clock = "plugins_phone_clock"
     const val plugins_phone_avatar = "plugins_phone_avatar"
+    const val market_title = "market_title"
+    const val market_back = "market_back"
+    const val market_publish = "market_publish"
+    const val market_search = "market_search"
+    const val market_fetch_error = "market_fetch_error"
+    const val market_retry = "market_retry"
+    const val market_empty = "market_empty"
+    const val market_prev = "market_prev"
+    const val market_next = "market_next"
+    const val market_refresh = "market_refresh"
+    const val market_perms = "market_perms"
+    const val market_none = "market_none"
+    const val market_notice = "market_notice"
+    const val market_install = "market_install"
+    const val market_update = "market_update"
+    const val market_installed = "market_installed"
+    const val market_incompatible = "market_incompatible"
+    const val market_conflict = "market_conflict"
+    const val market_install_error = "market_install_error"
+    const val market_done = "market_done"
+    const val market_close = "market_close"
+    const val market_inactive = "market_inactive"
     const val settings_language = "settings_language"
     const val settings_language_system = "settings_language_system"
     const val settings_wechat_title = "settings_wechat_title"
@@ -2462,7 +2486,7 @@ object S {
     /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */
     val fallbackZh: Map<String, String> = buildFallbackZh()
 
-    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2450).apply {
+    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2474).apply {
         putAll(idByNameChunk0())
         putAll(idByNameChunk1())
         putAll(idByNameChunk2())
@@ -3789,6 +3813,7 @@ object S {
         "chat_image_gen_cancel" to R.string.chat_image_gen_cancel,
         "chat_no_characters" to R.string.chat_no_characters,
         "chat_import_hint" to R.string.chat_import_hint,
+        "chat_open_library" to R.string.chat_open_library,
         "chat_character_card_interface" to R.string.chat_character_card_interface,
         "chat_close_character_card_interface" to R.string.chat_close_character_card_interface,
         "chat_previous_page" to R.string.chat_previous_page,
@@ -3816,6 +3841,7 @@ object S {
         "nav_update_now" to R.string.nav_update_now,
         "nav_update_download_started" to R.string.nav_update_download_started,
         "chat_picker_layout_title" to R.string.chat_picker_layout_title,
+        "chat_picker_change_layout" to R.string.chat_picker_change_layout,
         "chat_picker_columns_label" to R.string.chat_picker_columns_label,
         "chat_picker_sort_title" to R.string.chat_picker_sort_title,
         "chat_picker_sort_import_newest" to R.string.chat_picker_sort_import_newest,
@@ -3980,10 +4006,10 @@ object S {
         "plugins_uninstall_body" to R.string.plugins_uninstall_body,
         "plugins_uninstall_keep_data" to R.string.plugins_uninstall_keep_data,
         "plugins_uninstall_confirm" to R.string.plugins_uninstall_confirm,
-        "plugins_uninstall_done" to R.string.plugins_uninstall_done,
-        "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
     )
     private fun idByNameChunk5(): Map<String, Int> = mapOf(
+        "plugins_uninstall_done" to R.string.plugins_uninstall_done,
+        "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
         "plugins_cancel" to R.string.plugins_cancel,
         "plugins_save_profile_title" to R.string.plugins_save_profile_title,
         "plugins_save_profile_label" to R.string.plugins_save_profile_label,
@@ -4160,6 +4186,28 @@ object S {
         "plugins_service_set_variable" to R.string.plugins_service_set_variable,
         "plugins_phone_clock" to R.string.plugins_phone_clock,
         "plugins_phone_avatar" to R.string.plugins_phone_avatar,
+        "market_title" to R.string.market_title,
+        "market_back" to R.string.market_back,
+        "market_publish" to R.string.market_publish,
+        "market_search" to R.string.market_search,
+        "market_fetch_error" to R.string.market_fetch_error,
+        "market_retry" to R.string.market_retry,
+        "market_empty" to R.string.market_empty,
+        "market_prev" to R.string.market_prev,
+        "market_next" to R.string.market_next,
+        "market_refresh" to R.string.market_refresh,
+        "market_perms" to R.string.market_perms,
+        "market_none" to R.string.market_none,
+        "market_notice" to R.string.market_notice,
+        "market_install" to R.string.market_install,
+        "market_update" to R.string.market_update,
+        "market_installed" to R.string.market_installed,
+        "market_incompatible" to R.string.market_incompatible,
+        "market_conflict" to R.string.market_conflict,
+        "market_install_error" to R.string.market_install_error,
+        "market_done" to R.string.market_done,
+        "market_close" to R.string.market_close,
+        "market_inactive" to R.string.market_inactive,
         "settings_language" to R.string.settings_language,
         "settings_language_system" to R.string.settings_language_system,
         "settings_wechat_title" to R.string.settings_wechat_title,
@@ -4260,6 +4308,8 @@ object S {
         "wx_delete_chat_confirm" to R.string.wx_delete_chat_confirm,
         "wx_empty_chats" to R.string.wx_empty_chats,
         "wx_chat_unnamed" to R.string.wx_chat_unnamed,
+    )
+    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_preview_image" to R.string.wx_preview_image,
         "wx_preview_video" to R.string.wx_preview_video,
         "wx_preview_voice" to R.string.wx_preview_voice,
@@ -4284,8 +4334,6 @@ object S {
         "wx_transfer_returned" to R.string.wx_transfer_returned,
         "wx_location_view" to R.string.wx_location_view,
         "wx_location_no_app" to R.string.wx_location_no_app,
-    )
-    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_sys_redpacket_claimed" to R.string.wx_sys_redpacket_claimed,
         "wx_sys_transfer_accepted" to R.string.wx_sys_transfer_accepted,
         "wx_sys_transfer_returned" to R.string.wx_sys_transfer_returned,
@@ -4562,6 +4610,8 @@ object S {
         "wx_time_ai_request_failed" to R.string.wx_time_ai_request_failed,
         "wx_time_ai_unparseable" to R.string.wx_time_ai_unparseable,
         "wx_time_ai_implausible" to R.string.wx_time_ai_implausible,
+    )
+    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_ai_mode_prompt" to R.string.wx_ai_mode_prompt,
         "wx_ai_mode_append" to R.string.wx_ai_mode_append,
         "wx_ai_mode_append_desc" to R.string.wx_ai_mode_append_desc,
@@ -4586,8 +4636,6 @@ object S {
         "wx_preset_mode_current" to R.string.wx_preset_mode_current,
         "wx_preset_mode_none" to R.string.wx_preset_mode_none,
         "wx_preset_mode_choose_entries" to R.string.wx_preset_mode_choose_entries,
-    )
-    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_preset_mode_entries_count" to R.string.wx_preset_mode_entries_count,
         "wx_preset_mode_picker_title" to R.string.wx_preset_mode_picker_title,
         "wx_preset_mode_picker_empty" to R.string.wx_preset_mode_picker_empty,
@@ -4864,6 +4912,8 @@ object S {
         "wx_call_act_closeup_text" to R.string.wx_call_act_closeup_text,
         "wx_call_act_silent_label" to R.string.wx_call_act_silent_label,
         "wx_call_act_silent_text" to R.string.wx_call_act_silent_text,
+    )
+    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_call_fx_poked" to R.string.wx_call_fx_poked,
         "wx_call_act_chip_count" to R.string.wx_call_act_chip_count,
         "wx_call_act_editor_title" to R.string.wx_call_act_editor_title,
@@ -4888,8 +4938,6 @@ object S {
         "wx_profile_discard_title" to R.string.wx_profile_discard_title,
         "wx_profile_discard_text" to R.string.wx_profile_discard_text,
         "wx_discard" to R.string.wx_discard,
-    )
-    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_profile_keep_editing" to R.string.wx_profile_keep_editing,
         "wx_call_summary_lines" to R.string.wx_call_summary_lines,
         "wx_menu_tts_voice_params" to R.string.wx_menu_tts_voice_params,
@@ -4942,7 +4990,7 @@ object S {
         "wx_api_models_unavailable" to R.string.wx_api_models_unavailable,
     )
 
-    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2450).apply {
+    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2474).apply {
         putAll(fallbackZhChunk0())
         putAll(fallbackZhChunk1())
         putAll(fallbackZhChunk2())
@@ -5171,8 +5219,8 @@ object S {
         "chat_render_pending" to "正在处理消息…",
         "creng_phase_waiting_user" to "等待你在选项中点选…",
         "crs_agent_asking" to "等待你的选择",
-        "crs_new_character_desc" to "与 AI 协作创作完整角色卡",
-        "crs_new_worldbook_desc" to "从设定或原文整理世界书",
+        "crs_new_character_desc" to "设计角色和开场白",
+        "crs_new_worldbook_desc" to "整理背景与设定",
         "crs_section_advanced" to "高级设定",
         "crs_section_basic" to "基本信息",
         "crs_section_cover" to "封面与导出",
@@ -5590,7 +5638,7 @@ object S {
         "setabout_qq_group" to "QQ 交流群：tellev酒馆交流群",
         "setabout_title" to "关于",
         "setabout_version" to "tellev v%1\$s",
-        "setapp_accent_classic" to "经典蓝紫",
+        "setapp_accent_classic" to "经典蓝",
         "setapp_accent_label" to "配色主题",
         "setapp_accent_amber" to "琥珀",
         "setapp_accent_forest" to "森绿",
@@ -5609,7 +5657,7 @@ object S {
         "setapp_theme_light" to "浅色",
         "setapp_theme_system" to "跟随系统",
         "setapp_title" to "主题",
-        "setappctl_accent_classic" to "经典蓝紫",
+        "setappctl_accent_classic" to "经典蓝",
         "setappctl_accent_amber" to "琥珀",
         "setappctl_accent_forest" to "森绿",
         "setappctl_accent_lavender" to "薰衣草",
@@ -6269,6 +6317,7 @@ object S {
         "chat_image_gen_cancel" to "取消",
         "chat_no_characters" to "暂无角色",
         "chat_import_hint" to "请先在“角色”页导入角色卡。",
+        "chat_open_library" to "打开角色库",
         "chat_character_card_interface" to "角色卡界面",
         "chat_close_character_card_interface" to "关闭角色卡界面",
         "chat_previous_page" to "上一页",
@@ -6296,6 +6345,7 @@ object S {
         "nav_update_now" to "立即更新",
         "nav_update_download_started" to "开始下载新版本…",
         "chat_picker_layout_title" to "聊天页布局",
+        "chat_picker_change_layout" to "调整聊天布局",
         "chat_picker_columns_label" to "%1\$d列",
         "chat_picker_sort_title" to "排序方式",
         "chat_picker_sort_import_newest" to "导入时间·新→旧",
@@ -6433,8 +6483,8 @@ object S {
         "mediagen_crop_skip" to "跳过，用原图",
         "mediagen_crop_confirm" to "确认裁剪",
         "mediagen_crop_failed" to "裁剪导出失败，请重试",
-        "plugins_center_card_title" to "插件中心 · Everything is a Plugin",
-        "plugins_center_card_summary" to "已启用 %1\$d/%2\$d 个插件 · %3\$d 项服务接口 · 安装第三方插件 / 切换服务连接 / 权限与恢复",
+        "plugins_center_card_title" to "插件中心",
+        "plugins_center_card_summary" to "已启用 %1\$d/%2\$d 个插件 · %3\$d 项服务",
         "plugins_center_card_manage" to "管理",
         "plugins_center_title" to "插件中心",
         "plugins_back" to "返回",
@@ -6460,10 +6510,10 @@ object S {
         "plugins_uninstall_body" to "确定要卸载 %1\$s 吗？卸载后该插件的服务、事件与界面入口将立即移除。",
         "plugins_uninstall_keep_data" to "保留插件已保存的私有数据（推荐）",
         "plugins_uninstall_confirm" to "确认卸载",
-        "plugins_uninstall_done" to "已卸载 %1\$s",
-        "plugins_uninstall_failed" to "卸载失败：%1\$s",
     )
     private fun fallbackZhChunk5(): Map<String, String> = mapOf(
+        "plugins_uninstall_done" to "已卸载 %1\$s",
+        "plugins_uninstall_failed" to "卸载失败：%1\$s",
         "plugins_cancel" to "取消",
         "plugins_save_profile_title" to "另存为新配置方案",
         "plugins_save_profile_label" to "方案名称（如：沉浸剧场模式）",
@@ -6640,6 +6690,28 @@ object S {
         "plugins_service_set_variable" to "写入全局变量",
         "plugins_phone_clock" to "微信 · 剧情时间",
         "plugins_phone_avatar" to "微信 · 头像生成",
+        "market_title" to "插件市场",
+        "market_back" to "返回插件中心",
+        "market_publish" to "发布插件",
+        "market_search" to "搜索插件或作者",
+        "market_fetch_error" to "暂时无法载入市场，请检查网络后重试。",
+        "market_retry" to "重试",
+        "market_empty" to "没有找到匹配的插件",
+        "market_prev" to "上一页",
+        "market_next" to "下一页",
+        "market_refresh" to "刷新",
+        "market_perms" to "申请的权限",
+        "market_none" to "无",
+        "market_notice" to "请确认你信任这位作者。安装后会启用插件，敏感权限需要你另行授权。",
+        "market_install" to "下载并启用",
+        "market_update" to "更新并启用",
+        "market_installed" to "已安装",
+        "market_incompatible" to "需要 Tellev %1\$s 或更高版本",
+        "market_conflict" to "已安装同名 ID 的本地插件或其他作者的版本，无法直接覆盖。",
+        "market_install_error" to "下载或校验失败，请刷新列表后重试。",
+        "market_done" to "已安装并启用。可在权限页调整授权。",
+        "market_close" to "关闭",
+        "market_inactive" to "插件已安装，但未能启动。请在插件中心检查权限和连接。",
         "settings_language" to "语言",
         "settings_language_system" to "跟随系统",
         "settings_wechat_title" to "使用微信",
@@ -6740,6 +6812,8 @@ object S {
         "wx_delete_chat_confirm" to "将删除「%1\$s」的全部聊天记录，联系人会保留。",
         "wx_empty_chats" to "还没有聊天，去通讯录添加联系人吧",
         "wx_chat_unnamed" to "未命名",
+    )
+    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_preview_image" to "[图片]",
         "wx_preview_video" to "[视频]",
         "wx_preview_voice" to "[语音]",
@@ -6764,8 +6838,6 @@ object S {
         "wx_transfer_returned" to "已退还",
         "wx_location_view" to "点击查看地图",
         "wx_location_no_app" to "没有可用的地图应用",
-    )
-    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_sys_redpacket_claimed" to "你领取了%1\$s的红包",
         "wx_sys_transfer_accepted" to "你已收下%1\$s的转账",
         "wx_sys_transfer_returned" to "你已退还%1\$s的转账",
@@ -7042,6 +7114,8 @@ object S {
         "wx_time_ai_request_failed" to "请求失败（%1\$s）",
         "wx_time_ai_unparseable" to "模型没有返回有效的时间标签",
         "wx_time_ai_implausible" to "推断的时间（%1\$s）早于剧情已知时间",
+    )
+    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_ai_mode_prompt" to "已有 %1\$d 个联系人，请选择生成方式：",
         "wx_ai_mode_append" to "增量添加",
         "wx_ai_mode_append_desc" to "保留现有联系人，只追加 AI 新生成的联系人（同名不覆盖）",
@@ -7066,8 +7140,6 @@ object S {
         "wx_preset_mode_current" to "当前：%1\$s",
         "wx_preset_mode_none" to "未选择预设，开启后聊天回复会报错",
         "wx_preset_mode_choose_entries" to "选择条目…",
-    )
-    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_preset_mode_entries_count" to "已启用 %1\$d/%2\$d",
         "wx_preset_mode_picker_title" to "选择预设",
         "wx_preset_mode_picker_empty" to "主预设库里还没有 OpenAI 分类的预设，请先到主设置 → 预设导入或新建",
@@ -7344,6 +7416,8 @@ object S {
         "wx_call_act_closeup_text" to "（把脸凑近镜头）",
         "wx_call_act_silent_label" to "沉默",
         "wx_call_act_silent_text" to "（没说话，安静地看着你）",
+    )
+    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_call_fx_poked" to "戳了戳",
         "wx_call_act_chip_count" to "%1\$s ×%2\$d",
         "wx_call_act_editor_title" to "通话动作",
@@ -7368,8 +7442,6 @@ object S {
         "wx_profile_discard_title" to "放弃修改？",
         "wx_profile_discard_text" to "有还没保存的修改，离开后会丢失。",
         "wx_discard" to "放弃",
-    )
-    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_profile_keep_editing" to "继续编辑",
         "wx_call_summary_lines" to "%1\$d 句对话",
         "wx_menu_tts_voice_params" to "语音参数",

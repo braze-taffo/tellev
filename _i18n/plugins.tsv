@@ -1,5 +1,5 @@
-plugins_center_card_title	插件中心 · Everything is a Plugin
-plugins_center_card_summary	已启用 %1$d/%2$d 个插件 · %3$d 项服务接口 · 安装第三方插件 / 切换服务连接 / 权限与恢复
+plugins_center_card_title	插件中心
+plugins_center_card_summary	已启用 %1$d/%2$d 个插件 · %3$d 项服务
 plugins_center_card_manage	管理
 plugins_center_title	插件中心
 plugins_back	返回
@@ -203,3 +203,25 @@ plugins_service_get_variable	读取全局变量
 plugins_service_set_variable	写入全局变量
 plugins_phone_clock	微信 · 剧情时间
 plugins_phone_avatar	微信 · 头像生成
+market_title	插件市场
+market_back	返回插件中心
+market_publish	发布插件
+market_search	搜索插件或作者
+market_fetch_error	暂时无法载入市场，请检查网络后重试。
+market_retry	重试
+market_empty	没有找到匹配的插件
+market_prev	上一页
+market_next	下一页
+market_refresh	刷新
+market_perms	申请的权限
+market_none	无
+market_notice	请确认你信任这位作者。安装后会启用插件，敏感权限需要你另行授权。
+market_install	下载并启用
+market_update	更新并启用
+market_installed	已安装
+market_incompatible	需要 Tellev %1$s 或更高版本
+market_conflict	已安装同名 ID 的本地插件或其他作者的版本，无法直接覆盖。
+market_install_error	下载或校验失败，请刷新列表后重试。
+market_done	已安装并启用。可在权限页调整授权。
+market_close	关闭
+market_inactive	插件已安装，但未能启动。请在插件中心检查权限和连接。

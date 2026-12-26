@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.ui.PageMargin
+import app.tellev.ui.PageSearchField
 import app.tellev.core.plugin.PluginPlatformConstants
 import app.tellev.core.plugin.PluginStatusSnapshot
 import app.tellev.core.plugin.RegisteredServiceInfo
@@ -67,21 +69,21 @@ internal fun ServiceConnectionsTab(
     val scroll = rememberLazyListState()
     LaunchedEffect(term) { scroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        PageSearchField(
             value = query,
             onValueChange = onQuery,
-            singleLine = true,
-            label = { Text(stringResource(R.string.plugins_conn_search)) },
-            trailingIcon = if (query.isBlank()) null else {
-                { TextButton(onClick = { onQuery("") }) { Text(stringResource(R.string.plugins_conn_clear)) } }
-            },
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp),
-        )
+            placeholder = stringResource(R.string.plugins_conn_search),
+            modifier = Modifier.padding(start = PageMargin, end = PageMargin, top = 6.dp),
+        ) {
+            if (query.isNotEmpty()) {
+                TextButton(onClick = { onQuery("") }) { Text(stringResource(R.string.plugins_conn_clear)) }
+            }
+        }
         LazyColumn(
             state = scroll,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = PageMargin, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -101,7 +103,7 @@ internal fun ServiceConnectionsTab(
                 val currentGlobal = globalConnections[serviceName]
                 var expanded by remember(serviceName) { mutableStateOf(false) }
                 val distinctProviders = providers.distinctBy { it.pluginId }
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             text = titles.getValue(serviceName),

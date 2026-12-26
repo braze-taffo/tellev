@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +33,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -39,8 +41,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -107,16 +109,15 @@ internal fun ChatInputBar(
     // 沉浸模式的紧凑尺寸：只减内外留白，输入框/按钮本体尺寸不动，保证好按。
     val outerVertical = if (compact) 6.dp else 10.dp
     val outerHorizontal = if (compact) 10.dp else 14.dp
-    val innerPadding = if (compact) 4.dp else 8.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (useDsh) Modifier.padding(vertical = outerVertical) else Modifier
                 .padding(horizontal = outerHorizontal, vertical = outerVertical)
-                .clip(RoundedCornerShape(if (compact) 24.dp else 28.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = bubbleAlpha))
-                .padding(innerPadding)),
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = bubbleAlpha))
+                .padding(4.dp)),
     ) {
         // 快速回复按钮行：输入框聚焦时展开，folder 尾部带 › 表示下级菜单；
         // 平时（未聚焦）不占可视面积。
@@ -246,8 +247,8 @@ internal fun ChatInputBar(
                     onClick = { toolsOpen = true },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = bubbleAlpha)),
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = bubbleAlpha)),
                 ) {
                     Icon(
                         Icons.Default.Add,
@@ -298,24 +299,30 @@ internal fun ChatInputBar(
                 }
             }
 
-            OutlinedTextField(
+            // Keep the editable node's own semantics. Overriding its description hides the
+            // selection range from accessibility services and breaks insertion at the cursor.
+            val hint = stringResource(R.string.chat_input_hint)
+            BasicTextField(
                 value = text,
                 onValueChange = onTextChange,
-                modifier = Modifier
-                    .weight(1f)
+                modifier = Modifier.weight(1f)
                     .onFocusChanged { inputFocused = it.isFocused },
                 minLines = 1,
                 maxLines = 6,
-                placeholder = { Text(stringResource(R.string.chat_input_hint)) },
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bubbleAlpha),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bubbleAlpha),
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bubbleAlpha),
-                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = bubbleAlpha),
-                    unfocusedBorderColor = Color.Transparent,
-                ),
-            )
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            ) { edit ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (text.text.isEmpty()) {
+                        Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    edit()
+                }
+            }
 
             if (isGenerating) {
                 IconButton(
@@ -344,13 +351,15 @@ internal fun ChatInputBar(
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = bubbleAlpha),
                         )
                         .combinedClickable(
+                            role = Role.Button,
+                            onLongClickLabel = stringResource(R.string.chat_regen_last_title),
                             onClick = { if (canSend) onSend() },
                             onLongClick = onRegenerateLast,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Default.Send,
+                        Icons.Default.ArrowUpward,
                         contentDescription = stringResource(R.string.chat_send_message),
                         tint = if (canSend) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -33,9 +37,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.tellev.LocalTellevGraph
 import app.tellev.R
+import app.tellev.ui.pageWidth
 
 /**
- * 长按底栏「聊天」弹出的快捷设置：选角网格每行卡数（1~5，带迷你列数预览）
+ * 由聊天页布局按钮或长按底栏「聊天」打开。选角网格每行卡数（1~5，带迷你列数预览）
  * 与排序规则。所有选项点选即写入依赖图镜像流并持久化，页面即时重排，
  * 因此没有「应用」确认按钮；点空白处或按返回键即收起。
  */
@@ -56,7 +61,7 @@ internal fun ChatPickerLayoutSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .pageWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -64,7 +69,7 @@ internal fun ChatPickerLayoutSheet(
         ) {
             Text(
                 stringResource(R.string.chat_picker_layout_title),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
             )
             Row(
                 modifier = Modifier.selectableGroup(),
@@ -83,33 +88,27 @@ internal fun ChatPickerLayoutSheet(
                 stringResource(R.string.chat_picker_sort_title),
                 style = MaterialTheme.typography.titleMedium,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SortOption(
-                    label = stringResource(R.string.chat_picker_sort_import_newest),
-                    selected = sort == ChatPickerSort.IMPORT_NEWEST,
-                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.IMPORT_NEWEST.name)) },
-                    modifier = Modifier.weight(1f),
-                )
-                SortOption(
-                    label = stringResource(R.string.chat_picker_sort_import_oldest),
-                    selected = sort == ChatPickerSort.IMPORT_OLDEST,
-                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.IMPORT_OLDEST.name)) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SortOption(
-                    label = stringResource(R.string.chat_picker_sort_name_asc),
-                    selected = sort == ChatPickerSort.NAME_ASC,
-                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.NAME_ASC.name)) },
-                    modifier = Modifier.weight(1f),
-                )
-                SortOption(
-                    label = stringResource(R.string.chat_picker_sort_name_desc),
-                    selected = sort == ChatPickerSort.NAME_DESC,
-                    onClick = { update("sort", kotlinx.serialization.json.JsonPrimitive(ChatPickerSort.NAME_DESC.name)) },
-                    modifier = Modifier.weight(1f),
-                )
+            val options = listOf(
+                ChatPickerSort.IMPORT_NEWEST to R.string.chat_picker_sort_import_newest,
+                ChatPickerSort.IMPORT_OLDEST to R.string.chat_picker_sort_import_oldest,
+                ChatPickerSort.NAME_ASC to R.string.chat_picker_sort_name_asc,
+                ChatPickerSort.NAME_DESC to R.string.chat_picker_sort_name_desc,
+            )
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.selectableGroup()) {
+                    options.forEach { (option, res) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = sort == option, role = Role.RadioButton) {
+                                    update("sort", kotlinx.serialization.json.JsonPrimitive(option.name))
+                                }.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(res), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            if (sort == option) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
             }
         }
     }
@@ -172,26 +171,4 @@ private fun ColumnPreviewOption(
             else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-/** 排序规则分段选项。 */
-@Composable
-private fun SortOption(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-            )
-        },
-        modifier = modifier,
-    )
 }
