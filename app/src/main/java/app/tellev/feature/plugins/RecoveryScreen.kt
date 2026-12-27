@@ -1,8 +1,5 @@
 package app.tellev.feature.plugins
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,9 +44,7 @@ import app.tellev.core.plugin.PluginManager
 import app.tellev.core.plugin.PluginState
 import app.tellev.core.plugin.PluginSourceType
 import app.tellev.core.plugin.GrantProposal
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 极简原生故障恢复界面（不依赖任何业务插件）。
@@ -104,21 +99,7 @@ fun RecoveryScreen(
         )
         return
     }
-    val installLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            feedback = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val res = pluginManager.installZip(stream, autoEnable = true)
-                        context.getString(R.string.plugins_recovery_install_success, res.manifest.name, res.manifest.id, res.manifest.version)
-                    } ?: context.getString(R.string.plugins_recovery_cannot_read)
-                }.getOrElse { context.getString(R.string.plugins_install_failed, it.message.orEmpty()) }
-            }
-        }
-    }
+    val install = rememberPluginInstallActions(pluginManager) { feedback = it }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -224,7 +205,7 @@ fun RecoveryScreen(
                         Text(stringResource(R.string.plugins_recovery_reset_btn))
                     }
                     OutlinedButton(
-                        onClick = { installLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        onClick = install.pick,
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(stringResource(R.string.plugins_recovery_install_btn))

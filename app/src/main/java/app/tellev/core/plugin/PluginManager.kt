@@ -2,6 +2,8 @@ package app.tellev.core.plugin
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -180,7 +182,94 @@ class PluginManager(
         result
     }
 
-    private suspend fun registerInstalledResultLocked(result: PluginInstallResult, autoEnable: Boolean) {
+    internal suspend fun installFromMarket(
+        item: MarketPlugin,
+        bytes: ByteArray,
+        confirm: suspend (PluginApplication) -> Boolean,
+    ): PluginInstallResult? {
+        item.verify(bytes)
+        return installAndApply(bytes.inputStream(), item, confirm)
+    }
+
+    internal suspend fun installAndApply(
+        input: InputStream,
+        market: MarketPlugin? = null,
+        confirm: suspend (PluginApplication) -> Boolean,
+    ): PluginInstallResult? = installer.prepareZip(input, market).use { prepared ->
+        val request = applicationFor(prepared.manifest)
+        // Never hold the lifecycle mutex across a user decision.
+        if (!confirm(request)) return null
+        mutex.withLock {
+            checkCurrent(request)
+            withContext(NonCancellable) {
+                val result = prepared.commit()
+                registerInstalledResultLocked(result, autoEnable = true, application = request)
+                result
+            }
+        }
+    }
+
+    /** The same consent flow repairs plugins installed before automatic application existed. */
+    internal suspend fun applyInstalled(
+        id: String,
+        confirm: suspend (PluginApplication) -> Boolean,
+    ): Boolean {
+        val entry = registry[id] ?: throw PluginException("PLUGIN_NOT_FOUND", id)
+        require(entry.sourceType == PluginSourceType.THIRD_PARTY_JS)
+        val request = applicationFor(entry.manifest)
+        if (!confirm(request)) return false
+        mutex.withLock {
+            checkCurrent(request)
+            check(registry[id] === entry)
+            withContext(NonCancellable) {
+                applyReviewedLocked(entry, request)
+            }
+        }
+        return true
+    }
+
+    private fun applicationFor(manifest: PluginManifest) =
+        PluginApplication.review(manifest, registry[manifest.id]?.manifest, hub)
+
+    private suspend fun checkCurrent(request: PluginApplication) {
+        currentCoroutineContext().ensureActive()
+        if (applicationFor(request.manifest) != request) {
+            throw PluginException("STALE_REVIEW", request.manifest.id)
+        }
+    }
+
+    private suspend fun applyReviewedLocked(entry: RegisteredPlugin, request: PluginApplication) {
+        val id = entry.manifest.id
+        try {
+            hub.permissionStore.ensureInitialized(entry.manifest)
+            hub.permissionStore.grantAll(id, request.missing)
+            hub.resetDegraded(id)
+            if (!isPluginEnabled(id)) hub.profileStore.setPluginEnabled(id, true)
+            if (!entry.isActive()) enableEntryAccordingToLifecycleLocked(entry)
+            // A failed activate(), missing handler or denied service must not displace a working provider.
+            if (!entry.isActive() || request.replacements.any { service ->
+                    hub.listProviders(service).none { it.pluginId == id && it.eligible }
+                }
+            ) {
+                hub.profileStore.setPluginEnabled(id, false)
+                if (entry.isActive()) {
+                    deactivatePluginLocked(entry)
+                    publishEnabled(id, false)
+                }
+                throw PluginException("PLUGIN_NOT_READY", id)
+            }
+            hub.profileStore.applyServices(request.profileId, id, request.replacements)
+        } finally {
+            evaluateRecoveryConditionLocked()
+            publishSnapshotsLocked()
+        }
+    }
+
+    private suspend fun registerInstalledResultLocked(
+        result: PluginInstallResult,
+        autoEnable: Boolean,
+        application: PluginApplication? = null,
+    ) {
         val id = result.manifest.id
         // 如果是升级，先干净停用旧实例
         registry[id]?.let { previous ->
@@ -204,6 +293,10 @@ class PluginManager(
                 put("version", result.manifest.version)
             },
         )
+        if (application != null) {
+            applyReviewedLocked(entry, application)
+            return
+        }
         if (autoEnable) {
             hub.profileStore.setPluginEnabled(id, true)
             enableEntryAccordingToLifecycleLocked(entry)

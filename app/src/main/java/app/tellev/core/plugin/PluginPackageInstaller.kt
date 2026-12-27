@@ -43,16 +43,33 @@ class PluginPackageInstaller(
 ) {
     fun installFromZip(zipStream: InputStream): PluginInstallResult = installFromZip(zipStream, null)
 
-    internal fun installFromZip(zipStream: InputStream, market: MarketPlugin?): PluginInstallResult {
+    internal fun installFromZip(zipStream: InputStream, market: MarketPlugin?): PluginInstallResult =
+        prepareZip(zipStream, market).use { it.commit() }
+
+    // Keep the exact checked files private until the user accepts. Dismissing the dialog
+    // discards the staging directory without touching an installed version or its grants.
+    internal class PreparedZip(
+        val manifest: PluginManifest,
+        private val stage: Path,
+        val commit: () -> PluginInstallResult,
+    ) : java.io.Closeable {
+        override fun close() { stage.toFile().deleteRecursively() }
+    }
+
+    internal fun prepareZip(zipStream: InputStream, market: MarketPlugin?): PreparedZip {
         Files.createDirectories(installedRoot)
         Files.createDirectories(stagingRoot)
         val stageDir = Files.createTempDirectory(stagingRoot, "stage-")
         try {
             extractZipSafely(zipStream, stageDir)
             val packageRoot = resolvePackageRoot(stageDir)
-            return commitFromVerifiedDir(packageRoot, market)
-        } finally {
+            val (manifest, warnings) = validatePackage(packageRoot, market)
+            return PreparedZip(manifest, stageDir) {
+                commitFromVerifiedDir(packageRoot, manifest, warnings, market)
+            }
+        } catch (e: Throwable) {
             stageDir.toFile().deleteRecursively()
+            throw e
         }
     }
 
@@ -64,7 +81,8 @@ class PluginPackageInstaller(
         try {
             copyDirectorySafely(sourceDir, stageDir)
             val packageRoot = resolvePackageRoot(stageDir)
-            return commitFromVerifiedDir(packageRoot)
+            val (manifest, warnings) = validatePackage(packageRoot, null)
+            return commitFromVerifiedDir(packageRoot, manifest, warnings, null)
         } finally {
             stageDir.toFile().deleteRecursively()
         }
@@ -106,7 +124,10 @@ class PluginPackageInstaller(
         return existed
     }
 
-    private fun commitFromVerifiedDir(packageRoot: Path, market: MarketPlugin? = null): PluginInstallResult {
+    private fun validatePackage(
+        packageRoot: Path,
+        market: MarketPlugin?,
+    ): Pair<PluginManifest, List<ManifestDiagnostic>> {
         val manifestFile = packageRoot.resolve("manifest.json")
         if (!Files.isRegularFile(manifestFile)) {
             throw PluginException("INVALID_PACKAGE", "插件包根目录缺少 manifest.json")
@@ -146,6 +167,17 @@ class PluginPackageInstaller(
             }
         }
 
+        if (Files.exists(packageRoot.resolve(RECEIPT))) throw PluginException("RESERVED_PATH", RECEIPT)
+        if (market != null && !market.matches(parsed)) throw PluginException("MARKET_MISMATCH", manifest.id)
+        return manifest to validation.warnings
+    }
+
+    private fun commitFromVerifiedDir(
+        packageRoot: Path,
+        manifest: PluginManifest,
+        warnings: List<ManifestDiagnostic>,
+        market: MarketPlugin?,
+    ): PluginInstallResult {
         val targetDir = installedRoot.resolve(manifest.id).normalize()
         require(targetDir.startsWith(installedRoot.normalize())) { "安装目录越界" }
 
@@ -155,15 +187,10 @@ class PluginPackageInstaller(
         val isUpgrade = Files.isDirectory(targetDir)
 
         // Receipts are written by the host only. A local ZIP must never supply one.
-        val receipt = ".tellev-market-owner"
-        if (Files.exists(packageRoot.resolve(receipt))) throw PluginException("RESERVED_PATH", receipt)
-        if (market != null) {
-            if (!market.matches(parsed)) throw PluginException("MARKET_MISMATCH", manifest.id)
-            if (isUpgrade) {
-                val origin = targetDir.resolve(receipt)
-                if (!Files.isRegularFile(origin) || origin.readText() != market.owner) {
-                    throw PluginException("MARKET_CONFLICT", manifest.id)
-                }
+        if (market != null && isUpgrade) {
+            val origin = targetDir.resolve(RECEIPT)
+            if (!Files.isRegularFile(origin) || origin.readText() != market.owner) {
+                throw PluginException("MARKET_CONFLICT", manifest.id)
             }
         }
 
@@ -187,7 +214,7 @@ class PluginPackageInstaller(
             targetDir.resolve("manifest.json").writeText(
                 PluginManifestValidator.json.encodeToString(PluginManifest.serializer(), manifest),
             )
-            if (market != null) targetDir.resolve(receipt).writeText(market.owner)
+            if (market != null) targetDir.resolve(RECEIPT).writeText(market.owner)
             backupDir?.toFile()?.deleteRecursively()
         } catch (e: Throwable) {
             // 更新失败时回滚旧版本
@@ -216,7 +243,7 @@ class PluginPackageInstaller(
             isUpgrade = isUpgrade,
             previousVersion = previousVersion,
             addedPermissions = addedPermissions,
-            warnings = validation.warnings,
+            warnings = warnings,
         )
     }
 
@@ -307,6 +334,7 @@ class PluginPackageInstaller(
     }
 
     companion object {
+        private const val RECEIPT = ".tellev-market-owner"
         const val MAX_TOTAL_BYTES = 32L * 1024L * 1024L
         const val MAX_FILES = 500
     }

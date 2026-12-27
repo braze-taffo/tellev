@@ -1359,6 +1359,9 @@ class PluginHub(
                 add(PluginPermission.SERVICE_REPLACE)
             }
         }
+        internal fun requiredProviderGrants(service: String): Set<PluginPermission> =
+            standardGrants[service].orEmpty()
+
         private val nativeGrants = standardGrants.mapValues { (service, grants) ->
             grants + nativeAccess[service].orEmpty()
         }

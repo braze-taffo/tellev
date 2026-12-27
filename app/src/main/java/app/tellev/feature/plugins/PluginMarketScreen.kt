@@ -36,7 +36,6 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -52,7 +51,8 @@ internal fun PluginMarketScreen(
     val grants by manager.hub.permissionStore.state.collectAsState()
     val installed = remember(plugins) { plugins.associateBy { it.id } }
     val urls = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val install = rememberPluginInstallActions(manager) { snackbar.showSnackbar(it) }
     var query by remember { mutableStateOf("") }
     var page by remember { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -61,10 +61,7 @@ internal fun PluginMarketScreen(
     val covers = remember(catalog) { mutableMapOf<String, ImageBitmap>() }
     var loading by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<MarketPlugin?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableIntStateOf(0) }
-    var done by remember { mutableStateOf(false) }
-    BackHandler { if (!busy) onBack() }
+    BackHandler { onBack() }
     LaunchedEffect(query, page, retry) {
         loading = true
         catalog = null
@@ -78,7 +75,7 @@ internal fun PluginMarketScreen(
             loading = false
         }
     }
-    Scaffold(modifier = modifier, topBar = {
+    Scaffold(modifier = modifier, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         PageToolbar(
             title = stringResource(R.string.market_title),
             backLabel = stringResource(R.string.market_back), onBack = onBack,
@@ -117,7 +114,7 @@ internal fun PluginMarketScreen(
                     }
                     items(result.items, key = { it.id }) { item ->
                         Card(
-                            onClick = { selected = item; done = false; error = 0 }, modifier = Modifier.fillMaxWidth(),
+                            onClick = { selected = item }, modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         ) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -148,11 +145,13 @@ internal fun PluginMarketScreen(
         val local = installed[item.id]
         val label = actionLabel(item, local)
         val permissions = grants[item.id]?.granted.orEmpty()
+        val profiles by manager.hub.profileStore.state.collectAsState()
+        val applied = local?.isApplied(permissions, profiles.profiles[profiles.activeProfileId]) == true
         val active = local?.enabled == true && !local.degraded && local.state != PluginState.FAILED
         val canOpen = active && !local?.manifest?.ui.isNullOrBlank() && PluginPermission.UI_REGISTER in permissions
         val canInstall = label == R.string.market_install || label == R.string.market_update
         AlertDialog(
-            onDismissRequest = { if (!busy) selected = null },
+            onDismissRequest = { selected = null },
             title = { MarketHeading(item, covers, dialog = true) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,40 +166,26 @@ internal fun PluginMarketScreen(
                             color = if (perm?.highRisk == true) MaterialTheme.colorScheme.error else LocalContentColor.current)
                     }
                     when {
-                        busy -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        error != 0 -> Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                        done && !active -> Text(stringResource(R.string.market_inactive), color = MaterialTheme.colorScheme.error)
-                        done -> Text(stringResource(R.string.market_done), color = MaterialTheme.colorScheme.primary)
                         canInstall -> Text(stringResource(R.string.market_notice))
                         label == R.string.market_incompatible -> Text(stringResource(label, item.minHostVersion))
+                        applied -> Text(stringResource(R.string.plugins_applied))
                         else -> Text(stringResource(label))
                     }
                 }
             },
             confirmButton = {
-                if (!busy && canInstall && !done) {
+                if (canInstall) {
                     Button(onClick = {
-                        busy = true
-                        error = 0
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    manager.installMarket(item, PluginMarket.download(item))
-                                }
-                                done = true
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = if (e is PluginException && e.code == "MARKET_CONFLICT") {
-                                    R.string.market_conflict
-                                } else R.string.market_install_error
-                            } finally {
-                                busy = false
-                            }
-                        }
+                        selected = null
+                        install.download(item)
                     }) { Text(stringResource(label)) }
-                } else if (!busy && local != null) {
-                    if (canOpen) TextButton(onClick = { selected = null; onOpen(item.id, local.manifest.ui.orEmpty()) }) {
+                } else if (local != null) {
+                    if (!applied && local.sourceType == PluginSourceType.THIRD_PARTY_JS) {
+                        Button(onClick = {
+                            selected = null
+                            install.applyInstalled(local.id)
+                        }) { Text(stringResource(R.string.plugins_apply)) }
+                    } else if (canOpen) TextButton(onClick = { selected = null; onOpen(item.id, local.manifest.ui.orEmpty()) }) {
                         Text(stringResource(R.string.plugins_open_page))
                     }
                     TextButton(onClick = { selected = null; onReview(item.id) }) {
@@ -209,7 +194,7 @@ internal fun PluginMarketScreen(
                 }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { selected = null }) { Text(stringResource(R.string.market_close)) }
+                TextButton(onClick = { selected = null }) { Text(stringResource(R.string.market_close)) }
             },
         )
     }

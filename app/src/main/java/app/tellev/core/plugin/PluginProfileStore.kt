@@ -31,6 +31,8 @@ data class PluginProfile(
     val consumerConnections: Map<String, Map<String, String>> = emptyMap(),
     val pipelineOrderOverrides: Map<String, List<String>> = emptyMap(),
     val updatedAtMs: Long = System.currentTimeMillis(),
+    // Per-service fallback stack for automatic replacements. A null entry restores auto selection.
+    val previousProviders: Map<String, List<String?>> = emptyMap(),
 )
 
 /**
@@ -153,8 +155,8 @@ class PluginProfileStore(
         val active = activeProfile()
         val updated = transform(active).copy(updatedAtMs = System.currentTimeMillis())
         val next = current.copy(profiles = current.profiles + (updated.id to updated))
-        publish(next)
         persistLocked(next)
+        publish(next)
         return updated
     }
 
@@ -162,15 +164,51 @@ class PluginProfileStore(
     fun setPluginEnabled(pluginId: String, enabled: Boolean): PluginProfile =
         updateActiveProfile { profile ->
             val nextSet = if (enabled) profile.enabledPlugins + pluginId else profile.enabledPlugins - pluginId
-            profile.copy(enabledPlugins = nextSet)
+            val next = profile.copy(enabledPlugins = nextSet)
+            if (enabled) next else next.restoreReplacedServices(pluginId)
         }
+
+    internal fun applyServices(profileId: String, pluginId: String, services: Set<String>) =
+        updateActiveProfile { current ->
+            check(current.id == profileId)
+            val profile = current.restoreReplacedServices(pluginId, keep = services)
+            val previous = profile.previousProviders.toMutableMap()
+            val connections = profile.globalConnections.toMutableMap()
+            for (service in services) {
+                if (connections[service] == pluginId) continue
+                previous[service] = (previous[service].orEmpty() - pluginId) + connections[service]
+                connections[service] = pluginId
+            }
+            profile.copy(globalConnections = connections, previousProviders = previous)
+        }
+
+    private fun PluginProfile.restoreReplacedServices(
+        pluginId: String,
+        keep: Set<String> = emptySet(),
+    ): PluginProfile {
+        if (previousProviders.isEmpty()) return this
+        val history = previousProviders.toMutableMap()
+        val connections = globalConnections.toMutableMap()
+        for ((service, stack) in previousProviders) {
+            if (service in keep) continue
+            if (connections[service] != pluginId) {
+                if (pluginId in stack) history[service] = stack - pluginId
+                continue
+            }
+            val available = stack.filter { it == null || it in enabledPlugins }
+            val fallback = available.lastOrNull()
+            if (fallback == null) connections.remove(service) else connections[service] = fallback
+            if (available.size <= 1) history.remove(service) else history[service] = available.dropLast(1)
+        }
+        return copy(globalConnections = connections, previousProviders = history)
+    }
 
     @Synchronized
     fun setGlobalConnection(serviceName: String, providerPluginId: String?): PluginProfile =
         updateActiveProfile { profile ->
             val nextMap = profile.globalConnections.toMutableMap()
             if (providerPluginId.isNullOrBlank()) nextMap.remove(serviceName) else nextMap[serviceName] = providerPluginId
-            profile.copy(globalConnections = nextMap)
+            profile.copy(globalConnections = nextMap, previousProviders = profile.previousProviders - serviceName)
         }
 
     @Synchronized
