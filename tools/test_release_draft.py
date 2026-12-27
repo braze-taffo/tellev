@@ -159,12 +159,17 @@ class ApkTests(unittest.TestCase):
 
     def test_packaged_guides_mnn_and_unexpected_files(self):
         version, _ = apk.project_version()
+        native = {f"lib/{abi}/libquickjs-android-wrapper.so": abi.encode()
+                  for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")}
+        self.assertEqual(apk.QUICKJS_SHA256.keys(), native.keys())
 
-        def package(extra=None):
+        def package(extra=None, libraries=native):
             blob = io.BytesIO()
             with ZipFile(blob, "w") as z:
                 for name in ["classes.dex", "AndroidManifest.xml", "resources.arsc"]:
                     z.writestr(name, b"demo")
+                for name, data in libraries.items():
+                    z.writestr(name, data)
                 for path in apk.ASSETS.rglob("*"):
                     if path.is_file():
                         z.write(path, "assets/" + path.relative_to(apk.ASSETS).as_posix())
@@ -172,10 +177,23 @@ class ApkTests(unittest.TestCase):
                     z.writestr(extra, b"demo")
             return blob
 
+        # Keep test bytes out of the real release pins.
+        with self.assertRaisesRegex(rc.Blocked, "QuickJS library SHA-256"):
+            apk.check_entries(package(), version)
+        pins = patch.object(apk, "QUICKJS_SHA256", {name: rc.digest(data) for name, data in native.items()})
+        pins.start()
+        self.addCleanup(pins.stop)
         apk.check_entries(package(), version)
+        for name in native:
+            with self.subTest(missing=name), self.assertRaisesRegex(rc.Blocked, "Missing QuickJS"):
+                apk.check_entries(package(libraries={k: v for k, v in native.items() if k != name}), version)
+            with self.subTest(modified=name), self.assertRaisesRegex(rc.Blocked, "QuickJS library SHA-256"):
+                apk.check_entries(package(libraries={**native, name: b"changed"}), version)
         with self.assertRaisesRegex(rc.Blocked, "guide"):
             apk.check_entries(package(), "0.0")
         for name in ("assets/ldcvt/model", "lib/arm64-v8a/libstable_diffusion_core.so", "assets/test.json",
+                     "lib/riscv64/libquickjs-android-wrapper.so", "lib/arm64-v8a/libquickjs.so",
+                     "assets/test_assert_define.js", "assets/test_base_module1.mjs",
                      "lib/x86/libMNN.so", "META-INF/CERT.RSA", "temp.log", "assets/local.properties"):
             with self.subTest(name=name), self.assertRaises(rc.Blocked):
                 apk.check_entries(package(name), version)

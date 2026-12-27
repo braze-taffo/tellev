@@ -15,6 +15,14 @@ from release_control import Blocked, digest, require
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app/src/main/assets"
 MNN = re.compile(r"ldream|localdream|stable_diffusion|ldcvt|libmnn|mnnengine|\.mnn\b", re.I)
+# The plugin runtime ships all four JNI libraries from wang.harlon.quickjs:wrapper-android:3.2.3.
+# Review the published AAR's jni/<abi>/ payload on upgrades. Never accept a library by name alone.
+QUICKJS_SHA256 = {
+    "lib/arm64-v8a/libquickjs-android-wrapper.so": "6d7b491080e5c0b6e5f49ff0aced21f120b08c1d1994392ed2f9ef46c0ef6aa7",
+    "lib/armeabi-v7a/libquickjs-android-wrapper.so": "01947841e8d888f8713e22b4e12a31e11220e98e8c6fa915cdef390950ea1d76",
+    "lib/x86/libquickjs-android-wrapper.so": "854eafd5d4de30b9cf950e5cedb2b3422b2cfea373869884301820e0c910f59e",
+    "lib/x86_64/libquickjs-android-wrapper.so": "3728422a3a48450372e0e528da3c75da74e7e86825eeb766b2d814e54e5015d1",
+}
 # Review additions to the packaged file types and native dependencies, including SDK changes.
 PACKAGED = re.compile(
     r"AndroidManifest\.xml|resources\.arsc|classes[0-9]*\.dex|DebugProbesKt\.bin|kotlin-tooling-metadata\.json"
@@ -62,6 +70,7 @@ def check_entries(apk, version):
                 "Duplicate entries or oversized APK")
         require({"classes.dex", "resources.arsc", "AndroidManifest.xml"} | sources.keys() <= set(names),
                 "Missing official APK files")
+        require(QUICKJS_SHA256.keys() <= set(names), "Missing QuickJS runtime for a supported ABI")
         for name in names:
             require(not MNN.search(name) and not re.search(
                 r"(^|[/._-])(debug|tests?|androidtest|fixtures?|dev|tmp|temp|secrets?|local|signing)([/._-]|$)"
@@ -70,6 +79,8 @@ def check_entries(apk, version):
             if name in sources:
                 require(re.fullmatch(r"assets/(compat|guide|showdown|fontawesome)/[\w./-]+\.(js|css|txt|woff2|md|json)", name)
                         and z.read(name) == sources[name].read_bytes(), "Unexpected or changed APK asset")
+            elif name in QUICKJS_SHA256:
+                require(digest(z.read(name)) == QUICKJS_SHA256[name], "QuickJS library SHA-256 mismatch")
             else:
                 require(PACKAGED.fullmatch(name), "Unexpected APK entry. Review the release allowlist.")
                 if name.endswith(".dex"):
