@@ -33,6 +33,126 @@ class PluginMarketTest {
             listOf("ui.register", "chat.read"), "1.7.0", digest, data.size) to data
     }
 
+    private fun picker(
+        id: String = "sample.digest",
+        version: String = "1.0.0",
+        replace: Boolean = true,
+    ): Pair<MarketPlugin, ByteArray> {
+        val permissions = listOf("ui.register", "service.call", "character.read", "chat.read", "chat.write",
+            "storage", "settings.read", "settings.write") + if (replace) listOf("service.replace") else emptyList()
+        val words = permissions.joinToString(",") { "\"$it\"" }
+        val manifest = """{"id":"$id","name":"Digest","version":"$version","minHostVersion":"2.0.0",
+            "ui":"index.html","provides":["chat.picker.ui"],"requires":["character.list","chat.engine"],
+            "permissions":[$words],"lifecycle":"on_demand"}"""
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            for ((name, content) in mapOf("manifest.json" to manifest, "index.html" to "<h1>Digest</h1>")) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        val data = bytes.toByteArray()
+        val digest = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+        return MarketPlugin(id, "Digest", version, "example", "", permissions, "2.0.0", digest, data.size) to data
+    }
+
+    @Test fun oneConsentAppliesMarketPickerWithoutChangingDependenciesOrOverrides() = runBlocking {
+        val manager = temp.pluginFixture().manager
+        val hub = manager.hub
+        val (item, bytes) = picker()
+        val service = "chat.picker.ui"
+        val store = hub.profileStore
+        store.setConsumerConnection("other.consumer", service, "other.plugin")
+        val before = store.activeProfile()
+        var count = 0
+        val installed = manager.installFromMarket(item, bytes) { review ->
+            count++
+            assertEquals(setOf(service), review.replacements)
+            assertEquals(item.permissions.toSet(), review.missing.map { it.wireName }.toSet())
+            assertNull(manager.getPluginManifest(item.id))
+            assertEquals(before, store.activeProfile())
+            true
+        }
+        assertNotNull(installed)
+        assertEquals(1, count)
+        assertEquals(item.id, hub.resolveProviderId(service))
+        assertEquals(before.globalConnections + (service to item.id), store.activeProfile().globalConnections)
+        assertEquals(before.consumerConnections, store.activeProfile().consumerConnections)
+        assertTrue(installed!!.manifest.permissions.all { hub.permissionStore.isGranted(item.id, it) })
+        manager.ensureActivated(item.id)
+        assertEquals(item.id, hub.resolveProviderId(service))
+        manager.setPluginEnabled(item.id, false)
+        assertEquals(before.globalConnections, store.activeProfile().globalConnections)
+    }
+
+    @Test fun rejectedOrStaleReviewDoesNotInstallOrGrantAnything() = runBlocking {
+        val manager = temp.pluginFixture().manager
+        val (item, bytes) = picker()
+        val store = manager.hub.profileStore
+        val before = store.activeProfile()
+        assertNull(manager.installAndApply(bytes.inputStream()) { false })
+        assertEquals(before, store.activeProfile())
+        var offered = false
+        assertTrue(runCatching {
+            manager.installFromMarket(item.copy(sha256 = "0".repeat(64)), bytes) { offered = true; true }
+        }.isFailure)
+        assertTrue(runCatching {
+            manager.installAndApply(picker(replace = false).second.inputStream()) { offered = true; true }
+        }.isFailure)
+        assertFalse(offered)
+        val stale = runCatching {
+            manager.installAndApply(bytes.inputStream()) {
+                store.setGlobalConnection("chat.picker.ui", "other.plugin")
+                true
+            }
+        }.exceptionOrNull()
+        assertEquals("STALE_REVIEW", (stale as PluginException).code)
+        assertNull(manager.getPluginManifest(item.id))
+        assertTrue(manager.hub.permissionStore.getRecord(item.id).granted.isEmpty())
+    }
+
+    @Test fun legacyInstallCanBeAppliedAndReplacedWithoutReinstallOrLosingManualChoice() = runBlocking {
+        val manager = temp.pluginFixture().manager
+        val hub = manager.hub
+        val service = "chat.picker.ui"
+        val (item, bytes) = picker()
+        val before = hub.profileStore.activeProfile().globalConnections
+        manager.installZip(bytes.inputStream())
+        assertFalse(hub.permissionStore.isGranted(item.id, PluginPermission.CHAT_READ))
+        assertFalse(manager.applyInstalled(item.id) { false })
+        assertFalse(hub.permissionStore.isGranted(item.id, PluginPermission.CHAT_READ))
+        assertTrue(manager.applyInstalled(item.id) { true })
+        assertEquals(item.id, hub.resolveProviderId(service))
+        val (next, data) = picker(id = "sample.alt")
+        manager.installAndApply(data.inputStream()) { true }
+        assertEquals(next.id, hub.resolveProviderId(service))
+        manager.uninstallPlugin(next.id)
+        assertEquals(item.id, hub.resolveProviderId(service))
+        manager.setPluginEnabled(item.id, false)
+        assertEquals(before, hub.profileStore.activeProfile().globalConnections)
+        assertTrue(manager.applyInstalled(item.id) { true })
+        hub.profileStore.setGlobalConnection(service, "custom.picker")
+        manager.uninstallPlugin(item.id)
+        assertEquals("custom.picker", hub.profileStore.activeProfile().globalConnections[service])
+    }
+
+    @Test fun decliningUpdatePreservesCurrentVersionAndRevokedPermissions() = runBlocking {
+        val manager = temp.pluginFixture().manager
+        val (entry, data) = picker()
+        manager.installFromMarket(entry, data) { true }
+        manager.hub.permissionStore.revoke(entry.id, PluginPermission.CHAT_READ)
+        val (updated, bytes) = picker(version = "1.1.0")
+        assertNull(manager.installFromMarket(updated, bytes) {
+            assertEquals(setOf(PluginPermission.CHAT_READ), it.missing)
+            false
+        })
+        assertFalse(manager.hub.permissionStore.isGranted(entry.id, PluginPermission.CHAT_READ))
+        assertEquals(entry.version, manager.getPluginManifest(entry.id)?.version)
+        assertTrue(manager.installFromMarket(updated, bytes) { true }!!.isUpgrade)
+        assertTrue(manager.hub.permissionStore.isGranted(entry.id, PluginPermission.CHAT_READ))
+    }
+
     @Test fun coverIsOptionalAndCannotChangePackageOrDirectRequestsElsewhere() {
         val (legacy, data) = sample()
         val json = Json.encodeToString(MarketPlugin.serializer(), legacy)

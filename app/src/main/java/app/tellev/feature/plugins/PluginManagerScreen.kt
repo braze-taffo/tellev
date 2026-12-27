@@ -3,9 +3,6 @@ package app.tellev.feature.plugins
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tellev.R
+import app.tellev.core.plugin.PluginHub
 import app.tellev.ui.PageMargin
 import app.tellev.ui.PageSegments
 import app.tellev.ui.PageToolbar
@@ -75,9 +73,7 @@ import app.tellev.core.plugin.PluginPermission
 import app.tellev.core.plugin.PluginSourceType
 import app.tellev.core.plugin.PluginState
 import app.tellev.core.plugin.PluginStatusSnapshot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Tellev 下一代插件管理中心。
@@ -129,26 +125,7 @@ fun PluginManagerScreen(
         return
     }
 
-    val installLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val res = pluginManager.installZip(stream, autoEnable = true)
-                        if (res.isUpgrade) {
-                            context.getString(R.string.plugins_install_updated, res.manifest.name, res.previousVersion.orEmpty(), res.manifest.version)
-                        } else {
-                            context.getString(R.string.plugins_install_success, res.manifest.name)
-                        }
-                    } ?: context.getString(R.string.plugins_install_cannot_open)
-                }.getOrElse { context.getString(R.string.plugins_install_failed, it.message.orEmpty()) }
-            }
-            snackbar.showSnackbar(msg)
-        }
-    }
+    val install = rememberPluginInstallActions(pluginManager) { snackbar.showSnackbar(it) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -162,7 +139,7 @@ fun PluginManagerScreen(
                     TextButton(onClick = { advancedMode = !advancedMode }) {
                         Text(stringResource(if (advancedMode) R.string.plugins_view_normal else R.string.plugins_view_advanced))
                     }
-                    IconButton(onClick = { installLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+                    IconButton(onClick = install.pick) {
                         Icon(Icons.Default.Add, contentDescription = stringResource(R.string.plugins_install_cd))
                     }
                 },
@@ -195,7 +172,7 @@ fun PluginManagerScreen(
                     advancedMode = advancedMode,
                     onFilterChange = { filterMode = it },
                     onMarketClick = { showMarket = true },
-                    onInstallClick = { installLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                    onInstallClick = install.pick,
                     onToggle = { id, enabled ->
                         scope.launch {
                             runCatching { pluginManager.setPluginEnabled(id, enabled) }
@@ -203,6 +180,8 @@ fun PluginManagerScreen(
                         }
                     },
                     onOpenUi = onOpenPluginPage,
+                    onApply = install.applyInstalled,
+                    isApplied = { it.isApplied(permState[it.id]?.granted.orEmpty(), activeProfile) },
                     onRequestUninstall = {
                         uninstallKeepData = true
                         uninstallTarget = it
@@ -362,6 +341,8 @@ private fun PluginsListTab(
     onInstallClick: () -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onOpenUi: (String, String) -> Unit,
+    onApply: (String) -> Unit,
+    isApplied: (PluginStatusSnapshot) -> Boolean,
     onRequestUninstall: (PluginStatusSnapshot) -> Unit,
 ) {
     val filtered = remember(plugins, filterMode) {
@@ -423,12 +404,16 @@ private fun PluginsListTab(
                         Switch(
                             modifier = Modifier.semantics { contentDescription = item.manifest.name },
                             checked = item.enabled,
-                            onCheckedChange = { onToggle(item.id, it) },
+                            onCheckedChange = { enabled ->
+                                if (enabled && item.sourceType == PluginSourceType.THIRD_PARTY_JS &&
+                                    item.manifest.resolvedServices().any { it.name in PluginHub.CORE_REPLACEABLE_SERVICES }
+                                ) onApply(item.id) else onToggle(item.id, enabled)
+                            },
                         )
                     }
 
                     val ungranted = missing(item)
-                    if (ungranted > 0 && item.enabled) {
+                    if (ungranted > 0 && item.enabled && item.sourceType != PluginSourceType.THIRD_PARTY_JS) {
                         TextButton(onClick = { onReview(item.id) }) {
                             Text(stringResource(R.string.plugins_review_permissions, ungranted))
                         }
@@ -475,7 +460,10 @@ private fun PluginsListTab(
                     val canUninstall = item.sourceType == PluginSourceType.THIRD_PARTY_JS
                     if (hasUi || canUninstall) {
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (canUninstall && !isApplied(item)) {
+                                Button(onClick = { onApply(item.id) }) { Text(stringResource(R.string.plugins_apply)) }
+                            }
                             if (hasUi) {
                                 OutlinedButton(onClick = { onOpenUi(item.id, item.manifest.ui.orEmpty()) }) {
                                     Icon(Icons.Default.OpenInBrowser, contentDescription = null)

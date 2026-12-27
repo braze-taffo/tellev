@@ -32,6 +32,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -170,7 +171,15 @@ class CreationPluginTest {
             assertEquals(CreationPlugin.ID, hub.resolveProviderId(Services.CREATION_UI))
             assertEquals(id, drafts.load(id).id)
             hub.permissionStore.revoke(CreationPlugin.ID, PluginPermission.LLM_INVOKE)
-            withContext(main) { vm.send("unsent draft") }
+            withContext(main) {
+                vm.send("unsent draft")
+                // A new turn must replace the previous failure before send returns,
+                // even when Main queues the coroutine that writes the draft.
+                assertEquals("unsent draft", vm.state.value.current!!.turns.last().text)
+                assertTrue(vm.state.value.busy)
+                assertNull(vm.state.value.error)
+                vm.send("duplicate tap")
+            }
             withTimeout(5000) { vm.state.first { !it.busy && it.error != null } }
             assertEquals("unsent draft", drafts.load(id).turns.last().text)
             hub.permissionStore.grant(CreationPlugin.ID, PluginPermission.LLM_INVOKE)

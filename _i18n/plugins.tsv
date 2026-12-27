@@ -10,6 +10,12 @@ plugins_tab_plugins	插件 (%1$d)
 plugins_tab_connections	连接
 plugins_tab_profiles	方案
 plugins_tab_permissions	权限
+plugins_apply	立即应用
+plugins_applied	已应用到当前方案
+plugins_grant_and_apply	授权并应用
+plugins_apply_services	在当前方案中设为默认
+plugins_replace_previous	• %1$s（替换 %2$s）
+plugins_apply_permissions	将允许此插件使用以下权限
 plugins_install_updated	已更新并启用 %1$s (%2$s → %3$s)
 plugins_install_success	已安装并启用第三方插件：%1$s
 plugins_install_cannot_open	无法打开所选插件包
@@ -91,8 +97,6 @@ plugins_recovery_title	Tellev 安全恢复模式
 plugins_recovery_banner_title	已进入原生安全恢复界面
 plugins_recovery_default_reason	当前主界面插件不可用，请启用主界面插件或恢复官方默认配置。
 plugins_recovery_data_safe_hint	恢复默认配置会自动保留原配置副本，绝不会删除聊天记录、角色卡或任何插件业务数据。
-plugins_recovery_install_success	已安装并启用：%1$s (%2$s@%3$s)
-plugins_recovery_cannot_read	无法读取所选文件
 plugins_recovery_reset_backup	已恢复官方默认配置，旧配置已备份至 %1$s
 plugins_recovery_reset_btn	恢复官方默认
 plugins_recovery_install_btn	安装本地插件
@@ -215,13 +219,13 @@ market_next	下一页
 market_refresh	刷新
 market_perms	申请的权限
 market_none	无
-market_notice	请确认你信任这位作者。安装后会启用插件，敏感权限需要你另行授权。
+market_notice	下载后可以确认权限和要替换的功能。
 market_install	下载并启用
 market_update	更新并启用
 market_installed	已安装
 market_incompatible	需要 Tellev %1$s 或更高版本
 market_conflict	已安装同名 ID 的本地插件或其他作者的版本，无法直接覆盖。
 market_install_error	下载或校验失败，请刷新列表后重试。
-market_done	已安装并启用。可在权限页调整授权。
+market_done	已安装并应用到当前方案
 market_close	关闭
-market_inactive	插件已安装，但未能启动。请在插件中心检查权限和连接。
+market_inactive	插件未能启动或提供所需服务，未切换默认选项。

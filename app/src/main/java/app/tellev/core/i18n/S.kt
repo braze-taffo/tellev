@@ -1490,6 +1490,12 @@ object S {
     const val plugins_tab_connections = "plugins_tab_connections"
     const val plugins_tab_profiles = "plugins_tab_profiles"
     const val plugins_tab_permissions = "plugins_tab_permissions"
+    const val plugins_apply = "plugins_apply"
+    const val plugins_applied = "plugins_applied"
+    const val plugins_grant_and_apply = "plugins_grant_and_apply"
+    const val plugins_apply_services = "plugins_apply_services"
+    const val plugins_replace_previous = "plugins_replace_previous"
+    const val plugins_apply_permissions = "plugins_apply_permissions"
     const val plugins_install_updated = "plugins_install_updated"
     const val plugins_install_success = "plugins_install_success"
     const val plugins_install_cannot_open = "plugins_install_cannot_open"
@@ -1571,8 +1577,6 @@ object S {
     const val plugins_recovery_banner_title = "plugins_recovery_banner_title"
     const val plugins_recovery_default_reason = "plugins_recovery_default_reason"
     const val plugins_recovery_data_safe_hint = "plugins_recovery_data_safe_hint"
-    const val plugins_recovery_install_success = "plugins_recovery_install_success"
-    const val plugins_recovery_cannot_read = "plugins_recovery_cannot_read"
     const val plugins_recovery_reset_backup = "plugins_recovery_reset_backup"
     const val plugins_recovery_reset_btn = "plugins_recovery_reset_btn"
     const val plugins_recovery_install_btn = "plugins_recovery_install_btn"
@@ -2486,7 +2490,7 @@ object S {
     /** JVM 单测回退：无 Resources 时按 key 解析中文原文。 */
     val fallbackZh: Map<String, String> = buildFallbackZh()
 
-    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2474).apply {
+    private fun buildIdByName(): Map<String, Int> = LinkedHashMap<String, Int>(2478).apply {
         putAll(idByNameChunk0())
         putAll(idByNameChunk1())
         putAll(idByNameChunk2())
@@ -3991,6 +3995,12 @@ object S {
         "plugins_tab_connections" to R.string.plugins_tab_connections,
         "plugins_tab_profiles" to R.string.plugins_tab_profiles,
         "plugins_tab_permissions" to R.string.plugins_tab_permissions,
+        "plugins_apply" to R.string.plugins_apply,
+        "plugins_applied" to R.string.plugins_applied,
+        "plugins_grant_and_apply" to R.string.plugins_grant_and_apply,
+        "plugins_apply_services" to R.string.plugins_apply_services,
+        "plugins_replace_previous" to R.string.plugins_replace_previous,
+        "plugins_apply_permissions" to R.string.plugins_apply_permissions,
         "plugins_install_updated" to R.string.plugins_install_updated,
         "plugins_install_success" to R.string.plugins_install_success,
         "plugins_install_cannot_open" to R.string.plugins_install_cannot_open,
@@ -4000,14 +4010,14 @@ object S {
         "plugins_conn_consumer_updated" to R.string.plugins_conn_consumer_updated,
         "plugins_profile_switched" to R.string.plugins_profile_switched,
         "plugins_profile_exported" to R.string.plugins_profile_exported,
+    )
+    private fun idByNameChunk5(): Map<String, Int> = mapOf(
         "plugins_profile_reset_backup" to R.string.plugins_profile_reset_backup,
         "plugins_profile_reset" to R.string.plugins_profile_reset,
         "plugins_uninstall_title" to R.string.plugins_uninstall_title,
         "plugins_uninstall_body" to R.string.plugins_uninstall_body,
         "plugins_uninstall_keep_data" to R.string.plugins_uninstall_keep_data,
         "plugins_uninstall_confirm" to R.string.plugins_uninstall_confirm,
-    )
-    private fun idByNameChunk5(): Map<String, Int> = mapOf(
         "plugins_uninstall_done" to R.string.plugins_uninstall_done,
         "plugins_uninstall_failed" to R.string.plugins_uninstall_failed,
         "plugins_cancel" to R.string.plugins_cancel,
@@ -4074,8 +4084,6 @@ object S {
         "plugins_recovery_banner_title" to R.string.plugins_recovery_banner_title,
         "plugins_recovery_default_reason" to R.string.plugins_recovery_default_reason,
         "plugins_recovery_data_safe_hint" to R.string.plugins_recovery_data_safe_hint,
-        "plugins_recovery_install_success" to R.string.plugins_recovery_install_success,
-        "plugins_recovery_cannot_read" to R.string.plugins_recovery_cannot_read,
         "plugins_recovery_reset_backup" to R.string.plugins_recovery_reset_backup,
         "plugins_recovery_reset_btn" to R.string.plugins_recovery_reset_btn,
         "plugins_recovery_install_btn" to R.string.plugins_recovery_install_btn,
@@ -4304,12 +4312,12 @@ object S {
         "wx_search" to R.string.wx_search,
         "wx_time_yesterday" to R.string.wx_time_yesterday,
         "wx_more" to R.string.wx_more,
+    )
+    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_menu_delete_chat" to R.string.wx_menu_delete_chat,
         "wx_delete_chat_confirm" to R.string.wx_delete_chat_confirm,
         "wx_empty_chats" to R.string.wx_empty_chats,
         "wx_chat_unnamed" to R.string.wx_chat_unnamed,
-    )
-    private fun idByNameChunk6(): Map<String, Int> = mapOf(
         "wx_preview_image" to R.string.wx_preview_image,
         "wx_preview_video" to R.string.wx_preview_video,
         "wx_preview_voice" to R.string.wx_preview_voice,
@@ -4606,12 +4614,12 @@ object S {
         "wx_time_wheel_minute" to R.string.wx_time_wheel_minute,
         "wx_time_write_failed" to R.string.wx_time_write_failed,
         "wx_time_ai_failed" to R.string.wx_time_ai_failed,
+    )
+    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_time_ai_no_floor" to R.string.wx_time_ai_no_floor,
         "wx_time_ai_request_failed" to R.string.wx_time_ai_request_failed,
         "wx_time_ai_unparseable" to R.string.wx_time_ai_unparseable,
         "wx_time_ai_implausible" to R.string.wx_time_ai_implausible,
-    )
-    private fun idByNameChunk7(): Map<String, Int> = mapOf(
         "wx_ai_mode_prompt" to R.string.wx_ai_mode_prompt,
         "wx_ai_mode_append" to R.string.wx_ai_mode_append,
         "wx_ai_mode_append_desc" to R.string.wx_ai_mode_append_desc,
@@ -4908,12 +4916,12 @@ object S {
         "wx_call_menu_topic_cards" to R.string.wx_call_menu_topic_cards,
         "wx_call_menu_actions" to R.string.wx_call_menu_actions,
         "wx_call_act_poke_label" to R.string.wx_call_act_poke_label,
+    )
+    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_call_act_closeup_label" to R.string.wx_call_act_closeup_label,
         "wx_call_act_closeup_text" to R.string.wx_call_act_closeup_text,
         "wx_call_act_silent_label" to R.string.wx_call_act_silent_label,
         "wx_call_act_silent_text" to R.string.wx_call_act_silent_text,
-    )
-    private fun idByNameChunk8(): Map<String, Int> = mapOf(
         "wx_call_fx_poked" to R.string.wx_call_fx_poked,
         "wx_call_act_chip_count" to R.string.wx_call_act_chip_count,
         "wx_call_act_editor_title" to R.string.wx_call_act_editor_title,
@@ -4990,7 +4998,7 @@ object S {
         "wx_api_models_unavailable" to R.string.wx_api_models_unavailable,
     )
 
-    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2474).apply {
+    private fun buildFallbackZh(): Map<String, String> = LinkedHashMap<String, String>(2478).apply {
         putAll(fallbackZhChunk0())
         putAll(fallbackZhChunk1())
         putAll(fallbackZhChunk2())
@@ -6495,6 +6503,12 @@ object S {
         "plugins_tab_connections" to "连接",
         "plugins_tab_profiles" to "方案",
         "plugins_tab_permissions" to "权限",
+        "plugins_apply" to "立即应用",
+        "plugins_applied" to "已应用到当前方案",
+        "plugins_grant_and_apply" to "授权并应用",
+        "plugins_apply_services" to "在当前方案中设为默认",
+        "plugins_replace_previous" to "• %1\$s（替换 %2\$s）",
+        "plugins_apply_permissions" to "将允许此插件使用以下权限",
         "plugins_install_updated" to "已更新并启用 %1\$s (%2\$s → %3\$s)",
         "plugins_install_success" to "已安装并启用第三方插件：%1\$s",
         "plugins_install_cannot_open" to "无法打开所选插件包",
@@ -6504,14 +6518,14 @@ object S {
         "plugins_conn_consumer_updated" to "已为 %1\$s 单独绑定服务「%2\$s」",
         "plugins_profile_switched" to "已切换配置方案",
         "plugins_profile_exported" to "已复制脱敏配置 JSON（不含密钥与聊天数据）",
+    )
+    private fun fallbackZhChunk5(): Map<String, String> = mapOf(
         "plugins_profile_reset_backup" to "已恢复官方默认配置（旧配置已备份）",
         "plugins_profile_reset" to "已恢复官方默认配置",
         "plugins_uninstall_title" to "卸载插件「%1\$s」",
         "plugins_uninstall_body" to "确定要卸载 %1\$s 吗？卸载后该插件的服务、事件与界面入口将立即移除。",
         "plugins_uninstall_keep_data" to "保留插件已保存的私有数据（推荐）",
         "plugins_uninstall_confirm" to "确认卸载",
-    )
-    private fun fallbackZhChunk5(): Map<String, String> = mapOf(
         "plugins_uninstall_done" to "已卸载 %1\$s",
         "plugins_uninstall_failed" to "卸载失败：%1\$s",
         "plugins_cancel" to "取消",
@@ -6578,8 +6592,6 @@ object S {
         "plugins_recovery_banner_title" to "已进入原生安全恢复界面",
         "plugins_recovery_default_reason" to "当前主界面插件不可用，请启用主界面插件或恢复官方默认配置。",
         "plugins_recovery_data_safe_hint" to "恢复默认配置会自动保留原配置副本，绝不会删除聊天记录、角色卡或任何插件业务数据。",
-        "plugins_recovery_install_success" to "已安装并启用：%1\$s (%2\$s@%3\$s)",
-        "plugins_recovery_cannot_read" to "无法读取所选文件",
         "plugins_recovery_reset_backup" to "已恢复官方默认配置，旧配置已备份至 %1\$s",
         "plugins_recovery_reset_btn" to "恢复官方默认",
         "plugins_recovery_install_btn" to "安装本地插件",
@@ -6702,16 +6714,16 @@ object S {
         "market_refresh" to "刷新",
         "market_perms" to "申请的权限",
         "market_none" to "无",
-        "market_notice" to "请确认你信任这位作者。安装后会启用插件，敏感权限需要你另行授权。",
+        "market_notice" to "下载后可以确认权限和要替换的功能。",
         "market_install" to "下载并启用",
         "market_update" to "更新并启用",
         "market_installed" to "已安装",
         "market_incompatible" to "需要 Tellev %1\$s 或更高版本",
         "market_conflict" to "已安装同名 ID 的本地插件或其他作者的版本，无法直接覆盖。",
         "market_install_error" to "下载或校验失败，请刷新列表后重试。",
-        "market_done" to "已安装并启用。可在权限页调整授权。",
+        "market_done" to "已安装并应用到当前方案",
         "market_close" to "关闭",
-        "market_inactive" to "插件已安装，但未能启动。请在插件中心检查权限和连接。",
+        "market_inactive" to "插件未能启动或提供所需服务，未切换默认选项。",
         "settings_language" to "语言",
         "settings_language_system" to "跟随系统",
         "settings_wechat_title" to "使用微信",
@@ -6808,12 +6820,12 @@ object S {
         "wx_search" to "搜索",
         "wx_time_yesterday" to "昨天",
         "wx_more" to "更多",
+    )
+    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_menu_delete_chat" to "删除该聊天",
         "wx_delete_chat_confirm" to "将删除「%1\$s」的全部聊天记录，联系人会保留。",
         "wx_empty_chats" to "还没有聊天，去通讯录添加联系人吧",
         "wx_chat_unnamed" to "未命名",
-    )
-    private fun fallbackZhChunk6(): Map<String, String> = mapOf(
         "wx_preview_image" to "[图片]",
         "wx_preview_video" to "[视频]",
         "wx_preview_voice" to "[语音]",
@@ -7110,12 +7122,12 @@ object S {
         "wx_time_wheel_minute" to "分",
         "wx_time_write_failed" to "时间标签写回正文失败：会话不在前台或正在生成",
         "wx_time_ai_failed" to "AI生成时间失败：%1\$s",
+    )
+    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_time_ai_no_floor" to "正文还没有 AI 回复（连开场白都没有）",
         "wx_time_ai_request_failed" to "请求失败（%1\$s）",
         "wx_time_ai_unparseable" to "模型没有返回有效的时间标签",
         "wx_time_ai_implausible" to "推断的时间（%1\$s）早于剧情已知时间",
-    )
-    private fun fallbackZhChunk7(): Map<String, String> = mapOf(
         "wx_ai_mode_prompt" to "已有 %1\$d 个联系人，请选择生成方式：",
         "wx_ai_mode_append" to "增量添加",
         "wx_ai_mode_append_desc" to "保留现有联系人，只追加 AI 新生成的联系人（同名不覆盖）",
@@ -7412,12 +7424,12 @@ object S {
         "wx_call_menu_topic_cards" to "话题卡",
         "wx_call_menu_actions" to "通话动作…",
         "wx_call_act_poke_label" to "戳一戳",
+    )
+    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_call_act_closeup_label" to "凑近",
         "wx_call_act_closeup_text" to "（把脸凑近镜头）",
         "wx_call_act_silent_label" to "沉默",
         "wx_call_act_silent_text" to "（没说话，安静地看着你）",
-    )
-    private fun fallbackZhChunk8(): Map<String, String> = mapOf(
         "wx_call_fx_poked" to "戳了戳",
         "wx_call_act_chip_count" to "%1\$s ×%2\$d",
         "wx_call_act_editor_title" to "通话动作",

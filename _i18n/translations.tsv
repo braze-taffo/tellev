@@ -2257,6 +2257,12 @@ plugins_tab_plugins	Plugins (%1$d)	プラグイン (%1$d)	플러그인 (%1$d)
 plugins_tab_connections	Bindings	接続	연결
 plugins_tab_profiles	Profiles	プロファイル	프로필
 plugins_tab_permissions	Permissions	権限	권한
+plugins_apply	Apply now	今すぐ適用	바로 적용
+plugins_applied	Applied to the current profile	現在の構成に適用しました	현재 프로필에 적용했습니다
+plugins_grant_and_apply	Allow and apply	許可して適用	허용하고 적용
+plugins_apply_services	Use as default in this profile	現在の構成で既定にする機能	현재 프로필에서 기본으로 사용
+plugins_replace_previous	• %1$s (replaces %2$s)	• %1$s（%2$s を置き換え）	• %1$s (%2$s 대체)
+plugins_apply_permissions	Allow this plugin to use	このプラグインに許可する権限	이 플러그인에 허용할 권한
 plugins_install_updated	Updated and enabled %1$s (%2$s → %3$s)	%1$s を更新して有効化しました (%2$s → %3$s)	%1$s 업데이트 및 활성화 완료 (%2$s → %3$s)
 plugins_install_success	Installed and enabled third-party plugin: %1$s	サードパーティプラグインを導入・有効化しました：%1$s	서드파티 플러그인 설치 및 활성화 완료: %1$s
 plugins_install_cannot_open	Cannot open the selected plugin package	選択したプラグインパッケージを開けません	선택한 플러그인 패키지를 열 수 없습니다
@@ -2338,8 +2344,6 @@ plugins_recovery_title	Tellev Safe Recovery Mode	Tellev セーフ復旧モード
 plugins_recovery_banner_title	Native Safe Recovery Active	ネイティブ復旧モードで起動中	네이티브 안전 복구 화면 진입됨
 plugins_recovery_default_reason	No active home shell plugin is available. Enable a home plugin or restore official defaults.	主画面プラグインが利用できません。主画面プラグインを有効化するか公式既定設定を復元してください。	활성화된 홈 화면 플러그인이 없습니다. 홈 플러그인을 활성화하거나 공식 기본 설정을 복원하세요.
 plugins_recovery_data_safe_hint	Restoring defaults backs up your previous profile and never deletes chat history, characters, or plugin data.	既定設定の復元時は旧構成をバックアップし、チャット履歴・キャラクター・プラグインデータは一切削除しません。	기본 설정 복원 시 이전 구성 백업을 유지하며 채팅 기록, 캐릭터, 플러그인 데이터는 삭제하지 않습니다.
-plugins_recovery_install_success	Installed and enabled: %1$s (%2$s@%3$s)	導入して有効化しました：%1$s (%2$s@%3$s)	설치 및 활성화 완료: %1$s (%2$s@%3$s)
-plugins_recovery_cannot_read	Could not read the selected file	選択したファイルを読み込めません	선택한 파일을 읽을 수 없습니다
 plugins_recovery_reset_backup	Restored official defaults; previous profile backed up to %1$s	公式の既定設定を復元しました（バックアップ：%1$s）	공식 기본 설정 복원 완료 (백업: %1$s)
 plugins_recovery_reset_btn	Restore Defaults	既定設定を復元	기본 설정 복원
 plugins_recovery_install_btn	Install Plugin	ローカル導入	로컬 플러그인 설치
@@ -2462,13 +2466,13 @@ market_next	Next	次へ	다음
 market_refresh	Refresh	更新	새로고침
 market_perms	Requested permissions	要求される権限	요청 권한
 market_none	None	なし	없음
-market_notice	Install only if you trust this author. The plugin will be enabled. Sensitive permissions require separate approval.	信頼できる作者の場合のみインストールしてください。導入後は有効になり、重要な権限には別途許可が必要です。	신뢰하는 작성자의 플러그인만 설치하세요. 설치하면 활성화되며 민감한 권한은 별도로 허용해야 합니다.
+market_notice	Review permissions and replacements after download.	ダウンロード後に権限と置き換える機能を確認できます。	다운로드 후 권한과 대체할 기능을 확인할 수 있습니다.
 market_install	Install and enable	導入して有効化	설치 및 활성화
 market_update	Update and enable	更新して有効化	업데이트 및 활성화
 market_installed	Installed	導入済み	설치됨
 market_incompatible	Requires Tellev %1$s or newer	Tellev %1$s 以降が必要です	Tellev %1$s 이상 필요
 market_conflict	An existing plugin with this ID has a different source. Cannot overwrite it.	同じ ID のプラグインは入手元が違うため上書きできません。	같은 ID의 플러그인 출처가 달라 덮어쓸 수 없습니다.
 market_install_error	Download or validation failed. Refresh and retry.	ダウンロードまたは検証に失敗しました。更新して再試行してください。	다운로드 또는 검증 실패. 새로고침 후 다시 시도하세요.
-market_done	Installed and enabled. Review access in Permissions.	導入して有効化しました。権限を確認できます。	설치 및 활성화되었습니다. 권한을 확인하세요.
+market_done	Installed and applied to this profile	インストールして現在の構成に適用しました	설치 후 현재 프로필에 적용했습니다
 market_close	Close	閉じる	닫기
-market_inactive	Installed but not running. Check permissions and connections in the plugin center.	導入済みですが起動できません。権限と接続を確認してください。	설치되었으나 실행되지 않습니다. 권한과 연결을 확인하세요.
+market_inactive	Plugin startup or service registration failed. Defaults were not switched.	起動またはサービスの登録に失敗しました。既定の設定は変更されていません。	시작 또는 서비스 등록에 실패해 기본 설정을 변경하지 않았습니다.
