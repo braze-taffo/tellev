@@ -416,7 +416,9 @@ class CreationViewModel(
         }
         val session = _state.value.current ?: return
         if (_state.value.busy || text.isBlank()) return
-        generationJob = viewModelScope.launch {
+        // Claim the turn and clear any stale error before another tap or observer can see idle.
+        // The repository still writes on Dispatchers.IO before the provider is called.
+        generationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val withUser = session.copy(
                 turns = session.turns + CreationTurn("user", text.trim()),
                 updatedAt = System.currentTimeMillis(),
