@@ -45,6 +45,12 @@ android {
     compileSdk = 36
 
     androidResources {
+        // wrapper-android 3.2.3 includes its own JavaScript test suite as AAR assets.
+        // Keep the QuickJS runtime, without shipping those upstream fixtures.
+        ignoreAssetsPatterns += listOf(
+            "test_assert_define.js", "test_base_module1.mjs", "test_base_module2.mjs",
+            "test_module_import_dynamic.js", "test_polyfill_date.js",
+        )
         localeFilters += listOf(
             "zh", "zh-rCN", "zh-rTW", "zh-rHK",
             "en", "en-rAU", "en-rCA", "en-rGB", "en-rIN", "en-rXC", "ja", "ko",

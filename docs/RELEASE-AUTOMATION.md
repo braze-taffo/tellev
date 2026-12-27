@@ -8,15 +8,15 @@
 
 | 阶段 | 权限 | 工作内容 |
 | --- | --- | --- |
-| build | actions 和 contents 只读 | 确认受保护的 master 顶端及其 push CI，检出完整 SHA。JDK 17、SDK 36、Gradle 8.11.1、AGP 8.10.1。只执行一次 `:app:assembleRelease`，由 preReleaseBuild 触发四语指引检查，保留 R8 及资源压缩。验包后上传未签名 APK。 |
-| inspect | actions 和 contents 只读 | 重新检出同一提交，下载本次运行的未签名 APK，复查 CI、包内清单、文件、四语指引、历史正式 APK 及远端版本。Summary 列出提交、CI、版本、未签名 SHA-256 与上版证书。 |
+| build | contents 只读 | 检出本次 master 提交，不接触签名凭据。执行一次 `:app:assembleRelease`，由 preReleaseBuild 验证四语指引。上传未签名 APK 前排查凭据和测试文件。 |
+| inspect | actions 和 contents 只读 | 在独立环境中检查本次 APK 的包名、渠道、版本和完整性，下载上个正式版并比对版本。Summary 列出提交、版本、未签名 SHA-256 与上版证书。 |
 | sign | actions 只读、contents 写入 | 仅勾选 create_draft 时进入 production。自动复核发起人、分支、CI、摘要和发行历史。签名、验签并比对 ZIP 内容。用 `gh release create --draft` 上传 APK 和校验文件，核对附件后更新标题和正文，仍保留 Draft。 |
 
-- [日常 CI](../.github/workflows/ci.yml) 继续验证仓库、翻译、JVM、JS、指引、Lint、仪器测试编译、Debug APK，并增加离线发行测试。发行流程查询指定工作流 ID `454620174`、路径、同仓库、push、master、完整 SHA、运行结论和关键步骤。拒绝同名状态、PR 检查、其他 SHA、未完成和跳过的检查。未通过时先修复 CI。
+- [日常 CI](../.github/workflows/ci.yml) 继续运行原有测试。正式签名前只查询一次同仓库、同一 master 提交的最近一次 push CI，要求已成功。CI 调整任务、步骤名称或重跑成功后无需改发行脚本。
 - [发行工作流](../.github/workflows/release-draft.yml) 只接受手动触发。默认 `create_draft=false` 可复核已发布版本，不进入 production、不用签名凭据、不写发行记录或标签。它不会证明版本可以发布。正式构建要求两个版本号都递增。
-- [APK 检查](../tools/release_apk.py) 使用 SDK Build Tools 36.0.0 的 aapt2、zipalign、apksigner。校验包内版本与 Gradle 一致，排除调试、测试、已签名、MNN 清单组件、已知推理库和模型资产。比对源码资产、四语版本标记及首屏、检查 ZIP 文件允许列表。新增合法资产或依赖须审阅清单，文件名和特征检查无法证明所有代码安全。
-- [发行控制](../tools/release_control.py) 以数字比较 2 至 4 段版本，缺段补零。分页查普通版本标签和发行，排除 -mnn。下载版本最高的已公开非预发布正式 APK，比对 GitHub 摘要，验签，读取真实清单。以 1.7.2.3（56）为最低历史基准。前版缺失、多个候选包、标签与包不符、证书不符或无摘要均停止。假定既有正式版本单调递增、历史记录未被删除或回滚。不会遍历所有曾上架、已删除或线下分发的包。若历史失真，先独立核对用户实际安装包并经审查修复基准。
-- 只有具写权限的调用者能可靠[列出未公开草稿](https://docs.github.com/en/rest/releases/releases#list-releases)。签名前及创建前使用短期 GITHUB_TOKEN 复核。同版本或更高版本的正式数字标签、发行和草稿会阻止创建。更新时同时写入原 tag_name、完整目标 SHA、draft=true 和 prerelease=false，再回读核对。工作流不创建、移动或删除 Git 标签。
+- [APK 检查](../tools/release_apk.py) 确认 `app.tellev`、正式配置、版本与工程一致、四语指引版本、ZIP 完整性和对齐。拦截已签名包、MNN 渠道内容、明显的私钥和测试文件。新增或升级库、支持新 ABI、添加资源时不用登记文件名、目录、扩展名或库哈希。依赖审阅仍在代码评审中完成。
+- [发行控制](../tools/release_control.py) 按客户端规则比较 2 到 4 段数字版本，缺段补零。选择版本最高的公开正式版，跳过预发布和 MNN。按标准文件名下载上版 APK，核对大小、可用的 GitHub 摘要、真实版本和生产签名。其他附件不影响升级。两个版本号都必须高于上版。
+- 签名任务使用短期写令牌检查[未公开草稿](https://docs.github.com/en/rest/releases/releases#list-releases)。同版本标签、发行或草稿会阻止重复创建。其他版本的草稿、预发布和独立标签不影响当前发版。更新草稿时保留原 tag_name、完整目标 SHA、draft=true 和 prerelease=false，再回读核对。工作流不移动或删除标签。
 - 仅 build 缓存 Gradle 模块依赖和任务输出（modules-2、build-cache-1），按平台、JDK、构建配置与提交区分，不缓存整个用户目录、密码或密钥。公开仓库的 [Actions Artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) 对登录且具读权限的用户可见，只保留未签名 APK 三天。
 - 签名任务不检出源码、不缓存、不运行 Gradle 或附件中的程序。按本次提交下载唯一控制程序，核对工作流固定的 SHA-256 后使用 Python 隔离模式执行。仅 SDK 签名步骤接收四项机密，临时目录限制权限并在退出时清理。签名包只进草稿。每次仅运行一条正式流水线，master 前进时需在最新提交重新触发。
 
@@ -146,7 +146,7 @@ shasum -a 256 -c "$apk.sha256" || exit 1  # Linux 也可用 sha256sum -c
 | 没有按钮或全跳过 | 确认工作流已合入、具备写权限、发起人和重试者都在名单内，选的是上游受保护的 master。 |
 | CI 缺失、失败、取消、同名检查、master 移动 | 核对准确 SHA 的 push 运行。修复并等待绿色结果，在最新提交重新触发。不要用其他分支、手动 CI 或 PR 替代。 |
 | 基准异常、重复标签或草稿 | 检查全部历史、APK 命名、摘要和 versionCode。协调处理已有草稿，已公开版本另升版。勿覆盖历史、删除或挪动标签。 |
-| 构建失败、指引过期、额外文件 | 看首个失败任务，核对 SDK、四语内容及打包差异。修复来源后重新走 CI。 |
+| 构建失败、指引过期、混入其他渠道或敏感文件 | 查看第一个失败任务，定位来源并修复，重新走 CI。 |
 | 哈希或签名失败 | 核对保护规则、环境名称、指纹与四项机密，确保密钥库为单行 Base64。只核对是否存在，不在日志打印值。 |
 | 附件上传或草稿更新失败 | 在本次运行右上角选择 **Re-run jobs → Re-run failed jobs**。不要选 Re-run all jobs，不要另开运行，也不要提前编辑草稿。 |
 | API 权限不足 | 检查 Actions 和仓库策略、环境与短期令牌权限。不要改为长期个人令牌。 |
@@ -155,6 +155,6 @@ shasum -a 256 -c "$apk.sha256" || exit 1  # Linux 也可用 sha256sum -c
 
 旧工作流产生的 `untagged-…` 草稿也可能已有完整附件。工作流按同版本标题或附件拦截重复创建，不接管旧草稿。若更新请求已成功但最后回读失败，按附件 SHA-256、证书、标签、目标和草稿状态人工复核。未验收完成不要发布。
 
-修改控制脚本须重新审阅，按 Git 中 LF 字节用 `(Get-FileHash tools/release_control.py).Hash.ToLowerInvariant()` 或 `shasum -a 256 tools/release_control.py` 计算摘要，同一 PR 更新工作流的 CONTROL_SHA256。CI ID、关键步骤名、SDK 构建工具或依赖内容发生变化时同步审阅规则。执行 `python3 -m unittest discover -s tools -p 'test_release*.py'`、`actionlint` 及[仓库验证](../AGENTS.md)。本地构建用独立干净检出及无正式凭据的 Gradle 用户目录，确保未加载个人 local.properties。可运行 `python3 tools/release_apk.py app/build/outputs/apk/release/app-release-unsigned.apk local` 只验包。
+修改控制脚本须重新审阅，按 Git 中 LF 字节用 `(Get-FileHash tools/release_control.py).Hash.ToLowerInvariant()` 或 `shasum -a 256 tools/release_control.py` 计算摘要，同一 PR 更新工作流的 CONTROL_SHA256。若 SDK 构建工具路径有变，同步更新签名与验包命令。执行 `python3 -m unittest discover -s tools -p 'test_release*.py'`、`actionlint` 及[仓库验证](../AGENTS.md)。本地构建用独立干净检出及无正式凭据的 Gradle 用户目录，确保未加载个人 local.properties。可运行 `python3 tools/release_apk.py app/build/outputs/apk/release/app-release-unsigned.apk local` 只验包。
 
 **立即暂停**　在 Actions → Tellev Release Draft → 右上角菜单 → Disable workflow，取消进行中的任务。必要时在 production 移除四项机密，保留保护规则，勿只删除环境。疑似泄露时暂停发布并进行密钥事件处置。**回滚**通过 PR 撤销本功能改动，保留原日常 CI，复查规则和残留草稿。现有 Release、标签和签名备份不受回滚影响。
