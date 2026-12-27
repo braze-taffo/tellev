@@ -29,7 +29,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      actions: read
     outputs:
       built: ${{ steps.build.outputs.built }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -38,12 +37,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require successful upstream push CI at the current master tip
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -I tools/release_control.py ci
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -60,10 +53,10 @@ jobs:
       - name: Assemble without credentials
         id: build
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test ! -e local.properties
           ./gradlew --no-daemon --build-cache :app:assembleRelease
-          apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          python3 tools/release_apk.py "$apk" local
+          python3 tools/release_apk.py app/build/outputs/apk/release/app-release-unsigned.apk upload
           echo "built=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
@@ -99,7 +92,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/input
           digest-mismatch: error
-      - name: Check manifest, packaged files, guides and previous official APK
+      - name: Check official APK and upgrade compatibility
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,13 +124,13 @@ jobs:
           digest-mismatch: error
       # No checkout. Only execute the reviewed, independently hash-pinned control
       # program outside the secret step. Never load code from the artifact.
-      - name: Recheck dispatcher, master, CI, APK, drafts and tags
+      - name: Check release permissions, master CI and version availability
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           TELLEV_CERT_SHA256: ${{ vars.TELLEV_CERT_SHA256 }}
           INSPECTED: ${{ needs.inspect.outputs.inspected }}
-          CONTROL_SHA256: 8d9d9c5787931275a8fc39ba66d2f03493b393cb9d4ba6b3000a399d54a78ec0
+          CONTROL_SHA256: b356d926ed0ec564ce979add8031ca99b1f923ad1b646beb3e2838487cf1d3b5
         run: |
           gh api "repos/braze-taffo/tellev/contents/tools/release_control.py?ref=$GITHUB_SHA" \
             -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/control.py"

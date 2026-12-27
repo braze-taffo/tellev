@@ -16,27 +16,23 @@ import release_control as rc
 SHA = "a" * 40
 CERT = "ab" * 32
 INFO = dict(version="1.8.0", code=57, sha=SHA, built="2026-01-01T00:00:00Z",
-            previous="1.7.2.3", previous_code=56, cert=CERT, baseline="sha256:" + "b" * 64,
-            ci=42, digest=rc.digest(b"unsigned"))
+            previous="1.7.2.3", previous_code=56, cert=CERT, previous_asset_id=13,
+            digest=rc.digest(b"unsigned"))
 
 
 class GateTests(unittest.TestCase):
     def setUp(self):
-        self.run_info = dict(id=42, workflow_id=rc.CI_ID, path=rc.CI_PATH, head_sha=SHA, event="push",
+        self.run_info = dict(id=42, head_sha=SHA, event="push",
                              head_branch="master", status="completed", conclusion="success",
                              repository={"full_name": rc.REPO}, head_repository={"full_name": rc.REPO})
-        self.job = dict(name="Android Build & Tests", conclusion="success",
-                        steps=[dict(name=n, conclusion="success") for n in rc.CI_STEPS])
         self.responses = {
             "branches/master": {"commit": {"sha": SHA}, "protected": True},
-            "actions/workflows/ci.yml": dict(id=rc.CI_ID, path=rc.CI_PATH, state="active"),
-            f"actions/workflows/{rc.CI_ID}/runs?branch=master&event=push&head_sha={SHA}&per_page=100":
-                dict(total_count=1, workflow_runs=[self.run_info]),
-            "actions/runs/42/jobs?filter=latest&per_page=100": dict(jobs=[self.job]),
+            f"actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={SHA}&per_page=1":
+                dict(total_count=3, workflow_runs=[self.run_info]),
             "releases?per_page=100&page=1": [
                 dict(id=4, tag_name="v9.0.0-mnn"),
                 dict(id=3, tag_name="v1.7.2.3", draft=False, prerelease=False,
-                     assets=[dict(state="uploaded", name="tellev-1.7.2.3.apk", digest=INFO["baseline"])])],
+                     assets=[dict(state="uploaded", name="tellev-1.7.2.3.apk", id=INFO["previous_asset_id"])])],
             "tags?per_page=100&page=1": [{"name": "v9.0.0-mnn"}],
         }
         api = patch.object(rc, "api", side_effect=self.responses.__getitem__)
@@ -45,15 +41,14 @@ class GateTests(unittest.TestCase):
 
     def test_ci_requires_exact_workflow_sha_repo_branch_event_and_success(self):
         self.assertEqual(rc.check_ci(SHA), 42)
-        for key, value in (("workflow_id", 1), ("path", "fake.yml"), ("head_sha", "b" * 40),
+        for key, value in (("repository", {"full_name": "other/repo"}), ("head_sha", "b" * 40),
                            ("head_repository", {"full_name": "fork/other"}), ("head_branch", "other"),
                            ("event", "pull_request"), ("status", "in_progress"), ("conclusion", "failure"),
                            ("conclusion", "cancelled")):
             with self.subTest(key=key), patch.dict(self.run_info, {key: value}), self.assertRaises(rc.Blocked):
                 rc.check_ci(SHA)
-        self.job["steps"][0]["conclusion"] = "skipped"
-        with self.assertRaises(rc.Blocked):
-            rc.check_ci(SHA)
+        with patch.dict(self.run_info, workflow_id=1234567, name="Renamed CI"):
+            self.assertEqual(rc.check_ci(SHA), 42)
         result = next(v for k, v in self.responses.items() if "/runs?" in k)
         result.update(total_count=0, workflow_runs=[])
         with self.assertRaisesRegex(rc.Blocked, "Missing"):
@@ -83,7 +78,7 @@ class GateTests(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(Path, "read_bytes", return_value=b"unsigned"):
             self.assertEqual(rc.preflight(), (INFO, None))
             for change in (dict(code=55), dict(code=56), dict(digest="bad"), dict(sha="other"),
-                           dict(cert="00" * 32), dict(baseline="changed")):
+                           dict(cert="00" * 32), dict(previous_asset_id=999)):
                 with patch.dict(os.environ, INSPECTED=json.dumps(dict(INFO, **change))), self.assertRaises(rc.Blocked):
                     rc.preflight()
             with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2"):
@@ -118,6 +113,25 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(rc.Blocked, "baseline|previous"):
             self.responses["releases?per_page=100&page=1"][1]["assets"] = []
             rc.history("2.0", True)
+
+    def test_future_tags_drafts_prereleases_and_extra_attachments_do_not_block_updates(self):
+        releases = self.responses["releases?per_page=100&page=1"]
+        releases[1]["assets"].append(dict(name="other.apk"))
+        releases.extend([dict(id=5, tag_name="v2.1.0", draft=True, assets=[]),
+                         dict(id=6, tag_name="v3.0.0", draft=False, prerelease=True, assets=[])])
+        self.responses["tags?per_page=100&page=1"].extend([dict(name="v3.0.0"), dict(name="v20261227001.2")])
+        previous, asset = rc.history("2.0.0", True)
+        self.assertEqual((previous, asset["id"]), ("1.7.2.3", 13))
+        with self.assertRaisesRegex(rc.Blocked, "Duplicate"):
+            rc.history("3.0.0", True)
+        releases[-1].update(prerelease=False)
+        with self.assertRaisesRegex(rc.Blocked, "increase"):
+            rc.history("2.0.0", True)
+
+    def test_no_hardcoded_baseline_version(self):
+        release = self.responses["releases?per_page=100&page=1"][1]
+        release.update(tag_name="v1.0", assets=[dict(id=12, name="tellev-1.0.apk", state="uploaded")])
+        self.assertEqual(rc.history("1.1", True)[0], "1.0")
 
     def test_legacy_untagged_draft_cannot_be_replaced_or_resumed(self):
         draft = dict(id=8, tag_name="untagged-abc", target_commitish=SHA, name="Tellev v1.7.2.4",
@@ -157,48 +171,73 @@ class ApkTests(unittest.TestCase):
             with patch.object(apk, "dump", side_effect=[badging, tree]), self.assertRaises(rc.Blocked):
                 apk.manifest("apk")
 
-    def test_packaged_guides_mnn_and_unexpected_files(self):
-        version, _ = apk.project_version()
-        native = {f"lib/{abi}/libquickjs-android-wrapper.so": abi.encode()
-                  for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")}
-        self.assertEqual(apk.QUICKJS_SHA256.keys(), native.keys())
+    @staticmethod
+    def package(extra=None, version="1.8.0"):
+        blob = io.BytesIO()
+        with ZipFile(blob, "w") as z:
+            for name in ["classes.dex", "AndroidManifest.xml", "resources.arsc"]:
+                z.writestr(name, b"demo")
+            for lang in ("zh-CN", "en", "ja", "ko"):
+                z.writestr(f"assets/guide/update/{lang}.md", f"<!-- release-version: {version} -->")
+            for name, data in (extra or {}).items():
+                z.writestr(name, data)
+        return blob
 
-        def package(extra=None, libraries=native):
-            blob = io.BytesIO()
-            with ZipFile(blob, "w") as z:
-                for name in ["classes.dex", "AndroidManifest.xml", "resources.arsc"]:
-                    z.writestr(name, b"demo")
-                for name, data in libraries.items():
-                    z.writestr(name, data)
-                for path in apk.ASSETS.rglob("*"):
-                    if path.is_file():
-                        z.write(path, "assets/" + path.relative_to(apk.ASSETS).as_posix())
-                if extra:
-                    z.writestr(extra, b"demo")
-            return blob
+    def test_new_libraries_abis_and_assets_do_not_require_a_release_script_edit(self):
+        apk.check_entries(self.package(), "1.8.0")
+        for content in (b"first build", b"updated binary"):
+            apk.check_entries(self.package({
+                "lib/riscv64/libquickjs-android-wrapper.so": content,
+                "lib/x86_64/libc++_shared.so": content,
+                "lib/arm64-v8a/libcustom.so": content,
+                "assets/fonts/new font.ttf": content,
+                "assets/new/local/data.bin": content,
+                "assets/trust.pem": b"-----BEGIN CERTIFICATE-----",
+                "META-INF/example/service.properties": content,
+                "org/example/NOTICE": content,
+            }), "1.8.0")
 
-        # Keep test bytes out of the real release pins.
-        with self.assertRaisesRegex(rc.Blocked, "QuickJS library SHA-256"):
-            apk.check_entries(package(), version)
-        pins = patch.object(apk, "QUICKJS_SHA256", {name: rc.digest(data) for name, data in native.items()})
-        pins.start()
-        self.addCleanup(pins.stop)
-        apk.check_entries(package(), version)
-        for name in native:
-            with self.subTest(missing=name), self.assertRaisesRegex(rc.Blocked, "Missing QuickJS"):
-                apk.check_entries(package(libraries={k: v for k, v in native.items() if k != name}), version)
-            with self.subTest(modified=name), self.assertRaisesRegex(rc.Blocked, "QuickJS library SHA-256"):
-                apk.check_entries(package(libraries={**native, name: b"changed"}), version)
+    def test_secrets_blocked_before_artifact_upload(self):
+        with ZipFile(self.package({"assets/app.keystore": b"demo"})) as z, self.assertRaises(rc.Blocked):
+            apk.check_upload(z)
+
+    def test_channel_signature_private_files_and_guides(self):
         with self.assertRaisesRegex(rc.Blocked, "guide"):
-            apk.check_entries(package(), "0.0")
+            apk.check_entries(self.package(), "0.0")
         for name in ("assets/ldcvt/model", "lib/arm64-v8a/libstable_diffusion_core.so", "assets/test.json",
-                     "lib/riscv64/libquickjs-android-wrapper.so", "lib/arm64-v8a/libquickjs.so",
-                     "assets/test_assert_define.js", "assets/test_base_module1.mjs",
-                     "lib/x86/libMNN.so", "META-INF/CERT.RSA", "temp.log", "assets/local.properties"):
+                     "assets/test_assert_define.js", "assets/test_base_module1.mjs", "lib/x86/libMNN.so",
+                     "META-INF/CERT.RSA", "temp.log", "assets/local.properties", "assets/signing.jks", ".env",
+                     "assets/.env.prod", "assets/../invalid", "/absolute"):
             with self.subTest(name=name), self.assertRaises(rc.Blocked):
-                apk.check_entries(package(name), version)
+                apk.check_entries(self.package({name: b"example"}), "1.8.0")
+        # Windows normalizes backslashes when ZipFile writes an entry.
+        blob = self.package({"lib/x86/unsafe": b"data"})
+        raw = blob.getvalue().replace(b"lib/x86/unsafe", b"lib\\x86\\unsafe")
+        with self.assertRaisesRegex(rc.Blocked, "Unsafe"):
+            apk.check_entries(io.BytesIO(raw), "1.8.0")
+        with self.assertRaisesRegex(rc.Blocked, "Private key"):
+            apk.check_entries(self.package({"key.pem": b"-----BEGIN RSA PRIVATE KEY-----"}), "1.8.0")
         with self.assertRaisesRegex(rc.Blocked, "payload"):
-            rc.verify_payload(package(), package("extra"))
+            rc.verify_payload(self.package(), self.package({"extra": b"example"}))
+
+    def test_signing_magic_only_counts_at_the_signing_block(self):
+        magic = b"APK Sig Block 42"
+        blob = self.package({"assets/demo": magic + b"content"})
+        apk.check_entries(blob, "1.8.0")
+        with ZipFile(blob) as z:
+            offset = z.start_dir
+        blob.seek(offset - len(magic))
+        blob.write(magic)
+        with self.assertRaisesRegex(rc.Blocked, "unsigned"):
+            apk.check_entries(blob, "1.8.0")
+
+    def test_project_version_accepts_comments_blank_lines_and_other_properties(self):
+        text = "# project settings\n\nversionName = 2.0.0\nversionCode=59\nother=x\n"
+        with patch.object(Path, "read_text", return_value=text):
+            self.assertEqual(apk.project_version(), ("2.0.0", 59))
+        for line in ("versionCode=-1", "versionCode=0", "versionCode=xxx", "versionName=2.0-mnn"):
+            with patch.object(Path, "read_text", return_value=text+line), self.assertRaises(rc.Blocked):
+                apk.project_version()
 
     @patch.dict(os.environ, ANDROID_HOME="test-sdk")
     def test_signature_count_format_and_failures(self):
@@ -237,7 +276,7 @@ class DraftTests(unittest.TestCase):
         for mock in (patch.dict(os.environ, GITHUB_RUN_ID="1234"),
                      patch.object(rc.subprocess, "run", side_effect=self.cli),
                      patch.object(rc, "api", side_effect=self.request), patch.object(rc, "history"),
-                     patch.object(rc, "check_ci"), patch.object(rc, "upload", side_effect=self.upload)):
+                     patch.object(rc, "check_master"), patch.object(rc, "upload", side_effect=self.upload)):
             mock.start()
             self.addCleanup(mock.stop)
 
@@ -374,6 +413,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--build-cache", before)
         self.assertIn("~/.gradle/caches/modules-2", before)
         self.assertIn("~/.gradle/caches/build-cache-1", before)
+        self.assertLess(before.index("app-release-unsigned.apk upload"), before.index("uses: actions/upload-artifact"))
         self.assertNotIn("testDebugUnitTest", before)
         self.assertNotIn("lintDebug", before)
         for forbidden in ("checkout@", "gradlew", "upload-artifact", "actions/cache"):

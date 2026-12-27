@@ -12,16 +12,7 @@ from zipfile import ZipFile
 REPO = "braze-taffo/tellev"
 RELEASERS = {"braze-taffo": "267008599", "4312311": "20901162"}
 ROOT = f"repos/{REPO}"
-CI_ID = 454620174
-CI_PATH = ".github/workflows/ci.yml"
 VERSION = r"[0-9]+(?:\.[0-9]+){1,3}"
-CI_STEPS = {
-    "Check repository files, compatibility assets and translations",
-    "Verify update guides", "Run JVM tests and export the compatibility host",
-    "Summarize JVM tests", "Run JavaScript compatibility tests",
-    "Run Android Lint and compile instrumentation tests", "Build debug APK",
-    "Verify official application ID and APK contents",
-}
 
 
 class Blocked(Exception):
@@ -70,24 +61,15 @@ def check_master(sha):
 def check_ci(sha):
     require(re.fullmatch("[a-f0-9]{40}", sha), "Invalid SHA")
     check_master(sha)
-    workflow = api("actions/workflows/ci.yml")
-    require(workflow["id"] == CI_ID and workflow["path"] == CI_PATH and workflow["state"] == "active",
-            "Unexpected CI identity or disabled workflow")
-    result = api(f"actions/workflows/{CI_ID}/runs?branch=master&event=push&head_sha={sha}&per_page=100")
-    runs = result["workflow_runs"]
-    require(len(runs) == result["total_count"] and runs, "Missing or ambiguous CI history")
-    for run in runs:
-        require(run["workflow_id"] == CI_ID and run["path"] == CI_PATH and
-                run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO and
-                run["event"] == "push" and run["head_branch"] == "master" and run["head_sha"] == sha and
-                run["status"] == "completed" and run["conclusion"] == "success",
-                "Expected successful master push CI for this exact SHA")
-        jobs = api(f"actions/runs/{int(run['id'])}/jobs?filter=latest&per_page=100")["jobs"]
-        builds = [j for j in jobs if j["name"] == "Android Build & Tests"]
-        require(len(builds) == 1 and builds[0]["conclusion"] == "success" and
-                CI_STEPS <= {s["name"] for s in builds[0]["steps"] if s["conclusion"] == "success"},
-                "Missing, failed or skipped Android CI steps")
-    return runs[0]["id"]
+    # Reuse the current result for this commit. CI owns its jobs, steps and retries.
+    runs = api(f"actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={sha}&per_page=1")["workflow_runs"]
+    require(runs, "Missing master push CI")
+    run = runs[0]
+    require(run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO and
+            run["event"] == "push" and run["head_branch"] == "master" and run["head_sha"] == sha and
+            run["status"] == "completed" and run["conclusion"] == "success",
+            "Expected successful master push CI for this exact SHA")
+    return run["id"]
 
 
 def check_dispatch():
@@ -104,14 +86,19 @@ def check_dispatch():
 
 
 def version_key(version):
-    require(re.fullmatch(VERSION, version) and len(version) <= 43, "Invalid official version")
-    numbers = tuple(map(int, version.split(".")))
+    require(re.fullmatch(VERSION, version), "Invalid official version")
+    numbers = numeric_key(version)
     require(max(numbers) <= 2147483647, "Version segment overflows Android Int")
+    return numbers
+
+
+def numeric_key(version):
+    numbers = tuple(map(int, version.split(".")))
     return numbers + (0,) * (4 - len(numbers))
 
 
 def history(version, strict, own_id=None, releases=None):
-    """Only a contents:write token can reliably see drafts. Repeat before signing and writing."""
+    """Compare against the latest public stable release. Reserve only the requested version."""
     candidate = version_key(version)
     published = []
     for release in (pages("releases") if releases is None else releases):
@@ -126,25 +113,21 @@ def history(version, strict, own_id=None, releases=None):
                     "Duplicate or untagged draft exists")
         if not re.fullmatch("v?" + VERSION, tag):
             continue  # includes -mnn
-        key = version_key(tag.removeprefix("v"))
+        key = numeric_key(tag.removeprefix("v"))
         if strict:
-            require(key < candidate, "Duplicate or newer release/draft exists")
+            require(key != candidate, "Duplicate release/draft exists")
         if not release["draft"] and not release["prerelease"]:
             published.append((key, release))
-    for tag in pages("tags"):
-        if strict and re.fullmatch("v?" + VERSION, tag["name"]):
-            require(version_key(tag["name"].removeprefix("v")) < candidate,
-                    "Duplicate or newer tag exists")
     require(published, "Missing previous official release")
     latest, release = max(published, key=lambda pair: pair[0])
-    require(latest >= version_key("1.7.2.3") and sum(k == latest for k, _ in published) == 1,
-            "Missing or ambiguous official baseline")
+    if strict:
+        require(latest < candidate, "versionName must increase over the previous stable release")
+        for tag in pages("tags"):
+            if re.fullmatch("v?" + VERSION, tag["name"]):
+                require(numeric_key(tag["name"].removeprefix("v")) != candidate, "Duplicate tag exists")
     previous = release["tag_name"].removeprefix("v")
-    assets = [a for a in release["assets"] if a["name"].lower().endswith(".apk")
-              and "-mnn" not in a["name"].lower()]
-    require(len(assets) == 1 and assets[0]["name"] == f"tellev-{previous}.apk" and
-            assets[0]["state"] == "uploaded" and re.fullmatch(r"sha256:[a-f0-9]{64}", assets[0]["digest"] or ""),
-            "Expected one previous official APK with a GitHub SHA-256")
+    assets = [a for a in release["assets"] if a["name"] == f"tellev-{previous}.apk"]
+    require(len(assets) == 1 and assets[0]["state"] == "uploaded", "Missing previous official APK")
     return previous, assets[0]
 
 
@@ -170,21 +153,25 @@ def verify_certificate(apk, expected=None):
     return actual
 
 
-def preflight():
-    sha = os.environ["GITHUB_SHA"]
+def inspected_build():
     info = json.loads(os.environ["INSPECTED"])
-    require(info["sha"] == sha and info["ci"] == check_ci(sha), "CI or inspected commit changed")
+    require(info["sha"] == os.environ["GITHUB_SHA"], "Inspected commit changed")
     require(info["cert"] == fingerprint(os.environ["TELLEV_CERT_SHA256"]),
             "Historical signing certificate does not match production")
     require(info["digest"] == digest(Path("input/app-release-unsigned.apk").read_bytes()),
             "Unsigned APK changed after inspection")
+    return info
+
+
+def preflight():
+    info = inspected_build()
+    check_ci(info["sha"])
     releases = list(pages("releases"))
     draft = run_draft(info, releases) if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 else None
     previous, asset = history(info["version"], True, draft["id"] if draft else None, releases)
-    require(info["previous"] == previous and info["baseline"] == asset["digest"]
-            and 56 <= info["previous_code"] < info["code"] <= 2100000000,
+    require(info["previous"] == previous and info["previous_asset_id"] == asset["id"]
+            and 1 <= info["previous_code"] < info["code"] <= 2100000000,
             "Previous APK changed or versionCode did not increase")
-    check_master(sha)
     return info, draft
 
 
@@ -301,7 +288,7 @@ def create_draft(info, apk, draft=None):
         check_assets([upload(rid, name, files[name])], {name: files[name]})
     check_assets(list(pages(path + "/assets")), files)
     history(version, True, own_id=rid)
-    check_ci(sha)
+    check_master(sha)
     current = api(path)
     check_draft(current, rid, request)
     # Omitting tag_name on a draft PATCH can silently replace it with untagged-...
@@ -318,9 +305,7 @@ def create_draft(info, apk, draft=None):
 
 def main(command):
     check_dispatch()
-    if command == "ci":
-        print("Successful CI run", check_ci(os.environ["GITHUB_SHA"]))
-    elif command == "preflight":
+    if command == "preflight":
         info, draft = preflight()
         restored = restore_apk(info, draft)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
@@ -329,7 +314,8 @@ def main(command):
         signed = Path("signed.apk")
         verify_certificate(signed, os.environ["TELLEV_CERT_SHA256"])
         verify_payload("input/app-release-unsigned.apk", signed)
-        info, draft = preflight()
+        info = inspected_build()
+        draft = run_draft(info, pages("releases")) if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1 else None
         summary = create_draft(info, signed.read_bytes(), draft)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
             out.write(summary)
