@@ -1,9 +1,12 @@
 package app.tellev.feature.wechat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -65,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -87,6 +91,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -167,13 +172,18 @@ internal fun WxTopBar(
     titleAnnotated: androidx.compose.ui.text.AnnotatedString? = null,
     /** 副标题可点时提供（聊天窗的「时间未同步，点此手动设置」）。 */
     onSubtitleClick: (() -> Unit)? = null,
+    /** 有值时替代居中标题（如「附近的人 / 附近动态」页签），此时 [title] 不会被渲染。 */
+    center: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     overlay: Boolean = false,
+    /** 标题列避让右侧按钮（V8 §3.5a：地图页副标题「世界名」不再撞「附近的人」胶囊）；默认 false 其它页面不变。 */
+    avoidActions: Boolean = false,
 ) {
     val bg = if (overlay) Color.Transparent else Wx.bg0
     val ink = if (overlay) Color.White else Wx.fg0
     // 带副标题的顶栏加高 16dp：标题/副标题居中，底下留出呼吸空间（之前副标题贴着消息区）。
     val barHeight = WxDim.TOP_BAR + if (subtitle != null) 16 else 0
+    var actionsWidthPx by remember { mutableStateOf(0) }
     Column(modifier = modifier.background(bg)) {
         Box(
             modifier = Modifier
@@ -181,13 +191,29 @@ internal fun WxTopBar(
                 .fillMaxWidth()
                 .height(barHeight.dp),
         ) {
+            val density = LocalDensity.current
             // 标题按整条顶栏居中（正版的排法）：左右图标浮在两端，不挤占标题的居中区域。
             // fillMaxSize + wrapContentSize 让长标题有完整宽度可省略，同时保持居中。
             Column(
-                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .wrapContentSize(Alignment.Center)
+                    .then(
+                        if (avoidActions) {
+                            Modifier.padding(
+                                start = if (onBack != null) WxDim.TOP_BAR.dp else 0.dp,
+                                end = with(density) { actionsWidthPx.toDp() },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (titleAnnotated != null) {
+                if (center != null) {
+                    // 居中插槽（页签等）：宽度按内容自撑，两端图标不受挤占。
+                    center()
+                } else if (titleAnnotated != null) {
                     Text(
                         titleAnnotated,
                         fontSize = 17.sp,
@@ -212,6 +238,8 @@ internal fun WxTopBar(
                         subtitle,
                         fontSize = 11.sp,
                         color = if (overlay) Color.White.copy(alpha = 0.8f) else Wx.fg1,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = if (onSubtitleClick != null) {
                             Modifier.clickable(onClick = onSubtitleClick)
                         } else {
@@ -234,7 +262,8 @@ internal fun WxTopBar(
             Row(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .height(barHeight.dp),
+                    .height(barHeight.dp)
+                    .onSizeChanged { actionsWidthPx = it.width },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 actions()
@@ -701,7 +730,8 @@ internal fun WxGroupAvatar(data: WechatData, chat: WxChat, size: Dp) {
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     rowMembers.forEach { memberId ->
-                        val contact = data.contact(memberId)
+                        // 群成员含附近的人（拍板 #9）：读侧投影拿头像 / 名字。
+                        val contact = data.groupMember(memberId)
                         WxAvatar(
                             file = rememberWxAvatarFile(contact),
                             name = contact?.displayName().orEmpty(),
@@ -779,7 +809,9 @@ internal fun WxMeAvatar(data: WechatData, sessionCharacterId: String?, size: Dp,
     val graph = LocalTellevGraph.current
     val file = remember(sessionCharacterId) {
         sessionCharacterId?.takeIf { it.isNotBlank() }?.let {
+            // 只有带图片的卡能当头像；纯 .json 卡（没有内嵌图）交给品牌底 + 首字兜底。
             ChatSessionAssets.characterCardFile(it, graph.dataStore.layout)
+                ?.takeIf { f -> !f.name.endsWith(".json", ignoreCase = true) }
         }
     }
     if (file != null) {
@@ -926,9 +958,22 @@ internal fun WxDialog(
     /** 底栏中间的第三个动作（如「发消息」），绿色文字钮。 */
     middleText: String? = null,
     onMiddle: (() -> Unit)? = null,
+    /**
+     * 内容滚到底部的请求 key：值变化（或从 null 变为非 null）时把滚动内容区滚到底——
+     * 给「点『按比例』后比例设置在首屏外」这类弹窗用（2026-12-27）。null = 不动。
+     */
+    scrollToBottomKey: Any? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         val configuration = LocalConfiguration.current
+        val scroll = rememberScrollState()
+        // 请求 key 变化（含弹窗刚挂起时已带着请求）：等首帧布局量出内容高度再滚到底。
+        LaunchedEffect(scrollToBottomKey) {
+            if (scrollToBottomKey != null) {
+                withFrameNanos { }
+                scroll.animateScrollTo(scroll.maxValue.coerceAtLeast(0))
+            }
+        }
         Surface(
             shape = RoundedCornerShape(WxDim.DIALOG_CORNER.dp),
             color = Wx.bg2,
@@ -943,7 +988,7 @@ internal fun WxDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
                         .padding(
                             start = 24.dp, top = 32.dp, end = 24.dp, bottom = 16.dp,
                         )
@@ -1364,6 +1409,8 @@ private val WxPushSpec = tween<IntOffset>(durationMillis = 280, easing = FastOut
 internal fun WxSlideOver(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    /** 右滑返回（V3 §5.1：朋友圈个人页要能滑返；其它层不传即为原行为）。 */
+    swipeBack: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     AnimatedVisibility(
@@ -1375,15 +1422,27 @@ internal fun WxSlideOver(
         // 根容器要吃掉空白处的点击：背景不参与事件消费，推入层自身没接到点击时会
         // 漏给底下 Scaffold 同位置的控件（实测：攻略页右上角空白点出了联系人页的「+」菜单）。
         // 子控件自己的点击不受影响（命中测试先走更深的子节点）。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Wx.bg0)
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                ) {},
-        ) { content() }
+        var base = Modifier
+            .fillMaxSize()
+            .background(Wx.bg0)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {}
+        if (swipeBack != null) {
+            base = base.pointerInput(visible) {
+                var dragged = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onHorizontalDrag = { _, delta -> if (delta > 0f) dragged += delta },
+                    onDragEnd = {
+                        // 拖过屏幕两成宽就算返回（内容不含横向滚动，不会互相抢手势）。
+                        if (dragged > size.width * 0.2f) swipeBack()
+                    },
+                )
+            }
+        }
+        Box(base) { content() }
     }
 }
 
@@ -2018,7 +2077,9 @@ internal fun WxMediaSlot(
                     .verticalScroll(rememberScrollState())
                     .padding(10.dp),
             ) {
-                Text(declare, color = Wx.fg0, fontSize = 13.sp, lineHeight = 19.sp)
+                if (declare.isNotBlank()) {
+                    Text(declare, color = Wx.fg0, fontSize = 13.sp, lineHeight = 19.sp)
+                }
                 if (promptText.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Wx.lineStrong))
@@ -2029,7 +2090,9 @@ internal fun WxMediaSlot(
         } else {
             content()
         }
-        if (declare.isNotBlank() && interactive) {
+        // V3 §5.3：有 declare 或至少有提示词就显示「简述」角标（陌生人配图原来只有提示词，
+        // 角标因此永不出现）；板里 declare 空就只显示提示词段。
+        if ((declare.isNotBlank() || promptText.isNotBlank()) && interactive) {
             WxDeclareChip(active = showDeclare, modifier = Modifier.align(Alignment.BottomEnd)) {
                 showDeclare = !showDeclare
             }

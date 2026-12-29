@@ -2,9 +2,10 @@ package app.tellev.core.wechat
 
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.MessageRole
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -142,7 +143,7 @@ object WechatRelationshipOps {
     ): List<String> {
         data class FloorLine(val no: Int, val name: String, val time: Long, val text: String)
 
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val stamp = { millis: Long -> WechatTimeFormat.fmt(millis, "u-MM-dd HH:mm", Locale.US) }
         val greetingIndex = messages.indexOfFirst { it.role != MessageRole.System && it.content.isNotBlank() }
         // 先在原始楼层上开窗（开场白是否豁免由它是否在窗内决定），再逐层过滤、丢空层。
         data class RawFloor(val no: Int, val index: Int, val msg: ChatMessage)
@@ -159,8 +160,8 @@ object WechatRelationshipOps {
             val text = if (raw.index == greetingIndex) stripped.trim() else WechatPromptKit.filterStoryFloor(stripped, mode, tags).trim()
             if (text.isEmpty()) return@mapNotNull null
             val name = raw.msg.name.ifBlank { if (raw.msg.role == MessageRole.User) "User" else "Character" }
-            val floor = FloorLine(raw.no, name, WechatReplyParser.extractCurrentTime(raw.msg.content) ?: 0L, text.take(STORY_FLOOR_CHARS))
-            val time = if (floor.time > 0L) " · " + stamp.format(java.util.Date(floor.time)) else ""
+            val floor = FloorLine(raw.no, name, WechatReplyParser.extractCurrentTime(raw.msg.content) ?: WX_TIME_UNSYNCED, text.take(STORY_FLOOR_CHARS))
+            val time = if (wxTimeKnown(floor.time)) " · " + stamp(floor.time) else ""
             "[第 ${floor.no} 层$time] ${floor.name}: ${floor.text}"
         }
     }
@@ -189,7 +190,7 @@ object WechatRelationshipOps {
         val lines = mutableListOf<String>()
         val posts = data.moments.filter { it.contactId == contactId }.take(limit)
         for (post in posts) {
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(java.util.Date(post.createdAtMillis))
+            val stamp = WechatTimeFormat.fmt(post.createdAtMillis, "u-MM-dd HH:mm", Locale.US)
             val media = post.images.mapNotNull { img -> img.declare.takeIf { it.isNotBlank() } }
                 .joinToString("、") { "[$it]" }
             lines.add("$stamp ${post.text}${if (media.isEmpty()) "" else " $media"}")
@@ -262,9 +263,9 @@ object WechatRelationshipOps {
      */
     fun knownMilestonesText(milestones: List<WxRelationshipMilestone>): String {
         if (milestones.isEmpty()) return ""
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val stamp = { millis: Long -> WechatTimeFormat.fmt(millis, "u-MM-dd HH:mm", Locale.US) }
         return milestones.mapIndexed { index, m ->
-            val time = if (m.timeMillis > 0L) stamp.format(java.util.Date(m.timeMillis)) else "时间不详"
+            val time = if (m.timeMillis != 0L) stamp(m.timeMillis) else "时间不详"
             val detail = m.detail.take(60)
             "${index + 1}. 「${m.title}」 $time${if (detail.isBlank()) "" else "｜$detail"}"
         }.joinToString("\n")
@@ -291,7 +292,9 @@ object WechatRelationshipOps {
         milestoneIncremental: Boolean = false,
         expandNames: (String) -> String = { it },
     ): String {
-        val nick = contact.displayName().ifBlank { "TA" }
+        // 提示词里联系人只有昵称一个名字（remark 是用户私有的展示备注，不进请求）。
+        val promptName = contactPromptName(contact)
+        val nick = promptName.ifBlank { "TA" }
         val me = userInfo.nickname.ifBlank { "User" }
         val sb = StringBuilder(
             RULES_TEMPLATE
@@ -300,10 +303,11 @@ object WechatRelationshipOps {
                 .replace("{{msMode}}", msModeText(milestoneIncremental)),
         )
         sb.append("\n\n【TA 的资料】\n")
-        sb.append("名字：").append(contact.displayName())
-        if (contact.remark.isNotBlank()) sb.append("\n备注：").append(contact.remark)
-        if (contact.relation.isNotBlank()) sb.append("\n关系：").append(expandNames(contact.relation))
-        if (contact.persona.isNotBlank()) sb.append("\n人设：").append(expandNames(contact.persona).take(600))
+        sb.append("名字：").append(promptName)
+        val relation = contact.profile.relationToMe.ifBlank { contact.relation }
+        if (relation.isNotBlank()) sb.append("\n关系：").append(expandNames(relation))
+        val persona = contact.profile.bio.ifBlank { contact.persona }
+        if (persona.isNotBlank()) sb.append("\n人设：").append(expandNames(persona).take(600))
         sb.append("\n\n【我】\n").append(me)
         if (userInfo.description.isNotBlank()) sb.append("\n").append(expandNames(userInfo.description).take(400))
         if (chatText.isNotBlank()) sb.append("\n\n【聊天记录】\n").append(chatText)
@@ -360,13 +364,16 @@ object WechatRelationshipOps {
         if (storyText.isNotBlank()) sb.append("\n\n【共享材料 · 正文剧情】\n").append(storyText)
         if (worldText.isNotBlank()) sb.append("\n\n【共享材料 · 世界设定】\n").append(worldText)
         for (m in contacts) {
-            val nick = m.contact.displayName().ifBlank { "TA" }
+            // 同单人版：提示词里只有一个身份名（昵称），备注不进请求。
+            val promptName = contactPromptName(m.contact)
+            val nick = promptName.ifBlank { "TA" }
             sb.append("\n\n【联系人：").append(nick).append("】\n")
             sb.append("【TA 的资料】\n")
-            sb.append("名字：").append(m.contact.displayName())
-            if (m.contact.remark.isNotBlank()) sb.append("\n备注：").append(m.contact.remark)
-            if (m.contact.relation.isNotBlank()) sb.append("\n关系：").append(expandNames(m.contact.relation))
-            if (m.contact.persona.isNotBlank()) sb.append("\n人设：").append(expandNames(m.contact.persona).take(600))
+            sb.append("名字：").append(promptName)
+            val relation = m.contact.profile.relationToMe.ifBlank { m.contact.relation }
+            if (relation.isNotBlank()) sb.append("\n关系：").append(expandNames(relation))
+            val persona = m.contact.profile.bio.ifBlank { m.contact.persona }
+            if (persona.isNotBlank()) sb.append("\n人设：").append(expandNames(persona).take(600))
             if (m.chatText.isNotBlank()) sb.append("\n\n【聊天记录】\n").append(m.chatText)
             if (m.groupText.isNotBlank()) sb.append("\n\n【群聊】\n").append(m.groupText)
             if (m.momentsText.isNotBlank()) sb.append("\n\n【").append(nick).append("的朋友圈】\n").append(m.momentsText)
@@ -376,45 +383,8 @@ object WechatRelationshipOps {
     }
 
     // ----------------------------------------------------------------------
-    // 输出解析
+    // 输出解析（逐字段宽容读取，见 [WechatJson]；不再整块 DTO 解码）
     // ----------------------------------------------------------------------
-
-    /** 模型的输出形状：`scores` / `notes` 是嵌套对象，落盘模型是扁平的。批量模式多一个 name。 */
-    @Serializable
-    private data class Dto(
-        val name: String = "",
-        val stage: String = "",
-        val summary: String = "",
-        val scores: Scores = Scores(),
-        val notes: Notes = Notes(),
-        val milestones: List<Milestone> = emptyList(),
-    )
-
-    @Serializable
-    private data class Scores(
-        val trust: Int = 0,
-        val affection: Int = 0,
-        val intimacy: Int = 0,
-        val devotion: Int = 0,
-    )
-
-    @Serializable
-    private data class Notes(
-        val trust: String = "",
-        val affection: String = "",
-        val intimacy: String = "",
-        val devotion: String = "",
-    )
-
-    @Serializable
-    private data class Milestone(
-        val kind: String = "",
-        val title: String = "",
-        val time: String = "",
-        val detail: String = "",
-        val quote: String = "",
-        val source: String = "",
-    )
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -423,21 +393,21 @@ object WechatRelationshipOps {
     }
 
     private val milestoneTimeFormats = listOf(
-        "yyyy-MM-dd HH:mm:ss",
-        "yyyy-MM-dd HH:mm",
-        "yyyy-MM-dd",
-    ).map { pattern ->
-        SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
-    }
+        "u-MM-dd HH:mm:ss",
+        "u-MM-dd HH:mm",
+        "u-MM-dd",
+    ).map { java.time.format.DateTimeFormatter.ofPattern(it, Locale.US) }
 
-    /** 模型给的事件时间：`yyyy-MM-dd HH:mm`（容忍带秒 / 只有日期），解不出 = 0。 */
+    /** 模型给的事件时间：`yyyy-MM-dd HH:mm`（容忍带秒 / 只有日期），解不出 = 0。古代年份同样解析。 */
     internal fun parseMilestoneTime(raw: String): Long {
         val text = raw.trim()
         if (text.isEmpty()) return 0L
+        val zone = java.time.ZoneId.systemDefault()
         for (format in milestoneTimeFormats) {
-            val pos = ParsePosition(0)
-            val date = format.parse(text, pos) ?: continue
-            if (pos.index == text.length) return date.time
+            val parsed = runCatching { java.time.LocalDateTime.parse(text, format) }.getOrNull()
+            if (parsed != null) return parsed.atZone(zone).toInstant().toEpochMilli()
+            val dateOnly = runCatching { java.time.LocalDate.parse(text, format) }.getOrNull()
+            if (dateOnly != null) return dateOnly.atStartOfDay(zone).toInstant().toEpochMilli()
         }
         return 0L
     }
@@ -454,47 +424,62 @@ object WechatRelationshipOps {
         if (start < 0) return null
         val end = cleaned.lastIndexOf('}')
         if (end <= start) return null
-        val dto = runCatching { json.decodeFromString(Dto.serializer(), cleaned.substring(start, end + 1)) }
+        val obj = runCatching { json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject }
             .getOrNull() ?: return null
-        return dto.toRelationship(contactId, valid = true)
+        return obj.toRelationship(contactId)
     }
 
-    /** 什么都没写的输出不算一次分析（批量模式里它对应「这个人没解析出结果」）。 */
-    private fun Dto.isEmptyResult(): Boolean =
-        scores == Scores() && summary.isBlank() && milestones.isEmpty()
-
-    /** Dto → 落盘模型：分值钳位、字段截断、里程碑归一化。[valid] = false 直接不算。 */
-    private fun Dto.toRelationship(contactId: String, valid: Boolean = true): WxRelationship? {
-        if (!valid || isEmptyResult()) return null
+    /**
+     * JSON 对象 → 落盘模型：**逐字段宽容读取**（[WechatJson]）。
+     * scores 的 Int 字段此前整块解码：模型写成 "75" 或 75.5 就整次分析失败
+     * （2026-12-25 收口）；现在坏值按 0 落、文本数字照收。整对象没实质内容返回 null
+     * （批量模式里它对应「这个人没解析出结果」）。
+     */
+    private fun JsonObject.toRelationship(contactId: String): WxRelationship? {
+        val scores = obj("scores")
+        val notes = obj("notes")
+        val milestones = elements("milestones")
+            .mapNotNull { it as? JsonObject }
+            .map { m ->
+                val kind = m.text("kind").trim().lowercase(Locale.US)
+                WxRelationshipMilestone(
+                    kind = if (kind in MILESTONE_KINDS) kind else WX_MS_OTHER,
+                    title = m.text("title").trim().take(24),
+                    timeMillis = parseMilestoneTime(m.text("time")),
+                    detail = m.text("detail").trim().take(160),
+                    quote = m.text("quote").trim().take(80),
+                    source = when (m.text("source").trim().lowercase(Locale.US)) {
+                        WX_REL_SOURCE_WECHAT -> WX_REL_SOURCE_WECHAT
+                        WX_REL_SOURCE_STORY -> WX_REL_SOURCE_STORY
+                        else -> ""
+                    },
+                )
+            }
+            .sortedWith(compareBy { if (it.timeMillis == 0L) Long.MAX_VALUE else it.timeMillis })
+            .take(MILESTONE_LIMIT)
+        val trust = (scores?.intOrNull("trust") ?: 0).coerceIn(0, 100)
+        val affection = (scores?.intOrNull("affection") ?: 0).coerceIn(0, 100)
+        val intimacy = (scores?.intOrNull("intimacy") ?: 0).coerceIn(0, 100)
+        val devotion = (scores?.intOrNull("devotion") ?: 0).coerceIn(0, 100)
+        val summary = text("summary").trim().take(120)
+        if (trust == 0 && affection == 0 && intimacy == 0 && devotion == 0 &&
+            summary.isBlank() && milestones.isEmpty()
+        ) {
+            return null
+        }
         return WxRelationship(
             contactId = contactId,
-            stage = stage.trim().take(16),
-            summary = summary.trim().take(120),
-            trust = scores.trust.coerceIn(0, 100),
-            affection = scores.affection.coerceIn(0, 100),
-            intimacy = scores.intimacy.coerceIn(0, 100),
-            devotion = scores.devotion.coerceIn(0, 100),
-            trustNote = notes.trust.trim().take(80),
-            affectionNote = notes.affection.trim().take(80),
-            intimacyNote = notes.intimacy.trim().take(80),
-            devotionNote = notes.devotion.trim().take(80),
-            milestones = milestones
-                .map { m ->
-                    WxRelationshipMilestone(
-                        kind = if (m.kind.trim().lowercase(Locale.US) in MILESTONE_KINDS) m.kind.trim().lowercase(Locale.US) else WX_MS_OTHER,
-                        title = m.title.trim().take(24),
-                        timeMillis = parseMilestoneTime(m.time),
-                        detail = m.detail.trim().take(160),
-                        quote = m.quote.trim().take(80),
-                        source = when (m.source.trim().lowercase(Locale.US)) {
-                            WX_REL_SOURCE_WECHAT -> WX_REL_SOURCE_WECHAT
-                            WX_REL_SOURCE_STORY -> WX_REL_SOURCE_STORY
-                            else -> ""
-                        },
-                    )
-                }
-                .sortedWith(compareBy { if (it.timeMillis == 0L) Long.MAX_VALUE else it.timeMillis })
-                .take(MILESTONE_LIMIT),
+            stage = text("stage").trim().take(16),
+            summary = summary,
+            trust = trust,
+            affection = affection,
+            intimacy = intimacy,
+            devotion = devotion,
+            trustNote = notes?.text("trust").orEmpty().trim().take(80),
+            affectionNote = notes?.text("affection").orEmpty().trim().take(80),
+            intimacyNote = notes?.text("intimacy").orEmpty().trim().take(80),
+            devotionNote = notes?.text("devotion").orEmpty().trim().take(80),
+            milestones = milestones,
         )
     }
 
@@ -506,27 +491,30 @@ object WechatRelationshipOps {
      */
     fun parseBatch(reply: String, contacts: List<WxContact>): Map<String, WxRelationship> {
         val cleaned = WechatReplyParser.THINK_BLOCK.replace(reply, " ")
-        val array = runCatching {
+        // 数组优先（逐元素宽容：坏元素跳过，不连累其他联系人的分析）；退化时接受单个对象。
+        val objects = runCatching {
             val start = cleaned.indexOf('[')
             val end = cleaned.lastIndexOf(']')
-            if (start < 0 || end <= start) null
-            else json.decodeFromString(ListSerializer(Dto.serializer()), cleaned.substring(start, end + 1))
-        }.getOrNull()
-        val dtos = array ?: runCatching {
-            val start = cleaned.indexOf('{')
-            val end = cleaned.lastIndexOf('}')
-            if (start < 0 || end <= start) null
-            else listOf(json.decodeFromString(Dto.serializer(), cleaned.substring(start, end + 1)))
-        }.getOrNull() ?: return emptyMap()
+            if (start < 0 || end <= start) emptyList()
+            else json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonArray.toList()
+        }.getOrNull().orEmpty().mapNotNull { it as? JsonObject }
+        val items = objects.ifEmpty {
+            runCatching {
+                val start = cleaned.indexOf('{')
+                val end = cleaned.lastIndexOf('}')
+                if (start < 0 || end <= start) emptyList()
+                else listOf(json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject)
+            }.getOrNull().orEmpty()
+        }
         val matched = mutableMapOf<String, WxRelationship>()
-        for (dto in dtos) {
-            val name = dto.name.trim()
+        for (item in items) {
+            val name = item.text("name").trim()
             if (name.isEmpty()) continue
             val contact = contacts.firstOrNull { c ->
                 c.id !in matched &&
                     (c.nickname.trim() == name || c.displayName().trim() == name || c.remark.trim() == name)
             } ?: continue
-            dto.toRelationship(contact.id)?.let { matched[contact.id] = it }
+            item.toRelationship(contact.id)?.let { matched[contact.id] = it }
         }
         return matched
     }

@@ -25,7 +25,7 @@ class WechatMomentsTest {
         contacts: List<WxContact> = emptyList(),
         moments: List<WxMomentPost> = emptyList(),
         nickname: String = "阿测",
-        nowMillis: Long = 0L,
+        nowMillis: Long = WX_TIME_UNSYNCED,
         storyImports: List<WxStoryImport> = emptyList(),
     ) = WechatData(
         userInfo = WxUserInfo(nickname = nickname),
@@ -107,6 +107,25 @@ class WechatMomentsTest {
     // ----------------------------------------------------------------------
     // applyMomentsBlocks
     // ----------------------------------------------------------------------
+
+    @Test fun `a post's location attribute round-trips into the feed`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val clock = at(2026, 12, 5, 23, 50)
+        val out = WechatMomentsOps.applyMomentsBlocks(
+            d,
+            WechatReplyParser.extractMomentsBlocks(
+                moments(
+                    """<post author="林雨" time="23:40" location="公司楼下">下班</post>""",
+                    """<post author="林雨" time="23:45">不带定位的动态</post>""",
+                )
+            ),
+            clock = clock,
+            fromAi = true,
+        )
+        assertEquals(2, out.addedPosts)
+        assertEquals("公司楼下", out.createdPosts[0].location)
+        assertNull(out.createdPosts[1].location)
+    }
 
     @Test fun `posts are numbered dated and slotted for media`() {
         val d = data(contacts = listOf(contact("p1", "林雨")))
@@ -968,7 +987,11 @@ class WechatMomentsTest {
     private fun msg(text: String, at: Long, senderId: String = "c1") =
         WxMessage(id = "m$at$text", senderId = senderId, type = WX_MSG_TEXT, text = text, createdAtMillis = at)
 
-    private fun chatsData(chats: List<WxChat>, nowMillis: Long, contacts: List<WxContact>) = WechatData(
+    private fun chatsData(
+        chats: List<WxChat> = emptyList(),
+        nowMillis: Long = 0L,
+        contacts: List<WxContact> = emptyList(),
+    ) = WechatData(
         userInfo = WxUserInfo(nickname = "阿测"),
         contacts = contacts,
         chats = chats,
@@ -1060,5 +1083,130 @@ class WechatMomentsTest {
             nowMillis = now, lastRefreshMillis = 0L, chatHistoryText = "",
         )
         assertFalse(without.contains("【聊天记录】"))
+    }
+
+    // ----------------------------------------------------------------------
+    // 互动之后的私聊（待互动入口的 <wechat> 块，2026-12-28）
+    // ----------------------------------------------------------------------
+
+    private fun chatBlock(chatType: String, name: String, vararg lines: String) =
+        """<wechat chatType="$chatType" chatName="$name">""" + "\n" + lines.joinToString("\n") + "\n</wechat>"
+
+    @Test fun `only the interactions prompt allows the follow-up chat block`() {
+        val now = at(2026, 12, 25, 23, 0)
+        val d = data(contacts = listOf(contact("c1", "林雨")), nowMillis = now)
+        val with = WechatPromptKit.buildMomentsSystemPrompt(
+            WechatSettings(), d, worldText = "", storyContext = "", characterContext = "",
+            nowMillis = now, lastRefreshMillis = 0L, allowChatBlocks = true,
+        )
+        assertTrue(with.contains("【互动之后的私聊】"))
+        assertTrue(with.contains("<wechat chatType=\"single\""))
+        // The rules name the user the way the rest of the prompt does.
+        assertFalse(with.contains("{{user}}"))
+        val without = WechatPromptKit.buildMomentsSystemPrompt(
+            WechatSettings(), d, worldText = "", storyContext = "", characterContext = "",
+            nowMillis = now, lastRefreshMillis = 0L,
+        )
+        assertFalse(without.contains("【互动之后的私聊】"))
+        assertFalse(without.contains("chatType=\"single\""))
+        // Only the interactions ask points at the rule; the refresh ask does not.
+        assertTrue(WechatPromptKit.momentsInteractionsUserTurn("#1 晚风").contains("【互动之后的私聊】"))
+        assertFalse(WechatPromptKit.momentsRefreshUserTurn().contains("私聊"))
+    }
+
+    @Test fun `a follow-up chat lands in the interacting contact's window`() {
+        val now = at(2026, 12, 25, 23, 0)
+        val d = data(contacts = listOf(contact("c1", "林雨")), nowMillis = now)
+        val blocks = WechatReplyParser.extractReplyBlocks(
+            chatBlock(
+                WX_CHAT_SINGLE, "林雨",
+                "[22:50] [文本]林雨: 你刚才那条动态的图哪儿拍的？",
+                "[22:51] [文本]林雨: 我也想去看看",
+            ),
+        )
+        val apply = WechatMomentsOps.applyMomentsChatBlocks(d, blocks, setOf("c1"), now)
+        assertEquals("c1", apply.chatId)
+        assertEquals(2, apply.added.size)
+        val chat = apply.data.chats.single()
+        assertEquals("c1", chat.id)
+        assertEquals("c1", chat.contactId)
+        assertEquals(2, chat.messages.size)
+        assertEquals(2, chat.unread)
+        assertTrue(chat.messages.all { it.senderId == "c1" && it.fromAi && it.type == WX_MSG_TEXT })
+        assertTrue(chat.messages[0].text.contains("图哪儿拍的"))
+        // The follow-up is stamped by the phone clock; the caller's clock is not moved here.
+        assertEquals(now, apply.data.nowMillis)
+    }
+
+    @Test fun `a follow-up chat needs a real interaction this round`() {
+        val now = at(2026, 12, 25, 23, 0)
+        val d = data(contacts = listOf(contact("c1", "林雨"), contact("c2", "陈阳")), nowMillis = now)
+        val blocks = WechatReplyParser.extractReplyBlocks(
+            chatBlock(WX_CHAT_SINGLE, "林雨", "[22:50] [文本]林雨: 在吗"),
+        )
+        // Nobody interacted: no cause, no chat.
+        val none = WechatMomentsOps.applyMomentsChatBlocks(d, blocks, emptySet(), now)
+        assertTrue(none.added.isEmpty())
+        assertTrue(none.data.chats.isEmpty())
+        // The named contact did not interact this round: dropped, nothing lands.
+        val other = WechatMomentsOps.applyMomentsChatBlocks(d, blocks, setOf("c2"), now)
+        assertTrue(other.added.isEmpty())
+        assertTrue(other.data.chats.isEmpty())
+        assertEquals(1, other.unrouted)
+    }
+
+    @Test fun `a follow-up chat is one private window with at most four lines`() {
+        val now = at(2026, 12, 25, 23, 0)
+        val d = data(
+            contacts = listOf(contact("c1", "林雨"), contact("c2", "陈阳")),
+            nowMillis = now,
+        )
+        // A group block is not this feature.
+        val group = WechatReplyParser.extractReplyBlocks(
+            chatBlock(WX_CHAT_GROUP, "林雨", "[22:50] [文本]林雨: 群里的"),
+        )
+        assertTrue(WechatMomentsOps.applyMomentsChatBlocks(d, group, setOf("c1"), now).added.isEmpty())
+        // Two private blocks: only the first lands (one window per round).
+        val two = WechatReplyParser.extractReplyBlocks(
+            chatBlock(WX_CHAT_SINGLE, "林雨", "[22:50] [文本]林雨: 第一条") + "\n" +
+                chatBlock(WX_CHAT_SINGLE, "陈阳", "[22:51] [文本]陈阳: 第二条"),
+        )
+        val first = WechatMomentsOps.applyMomentsChatBlocks(d, two, setOf("c1", "c2"), now)
+        assertEquals("c1", first.chatId)
+        assertEquals(1, first.added.size)
+        assertEquals(1, first.data.chats.size)
+        // The prompt asks for 1–3 lines; six written lose the rest.
+        val long = WechatReplyParser.extractReplyBlocks(
+            chatBlock(WX_CHAT_SINGLE, "林雨", *Array(6) { "[22:5$it] [文本]林雨: 第${it}条" }),
+        )
+        assertEquals(
+            WechatMomentsOps.MAX_CHAT_LINES_PER_REPLY,
+            WechatMomentsOps.applyMomentsChatBlocks(d, long, setOf("c1"), now).added.size,
+        )
+    }
+
+    @Test fun `a follow-up chat appends to the existing window after its last message`() {
+        val now = at(2026, 12, 25, 23, 0)
+        val last = at(2026, 12, 25, 22, 40)
+        val d = chatsData(
+            chats = listOf(WxChat(
+                id = "c1", type = WX_CHAT_SINGLE, contactId = "c1",
+                messages = listOf(msg("睡前聊聊", last)),
+            )),
+            nowMillis = now,
+            contacts = listOf(contact("c1", "林雨")),
+        ).copy(moments = emptyList())
+        val blocks = WechatReplyParser.extractReplyBlocks(
+            // Stamped earlier than the window's last message: pinned after it.
+            chatBlock(WX_CHAT_SINGLE, "林雨", "[21:00] [文本]林雨: 刚看完你朋友圈"),
+        )
+        val apply = WechatMomentsOps.applyMomentsChatBlocks(d, blocks, setOf("c1"), now)
+        val chat = apply.data.chats.single()
+        assertEquals(2, chat.messages.size)
+        // 只数这一轮新来的那条；窗口原来的消息不重复计未读。
+        assertEquals(1, chat.unread)
+        // 早于窗口最后一条的时间戳被钉到最后一条之后（同一分钟等于它），不会插到历史里。
+        assertTrue(chat.messages.last().createdAtMillis >= last)
+        assertTrue(chat.messages.last().createdAtMillis <= now)
     }
 }

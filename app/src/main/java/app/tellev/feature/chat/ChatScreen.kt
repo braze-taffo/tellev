@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import app.tellev.core.model.ChatSessionSummary
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -129,6 +131,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 
@@ -148,6 +151,11 @@ fun ChatScreen(
     onOpenSettings: () -> Unit = {},
     onOpenPlugins: () -> Unit = {},
     onOpenProviderSettings: () -> Unit = {},
+    /**
+     * 外部预填正文输入框的通道（微信偶遇 / 「去现场」生成开场后跳回正文）：流里有值就
+     * 写进输入框并消费掉。默认 null = 没有外部来源。
+     */
+    pendingInput: MutableStateFlow<String?>? = null,
 ) {
     val savedState by viewModel.uiState.collectAsState()
     val previews by viewModel.enginePreviews.collectAsState()
@@ -225,6 +233,7 @@ fun ChatScreen(
                 onOpenPlugins = onOpenPlugins,
                 onOpenProviderSettings = onOpenProviderSettings,
                 pageSnackbarHostState = snackbarHostState,
+                pendingInput = pendingInput,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -247,6 +256,8 @@ private fun ChatContentScreen(
     onOpenProviderSettings: () -> Unit,
     /** Page-level snackbar (the outer Scaffold's host); the preview dialog covers it. */
     pageSnackbarHostState: SnackbarHostState,
+    /** 外部预填正文输入框的通道（微信偶遇 / 去现场；null = 没有外部来源）。 */
+    pendingInput: MutableStateFlow<String?>? = null,
     modifier: Modifier = Modifier,
 ) {
     val mediaRecords by viewModel.mediaRecords.collectAsState()
@@ -264,6 +275,13 @@ private fun ChatContentScreen(
     val regexDepths = remember(state.messages) { visibleRegexDepths(state.messages) }
     val runtimeToken = viewModel.currentRuntimeToken(state.currentSession?.id)
     LaunchedEffect(state.currentSession?.id) { viewModel.refreshMemory() }
+    // 微信剧情分支状态（2026-12-27）：未合并分支的常驻横幅 + 聊天清单弹层。
+    // 分支创建/生成落盘/合并/删除都会推进 graph.wechatBranchRevision → 重读清单。
+    val wechatBranches by viewModel.wechatBranches.collectAsState()
+    val wechatBranchRevision by LocalTellevGraph.current.wechatBranchRevision.collectAsState()
+    LaunchedEffect(state.currentSession?.id, wechatBranchRevision) {
+        viewModel.refreshWechatBranches()
+    }
     val listState = key(state.currentSession?.id) {
         // Start at the current end; do not compose old HTML cards at the top only
         // to destroy them immediately when the initial follow effect runs.
@@ -275,7 +293,17 @@ private fun ChatContentScreen(
     val pendingEngineSessions by viewModel.pendingEngineSessions.collectAsState()
     val awaitingEngine = state.currentSession?.id?.let { it in pendingEngineSessions } == true
     var draftValue by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    // 外部预填（微信偶遇 / 去现场的开场）：覆盖草稿一次，用完即清（可再改再发）。
+    LaunchedEffect(pendingInput) {
+        pendingInput?.collect { pending ->
+            if (pending != null) {
+                draftValue = pending.asChatDraft()
+                pendingInput.value = null
+            }
+        }
+    }
     var showSessionPanel by rememberSaveable { mutableStateOf(false) }
+    var showBranchStatus by remember { mutableStateOf(false) }
     var sessionsPendingDelete by remember { mutableStateOf<List<ChatSessionSummary>>(emptyList()) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showMemoryDialog by remember(state.currentSession?.id) { mutableStateOf(false) }
@@ -825,6 +853,54 @@ private fun ChatContentScreen(
             )
         }
 
+        // 剧情分支常驻横幅（2026-12-27）：未合并分支存在时挂在状态栏下方。点条 / 「查看」
+        // 打开分支状态弹窗；末尾 × 只关这条横幅（记住关闭，落进该分支元数据，微信窗口同源；
+        // 新建的分支是新记录照常挂出）。分支清单（⋯ 菜单 / 弹窗）不受关闭影响。
+        val unmergedBranches = wechatBranches.filter { it.unmerged && !it.ended && !it.bannerDismissed }
+        if (unmergedBranches.isNotEmpty()) {
+            val branchNames = unmergedBranches.joinToString("、") { it.name }
+            val tellevGraph = LocalTellevGraph.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .clickable { showBranchStatus = true }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.wx_branch_banner_msg, branchNames),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.wx_branch_banner_view),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.wx_cancel),
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier
+                        .padding(start = 10.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            unmergedBranches.forEach { branch ->
+                                viewModel.dismissBranchBanner(branch.branchId)
+                            }
+                            tellevGraph.wechatBranchRevision.value += 1
+                        },
+                )
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -1153,6 +1229,42 @@ private fun ChatContentScreen(
                     },
                 )
             }
+        }
+        if (showBranchStatus) {
+            // 剧情分支清单：各分支的主角名 + 合并状态（未合并分支的聊天暂不注入正文）。
+            AlertDialog(
+                onDismissRequest = { showBranchStatus = false },
+                title = { Text(stringResource(R.string.wx_branch_banner_dialog_title)) },
+                text = {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.wx_branch_banner_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        wechatBranches.forEach { branch ->
+                            val statusText = when {
+                                branch.ended -> stringResource(R.string.wx_branch_status_ended)
+                                branch.unmergedFloors > 0 ->
+                                    stringResource(R.string.wx_branch_banner_item_unmerged, branch.unmergedFloors)
+                                branch.unmerged -> stringResource(R.string.wx_branch_banner_item_empty)
+                                else -> stringResource(R.string.wx_branch_status_merged, branch.mergedUpToFloor + 1)
+                            }
+                            Text(
+                                text = "${branch.name} · $statusText",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(vertical = 2.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showBranchStatus = false }) {
+                        Text(stringResource(R.string.chat_close))
+                    }
+                },
+            )
         }
         if (showRegenerateConfirm) {
             AlertDialog(

@@ -26,8 +26,7 @@ internal class PhoneModuleClient(private val comms: WechatComms, private val own
         put("action", action); put("sessionId", id); extra()
     })
 
-    private suspend fun request(id: String, service: String, args: JsonObject): JsonObject {
-        val hub = comms.pluginHub ?: throw PluginException("UNAVAILABLE", service)
+    private suspend fun request(id: String, service: String, args: JsonObject): JsonObject {        val hub = comms.pluginHub ?: throw PluginException("UNAVAILABLE", service)
         fun checkSession() {
             if (owner.sessionId.value != id || !owner.enabled.value) throw PluginException("STALE_SESSION", id)
         }
@@ -100,7 +99,9 @@ internal class PhoneModuleClient(private val comms: WechatComms, private val own
             put("contactIds", JsonArray(ids.map(::JsonPrimitive)))
             if (poses.isNotEmpty()) put("poses", JsonObject(poses.mapValues { JsonPrimitive(it.value) }))
         }
-        val prompts = response.obj("prompts").mapValues { (key, value) ->
+        // 两个包里有同名 obj() 扩展（capabilities 抛异常版 / wechat 容错可空版），此处
+        // 必须显式指名容错版：模块响应缺字段按参数错误处理，不吞成空结果。
+        val prompts: Map<String, String> = response.tolerantObj("prompts").mapValues { (key, value) ->
             if (key !in ids) invalid("contactId")
             (value as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content ?: invalid("prompt")
         }
@@ -260,6 +261,9 @@ internal fun WechatViewModel.callCommand(ctx: PluginCallContext, p: JsonObject):
     }
     return buildJsonObject { put("accepted", true); put("state", callSnapshot()) }
 }
+
+/** 容错版取对象字段（与 core/wechat 的 obj 同实现，别名避开与 capabilities 包的同名冲突）。 */
+private fun JsonObject.tolerantObj(key: String): JsonObject = this[key] as? JsonObject ?: invalid(key)
 
 private suspend fun WechatViewModel.liveCommand(ctx: PluginCallContext, p: JsonObject): JsonObject {
     if (ctx.serviceName == Services.WECHAT_CALL) return callCommand(ctx, p)

@@ -104,6 +104,25 @@ class WechatVideoCallPromptTest {
         assertTrue(!WechatPromptKit.presetModeCallTail(settings, chat("p1"), vars).contains("请重新输出带台词的一轮"))
     }
 
+    @Test fun `preset mode call tail carries location and activity sections after the priority line`() {
+        // 材料 fix 2026-12-27：通话尾注补位置声明与活动信息，顺序与 presetModeTail 一致——
+        // 优先级声明之后、活动在前位置在后。
+        val d = data(contact("p1", "林雨"))
+        val vars = WechatPromptKit.buildChatMacros(d, chat("p1"), 0L)
+        val tail = WechatPromptKit.presetModeCallTail(
+            WechatSettings(), chat("p1"), vars,
+            locationSection = "【位置声明】测试段",
+            activitySection = "【活动信息】\n活动：夜市",
+        )
+        val priorityAt = tail.indexOf(WechatPromptKit.PRESET_MODE_PRIORITY)
+        assertTrue(priorityAt >= 0)
+        assertTrue(priorityAt < tail.indexOf("【活动信息】"))
+        assertTrue(tail.indexOf("【活动信息】") < tail.indexOf("【位置声明】测试段"))
+        assertTrue(tail.endsWith("【位置声明】测试段"))
+        // 都不传时末尾就是优先级声明（原行为不变）。
+        assertTrue(WechatPromptKit.presetModeCallTail(WechatSettings(), chat("p1"), vars).endsWith(WechatPromptKit.PRESET_MODE_PRIORITY))
+    }
+
     @Test fun `the text and image tier single prompt teach how to start a call and show the action line`() {
         // 文字版（无画面通话）与生图版都有通话能力；视频版没有。
         listOf(WX_TIER_IMAGE, WX_TIER_TEXT).forEach { tier ->
@@ -329,7 +348,7 @@ class WechatVideoCallPromptTest {
 
     @Test fun `ending a call twice keeps a single duration record`() {
         val d0 = WechatReplyAssembler.withNewCall(
-            data(contact("p1", "林雨")).copy(nowMillis = 0L),
+            data(contact("p1", "林雨")).copy(nowMillis = WX_TIME_UNSYNCED),
             WxVideoCall(id = "call-1", contactId = "p1", direction = WX_CALL_DIRECTION_OUT, startedAtMillis = 1000L, endedAtMillis = 0L, durationSec = 0),
         )
         val once = WechatReplyAssembler.withEndedCall(
@@ -347,7 +366,7 @@ class WechatVideoCallPromptTest {
 
     @Test fun `ending a call writes the duration record with the call id`() {
         val d0 = WechatReplyAssembler.withNewCall(
-            data(contact("p1", "林雨")).copy(nowMillis = 0L),
+            data(contact("p1", "林雨")).copy(nowMillis = WX_TIME_UNSYNCED),
             WxVideoCall(id = "call-1", contactId = "p1", direction = WX_CALL_DIRECTION_OUT, startedAtMillis = 1000L, endedAtMillis = 0L, durationSec = 0),
         )
         // 时长是独立入参（真实秒数），不再从 endedAt - startedAt 反推。

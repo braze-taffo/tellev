@@ -5,6 +5,9 @@ import app.tellev.core.i18n.UiStrings
 import app.tellev.core.model.ChatMessage
 import app.tellev.core.model.ChatSession
 import app.tellev.core.model.GroupChat
+import app.tellev.core.model.TELLEV_BRANCH_META_KEY
+import app.tellev.core.model.TELLEV_ORIGIN_KEY
+import app.tellev.core.model.TELLEV_ORIGIN_WECHAT_BRANCH
 import app.tellev.core.memory.MemoryStore
 import app.tellev.core.memory.MemoryMode
 import app.tellev.core.storage.GeneratedImage
@@ -63,9 +66,12 @@ internal class ChatRepository(
             }
         }
         val reader = ChatSessionSummaryReader(json, statsCache)
+        // 微信剧情分支会话（tellev_origin=wechat_branch）不进正文会话列表，另走
+        // listWechatBranchSessions 专用查询。
         val summaries = roots.flatMap { root -> sessionFiles(root).mapNotNull { path ->
             runCatching { reader.read(path) }.getOrElse { if (!path.exists()) null else throw it }
-        } }.sortedByDescending { it.lastMessageAtMillis }
+        } }.filter { it.tellevOrigin != TELLEV_ORIGIN_WECHAT_BRANCH }
+            .sortedByDescending { it.lastMessageAtMillis }
         if (characterId == null && groupId == null) statsCache.retainOnly(summaries.map { it.id }.toSet())
         statsCache.flushIfDirty()
         summaries
@@ -84,9 +90,29 @@ internal class ChatRepository(
             // 并发删除的会话直接跳过；仍然存在但损坏的会话照旧如实失败。
             if (!path.exists()) null
             else runCatching { readJsonlChat(path) }.getOrElse { if (!path.exists()) null else throw it }
-        } }.sortedByDescending { session -> session.messages.lastOrNull()?.createdAtMillis ?: 0L }
+        } }.filter { !isWechatBranchSession(it) }
+            .sortedByDescending { session -> session.messages.lastOrNull()?.createdAtMillis ?: 0L }
     }
 
+    /** 微信剧情分支专用查询：扫全部会话文件只收 tellev_origin=wechat_branch 的分支。 */
+    suspend fun listWechatBranchSessions(baseSessionId: String?): List<ChatSession> = withContext(Dispatchers.IO) {
+        val roots = listOf(layout.chats, layout.groupChats)
+        roots.flatMap { root -> sessionFiles(root).mapNotNull { path ->
+            if (!path.exists()) null
+            else runCatching { readJsonlChat(path) }.getOrElse { if (!path.exists()) null else throw it }
+        } }.filter { session ->
+            if (!isWechatBranchSession(session)) return@filter false
+            if (baseSessionId == null) return@filter true
+            val meta = session.metadata[TELLEV_BRANCH_META_KEY] as? JsonObject
+            (meta?.get("baseSessionId") as? JsonPrimitive)?.contentOrNull == baseSessionId
+        }.sortedByDescending { session ->
+            val meta = session.metadata[TELLEV_BRANCH_META_KEY] as? JsonObject
+            (meta?.get("createdAtMillis") as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+        }
+    }
+
+    private fun isWechatBranchSession(session: ChatSession): Boolean =
+        (session.metadata[TELLEV_ORIGIN_KEY] as? JsonPrimitive)?.contentOrNull == TELLEV_ORIGIN_WECHAT_BRANCH
     /**
      * Session files under [root]: its own `*.jsonl` and those in its direct subdirectories.
      * Character sessions live in `chats/<characterId>/`, so listing `chats/` without a filter

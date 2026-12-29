@@ -8,9 +8,9 @@ import app.tellev.core.extension.MutableExternalChatWritePort
 import app.tellev.core.extension.RuntimeToken
 import app.tellev.core.extension.StEventCatalog
 import app.tellev.core.i18n.S
-import app.tellev.core.i18n.UiStrings
 import app.tellev.core.media.MediaGenSettingsStore
 import app.tellev.core.media.MediaGenerationStore
+import app.tellev.core.i18n.UiStrings
 import app.tellev.core.memory.MemoryMode
 import app.tellev.core.memory.MemoryService
 import app.tellev.core.model.Attachment
@@ -30,6 +30,8 @@ import app.tellev.core.provider.ProviderRegistry
 import app.tellev.core.security.SecretStore
 import app.tellev.core.storage.GeneratedImageStore
 import app.tellev.core.storage.StDataStore
+import app.tellev.core.wechat.dismissWechatBranchBanner
+import app.tellev.core.wechat.wechatBranchStatus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,9 +68,101 @@ class ChatViewModel(
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
     /**
-     * Legacy embedder callback. The Android app publishes CHAT_SESSION_DELETED through the hub.
+     * Called once a chat session has been deleted, for data another module keeps per session
+     * (the WeChat phone). Set by the root; it must not throw.
      */
     var onSessionDeleted: (suspend (String) -> Unit)? = null
+
+    /**
+     * 微信侧时间写回：把 [messageId] 楼层的正文原样替换成 [newContent]，同步写进当前
+     * swipe，返回更新后的会话。走 [ChatSessionRuntime.persistSessionMutation] 的存储纪律，
+     * 但不做 [ChatMessageActions.editMessage] 那套正则/宏重跑——那会对整层正文二次处理。
+     * 返回 null 的三种情况：会话不是当前打开的这个（微信绑定的就是当前会话，正常不会
+     * 发生）、楼层已不在、或正文正在生成（流式落盘和这个写回会抢同一层）。
+     */
+    suspend fun rewriteFloorText(
+        sessionId: String,
+        messageId: String,
+        newContent: String,
+    ): ChatSession? {
+        val state = _uiState.value
+        if (state.isGenerating) return null
+        val base = state.currentSession?.takeIf { it.id == sessionId } ?: return null
+        val index = base.messages.indexOfFirst { it.id == messageId }
+        if (index < 0) return null
+        val original = base.messages[index]
+        // The tag rides the selected swipe: the floor's visible text is what carries the
+        // time; other swipes keep theirs (a swipe without the tag just dates nothing).
+        val swipes = original.swipes.ifEmpty { listOf(original.content) }.toMutableList()
+        val swipeIndex = original.swipeIndex.coerceIn(0, swipes.lastIndex)
+        swipes[swipeIndex] = newContent
+        val updated = base.copy(
+            messages = base.messages.toMutableList().also {
+                it[index] = original.copy(content = newContent, swipes = swipes.toList(), swipeIndex = swipeIndex)
+            },
+        )
+        return runCatching {
+            sessionRuntime.persistSessionMutation(base, updated) { upd ->
+                _uiState.update {
+                    if (it.currentSession?.id == upd.id) it.copy(currentSession = upd, messages = upd.messages) else it
+                }
+            }
+            updated
+        }.getOrNull()
+    }
+
+    /**
+     * 向指定主线会话末尾追加一条楼层（微信剧情分支融入旁白楼用）：会话正打开时走
+     * [ChatSessionRuntime.persistSessionMutation] 同步刷新 state（防旧 state 覆盖），未打开
+     * 时读盘 + 三方合并提交。主线正在生成且正是该会话时拒绝（返回 null）。
+     */
+    suspend fun appendFloorToSession(sessionId: String, message: ChatMessage): ChatSession? {
+        val state = _uiState.value
+        if (state.isGenerating && state.currentSession?.id == sessionId) return null
+        return runCatching {
+            val current = state.currentSession?.takeIf { it.id == sessionId }
+            if (current != null) {
+                if (current.messages.any { it.id == message.id }) return@runCatching current
+                val updated = current.copy(messages = current.messages + message)
+                sessionRuntime.persistSessionMutation(current, updated) { upd ->
+                    _uiState.update {
+                        if (it.currentSession?.id == upd.id) it.copy(currentSession = upd, messages = upd.messages) else it
+                    }
+                }
+                _uiState.value.currentSession ?: updated
+            } else {
+                val base = dataStore.readChatSession(sessionId)
+                if (base.messages.any { it.id == message.id }) return@runCatching base
+                dataStore.commitChatMutation(base, base.copy(messages = base.messages + message))
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * 从指定主线会话删除一条楼层（撤销分支合并用）。楼层已不在时视作成功（返回当前会话）；
+     * 主线正在生成且正是该会话时拒绝（返回 null）。
+     */
+    suspend fun removeFloorFromSession(sessionId: String, messageId: String): ChatSession? {
+        val state = _uiState.value
+        if (state.isGenerating && state.currentSession?.id == sessionId) return null
+        return runCatching {
+            val current = state.currentSession?.takeIf { it.id == sessionId }
+            if (current != null) {
+                if (current.messages.none { it.id == messageId }) return@runCatching current
+                val updated = current.copy(messages = current.messages.filterNot { it.id == messageId })
+                sessionRuntime.persistSessionMutation(current, updated) { upd ->
+                    _uiState.update {
+                        if (it.currentSession?.id == upd.id) it.copy(currentSession = upd, messages = upd.messages) else it
+                    }
+                }
+                _uiState.value.currentSession ?: updated
+            } else {
+                val base = dataStore.readChatSession(sessionId)
+                if (base.messages.none { it.id == messageId }) return@runCatching base
+                dataStore.commitChatMutation(base, base.copy(messages = base.messages.filterNot { it.id == messageId }))
+            }
+        }.getOrNull()
+    }
 
     private val sessionRuntime = ChatSessionRuntime(
         dataStore = dataStore,
@@ -191,6 +285,40 @@ class ChatViewModel(
 
     internal suspend fun detachLibraryRecords(records: List<app.tellev.core.media.MediaRecord>) =
         mediaCoordinator.detachLibraryRecords(records)
+
+    fun deleteMediaRecords(records: List<app.tellev.core.media.MediaRecord>) =
+        mediaCoordinator.deleteMedia(records)
+
+    // ── 微信剧情分支状态（正文注入静音提示，2026-12-27）：当前会话的分支清单 ──
+    private val _wechatBranches = MutableStateFlow<List<app.tellev.core.wechat.WxBranchStatus>>(emptyList())
+
+    /** 当前会话的剧情分支状态；未合并分支会让对应主角的微信聊天在正文注入里静音。 */
+    val wechatBranches: StateFlow<List<app.tellev.core.wechat.WxBranchStatus>> = _wechatBranches
+
+    /** 重读当前会话的剧情分支状态（进正文页 / 退出微信层 / 切会话时调用）。 */
+    fun refreshWechatBranches() {
+        val sessionId = _uiState.value.currentSession?.id
+        if (sessionId == null) {
+            _wechatBranches.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            val branches = runCatching { dataStore.listWechatBranchSessions(sessionId) }.getOrDefault(emptyList())
+            if (_uiState.value.currentSession?.id != sessionId) return@launch
+            _wechatBranches.value = branches.mapNotNull { it.wechatBranchStatus() }
+        }
+    }
+
+    /**
+     * 「分支进行中」横幅点 × 关闭（2026-12-28，记住关闭）：落进该分支元数据
+     * （[dismissWechatBranchBanner]），正文横幅与微信窗口共用一份；调用方负责推进
+     * `wechatBranchRevision` 让两处重查。分支清单（状态弹窗 / 列表页）不受影响。
+     */
+    fun dismissBranchBanner(branchId: String) {
+        viewModelScope.launch {
+            runCatching { dismissWechatBranchBanner(dataStore, branchId) }
+        }
+    }
 
     private val generationCoordinator = ChatGenerationCoordinator(
         dataStore, providerRegistry, promptEngine, extensionHost, sessionRuntime, runtimeResolver, memoryService,

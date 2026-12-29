@@ -5,13 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.tellev.core.plugin.PluginPermission
-import app.tellev.core.plugin.capabilities.clockTargetVersion
 import app.tellev.core.plugin.PluginPlatformConstants.Services
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import app.tellev.feature.wechat.feed.WxFeedModule
+import app.tellev.feature.wechat.greeting.WxGreetingModule
+import app.tellev.feature.wechat.map.WxMapModule
+import app.tellev.feature.wechat.nearby.WxNearbyModule
 import app.tellev.core.security.SecretStore
 import app.tellev.core.tts.TtsAudioPlayer
 import app.tellev.core.tts.TtsPlayPhase
@@ -19,16 +22,23 @@ import app.tellev.core.tts.TtsRuntime
 import app.tellev.core.tts.TtsTextCleaner
 import app.tellev.core.storage.StDataStore
 import app.tellev.core.model.ChatMessage
+import app.tellev.core.media.MediaGenerationStore
+import app.tellev.core.media.MediaRecord
 import app.tellev.core.model.MessageRole
 import app.tellev.core.wechat.WechatComms
 import app.tellev.core.wechat.WechatMediaFiles
+import app.tellev.core.wechat.WechatContactInherit
+import app.tellev.core.wechat.WechatDataCleanup
+import app.tellev.core.wechat.WechatMediaLibrary
 import app.tellev.core.wechat.WechatMomentsOps
 import app.tellev.core.wechat.WechatProxySendOps
 import app.tellev.core.wechat.WechatRelationshipOps
 import app.tellev.core.wechat.WechatWalletOps
-import app.tellev.core.wechat.WalletTransaction
 import app.tellev.core.wechat.WxRelationship
 import app.tellev.core.wechat.WechatSessionSettings
+import app.tellev.core.wechat.WechatStoryBridge
+import app.tellev.core.wechat.WX_TIME_UNSYNCED
+import app.tellev.core.wechat.wxTimeKnown
 import app.tellev.core.wechat.WxCallProps
 import app.tellev.core.wechat.WX_CALL_ACT_CAM_FRONT
 import app.tellev.core.wechat.WX_CALL_ACT_CAM_REAR
@@ -46,6 +56,9 @@ import app.tellev.core.wechat.WX_MSG_TRANSFER
 import app.tellev.core.wechat.WX_MSG_VIDEO
 import app.tellev.core.wechat.WX_MSG_VOICE
 import app.tellev.core.wechat.WechatPromptKit
+import app.tellev.core.wechat.WX_ACTION_ACCEPTED
+import app.tellev.core.wechat.WX_ACTION_CLAIMED
+import app.tellev.core.wechat.WX_ACTION_RETURNED
 import app.tellev.core.wechat.WX_MEDIA_GENERATING
 import app.tellev.core.wechat.WX_MEDIA_PENDING
 import app.tellev.core.wechat.WX_MSG_SYSTEM
@@ -67,7 +80,10 @@ import app.tellev.core.wechat.WxVideoCall
 import app.tellev.core.wechat.WX_REL_AUTO_FLOORS
 import app.tellev.core.wechat.WX_REL_TRIGGER_AUTO
 import app.tellev.core.wechat.WX_REL_TRIGGER_MANUAL
+import app.tellev.core.wechat.WechatActivityOps
 import app.tellev.core.wechat.WechatData
+import app.tellev.core.wechat.WechatLocationOps
+import app.tellev.core.wechat.WxPlace
 import app.tellev.core.wechat.personaDiffersFromPhone
 import app.tellev.core.wechat.withPersonaCopied
 import app.tellev.core.wechat.withoutEmptyStoryFilter
@@ -107,11 +123,15 @@ import java.util.UUID
  * active chat session so personas/story context follow whichever story the user is playing.
  */
 class WechatViewModel(
-    private val dataStore: StDataStore,
-    private val comms: WechatComms,
-    private val settingsStore: WechatSettingsStore,
-    private val store: WechatStore,
+    // WxModuleHost 的依赖放宽可见性（设计纪要 §18.2）：扩展模块（地图 / 附近的人等）经
+    // 宿主接口取用，不新增构造参数。
+    override val dataStore: StDataStore,
+    override val comms: WechatComms,
+    override val settingsStore: WechatSettingsStore,
+    override val store: WechatStore,
     private val secretStore: SecretStore,
+    /** Tells the story chat about this phone; null where the story bridge is not wired. */
+    override val storyBridge: WechatStoryBridge? = null,
     /** The story's world-book token budget right now (null = unknown), for the injection size note. */
     val storyWorldInfoBudget: () -> Int? = { null },
     /**
@@ -125,7 +145,7 @@ class WechatViewModel(
     /** TTS 播放器：联系人开了「生成完自动播放」时，自动生成的语音合成完成自动播一次。 */
     private val ttsPlayer: TtsAudioPlayer? = null,
     private val may: (PluginPermission) -> Boolean = { true },
-) : ViewModel() {
+) : ViewModel(), WxModuleHost {
 
     // One job tree for the active phone. Already queued media can finish in the original
     // phone, but its callbacks only publish if that phone is still visible.
@@ -145,8 +165,30 @@ class WechatViewModel(
         }
     }
 
+
     private val _data = MutableStateFlow(WechatData())
-    val data: StateFlow<WechatData> = _data
+    override val data: StateFlow<WechatData> = _data
+
+    init {
+        // 模块预设路径回退普通路径时的轻提示（V2 §2.2：不静默）走 error snackbar 通道。
+        comms.fallbackNotice = { message -> _error.value = message }
+        // M1/M2（2026-12-25）：微信侧位置 / 时间变更回写正文最近 AI 楼层（共用一个去抖 Job）。
+        comms.locationWriteBack = { sessionId, changes ->
+            requestFloorWriteBack(sessionId, time = null, changes = changes)
+        }
+        comms.clockWriteBack = { sessionId, millis ->
+            requestFloorWriteBack(sessionId, time = millis, changes = emptyList())
+        }
+        // 微信聊天新追加的待规划地名 → 「规划新地点」横幅（2026-12-29，与正文 / 分支同款）。
+        comms.newPlacesNotice = { names -> announceLocationResults(names, emptyList()) }
+    }
+
+    /** 扩展模块的宿主接线（地图 / 附近的人 / 打招呼 / 同城动态；设计纪要 §18.2）。 */
+    override val scope: CoroutineScope get() = viewModelScope
+    internal val mapModule by lazy { WxMapModule(this) }
+    internal val nearbyModule by lazy { WxNearbyModule(this) }
+    internal val greetingModule by lazy { WxGreetingModule(this) }
+    internal val feedModule by lazy { WxFeedModule(this) }
 
     /**
      * The persona the story conversation has picked (passed in by [bindTo]). The phone does
@@ -157,8 +199,23 @@ class WechatViewModel(
     private val _persona = MutableStateFlow<app.tellev.core.model.Persona?>(null)
     val persona: StateFlow<app.tellev.core.model.Persona?> = _persona
 
-    /** Read one phone document as stored — the user info is the phone's own copy. */
-    private suspend fun readPhone(id: String): WechatData = store.read(id)
+    /** Sessions whose incompatible document was already announced (one hint per session). */
+    private val incompatibleReported: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Read one phone document as stored — the user info is the phone's own copy. A document
+     * that exists but cannot be decoded (older / incompatible schema) reads as an empty phone
+     * and is announced once: the user is told to start a new conversation, never dropped out
+     * of the app. The stored file is kept as is (writes through [updatePhone] abort).
+     */
+    private suspend fun readPhone(id: String): WechatData {
+        val (data, incompatible) = store.readChecked(id)
+        if (incompatible && incompatibleReported.add(id)) {
+            reportError(UiStrings.get(S.wx_error_data_incompatible))
+        }
+        return data
+    }
 
     internal suspend fun refreshPhone(id: String) {
         if (_sessionId.value != id) return
@@ -212,14 +269,12 @@ class WechatViewModel(
         refreshPersonaMismatch()
     }
 
-    private val settingsLock = Mutex()
-    private val settingsLoaded = kotlinx.coroutines.CompletableDeferred<Boolean>()
     private val _settings = MutableStateFlow(WechatSettings())
     val settings: StateFlow<WechatSettings> = _settings
 
     /** Main session the phone is bound to; null only before the async init resolves. */
     private val _sessionId = MutableStateFlow<String?>(null)
-    val sessionId: StateFlow<String?> = _sessionId
+    override val sessionId: StateFlow<String?> = _sessionId
 
     /** Display info of the bound session (title + character name) for the phone header. */
     private val _sessionInfo = MutableStateFlow<SessionInfo?>(null)
@@ -234,6 +289,27 @@ class WechatViewModel(
 
     /** 该聊天是否正在生成（窗口的「对方正在输入…」与计时秒数）。 */
     fun busySince(chatId: String): Long = _busyChats.value[chatId] ?: 0L
+
+    /** 聊天窗口话题卡（chat id → 3 条可点的下一句话）：仅存内存，新一轮回复覆盖。 */
+    private val _chatTopics = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val chatTopics: StateFlow<Map<String, List<String>>> = _chatTopics
+
+    override fun publishChatTopics(chatId: String, topics: List<String>) {
+        _chatTopics.update { if (topics.isEmpty()) it - chatId else it + (chatId to topics) }
+    }
+
+    /**
+     * 用户发出一条消息：只消耗掉与消息文本相同的那张话题卡（2026-12-28：同一轮的四张要能
+     * 逐张点完，不因发了一条就整组清掉）；文本对不上（手打 / 红包等）不动剩下的卡——
+     * 当前轮的卡要到下一轮回复发布新卡时才整体替换。
+     */
+    private fun consumeChatTopic(chatId: String, text: String) {
+        val topics = _chatTopics.value[chatId] ?: return
+        if (text in topics) {
+            val rest = topics - text
+            _chatTopics.update { if (rest.isEmpty()) it - chatId else it + (chatId to rest) }
+        }
+    }
 
     /** 最近一轮成功回复的总耗时（chat id → 秒）：定格耗时条显示用，仅存内存、随进程消失。 */
     private val _replyDurations = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -463,7 +539,6 @@ class WechatViewModel(
     val openMomentsRequest: StateFlow<Int> = _openMomentsRequest
 
     fun requestOpenMoments() {
-        _openChatRequest.value = null
         _openMomentsRequest.value++
     }
 
@@ -479,7 +554,6 @@ class WechatViewModel(
     val openChatRequest: StateFlow<String?> = _openChatRequest
 
     fun requestOpenChat(chatId: String) {
-        _openMomentsRequest.value = 0
         _openChatRequest.value = chatId
     }
 
@@ -509,22 +583,33 @@ class WechatViewModel(
     private val _timeSync = MutableStateFlow(TimeSync(TimeSyncState.UNSYNCED, 0L))
     val timeSync: StateFlow<TimeSync> = _timeSync
 
+    /**
+     * 正文时间落后确认（M6 2026-12-25）：值 =（正文最近楼层时间, 微信时间），null = 不弹。
+     * 每次 syncStory 跑完检查；差 ≥ 1 分钟且用户没对这一对点过「不改」才出。
+     */
+    private val _timeBehindPrompt = MutableStateFlow<Pair<Long, Long>?>(null)
+    val timeBehindPrompt: StateFlow<Pair<Long, Long>?> = _timeBehindPrompt
+
+    /** 用户点过「不改」的那一对（会话内记忆，不进存档）；任一值变了会再弹。 */
+    private var dismissedTimeBehind: Pair<Long, Long>? = null
+
+    /** 正文时间落后确认的最小差（一分钟以内的漂移不算：M2 回写正常时不该有漂移）。 */
+    private val WX_TIME_BEHIND_MIN_GAP_MS = 60_000L
+
     init {
         viewModelScope.launch {
             val loaded = attemptPhoneOperation { settingsStore.loadForEdit() }.getOrElse {
-                settingsLoaded.complete(false)
                 reportError(UiStrings.get(S.wx_error_data_unreadable))
                 return@launch
             }
             _settings.value = loaded
-            settingsLoaded.complete(true)
             migratePresetModePresetToLibrary(loaded)
         }
-        // 总开关重新打开：补读关闭期间正文里新增或变化的楼层（逐层只读一次的记录
-        // 仍在，没读过的层按正常规则导入）。
         viewModelScope.launch {
             settingsStore.changes.collect { current -> _settings.value = current }
         }
+        // 总开关重新打开：补读关闭期间正文里新增或变化的楼层（逐层只读一次的记录
+        // 仍在，没读过的层按正常规则导入）。
         var wasEnabled = enabled.value
         viewModelScope.launch {
             enabled.collect { on ->
@@ -596,6 +681,8 @@ class WechatViewModel(
     private var mirrorSession = false
     private var wantedSession: ChatSession? = null
     private var bindingVersion = 0L
+    /** fork 遗留闸门：至少成功绑定过一次真实会话后，才允许解绑清空（避免启动期空 session 误清）。 */
+    private var boundOnce = false
     private val bindMutex = Mutex()
 
     /**
@@ -609,74 +696,86 @@ class WechatViewModel(
         val changed = wantedSession?.id != session?.id || mirror != mirrorSession
         mirrorSession = mirror
         wantedSession = session
+        // 正文身份在提前返回之前就要更新：同一会话内切换 persona 不经过任何绑定流程。
+        // 换人后微信不实时跟随（用户信息是自有存档），只刷新不一致询问的状态。
         _persona.value = persona
         if (!changed) {
             refreshPersonaMismatch()
             return
         }
-
-        val version = ++bindingVersion
-        resetPhoneTasks()
-        suppressedPersonaId = null
-        _drafts.value = emptyMap()
-        _storyFloorCount.value = 0
-        _openChatRequest.value = null
-        _openMomentsRequest.value = 0
-        lastSession = null
-        _sessionId.value = null
-        _sessionInfo.value = null
-        _data.value = WechatData()
-        _timeSync.value = TimeSync(TimeSyncState.UNSYNCED, 0L)
-        _openChatId.value = null
-        pendingReveals.clear()
-        _notice.value = null
-        _globalNotices.value = emptyList()
-        _pendingDialog.value = null
-        _error.value = null
-        _skippedNotice.value = null
         refreshPersonaMismatch()
-        if (session == null) return
-
+        // 换会话/换人：草稿与「要打开哪个聊天」是会话内的临时 UI 状态，不能带到下一个会话。
+        // 上游 2.0 在 bindTo 里同步清；合并时这两行被 fork 版漏掉，切会话后旧草稿/旧打开请求会残留。
+        // 必须同步清（不能放进下面的协程）：调用方常在 bindTo 后立刻读状态。
+        _drafts.value = emptyMap()
+        _openChatRequest.value = null
+        if (session == null) {
+            if (!boundOnce && _sessionId.value == null) return
+            viewModelScope.launch {
+                bindMutex.withLock {
+                    // A real session may have been picked while this unbind was queued.
+                    if (wantedSession != null) return@withLock
+                    abandonCallState()
+                    _sessionId.value = null
+                    _sessionInfo.value = null
+                    _data.value = WechatData()
+                    _mediaStory.value = MediaStoryAlbum()
+                    storyBridge?.sessionId = null
+                    lastSession = null
+                    clearFloorWriteBack()
+                    announcedLocationUnresolved.clear()
+                    _timeBehindPrompt.value = null
+                    dismissedTimeBehind = null
+                }
+            }
+            return
+        }
+        val id = session.id
+        if (boundOnce && _sessionId.value == id) return
         viewModelScope.launch {
             bindMutex.withLock {
-                if (version != bindingVersion) return@withLock
-                val targetId = session.id.ifBlank { DEFAULT_SESSION_ID }
-                if (!mirror) {
+                // Sessions can be switched quickly one after the other: only the last ask counts.
+                val target = wantedSession ?: return@withLock
+                val targetId = target.id.ifBlank { DEFAULT_SESSION_ID }
+                val version = ++bindingVersion
+                if (boundOnce && _sessionId.value == targetId) return@withLock
+                // A phone that lived under the unbound pseudo session moves to the first real
+                // conversation once, so it does not look lost; one that was trashed comes back.
+                // 镜像手机（插件面板开的第二块屏）只读不写：不认领 legacy、不从回收站恢复。
+                if (!mirrorSession) {
                     store.adoptLegacyDefault(targetId)
                     store.restoreFromTrash(targetId)
                 }
-                val phone = readPhone(targetId)
-                if (version != bindingVersion) return@withLock
-                val target = wantedSession ?: return@withLock
                 _sessionInfo.value = SessionInfo(
                     sessionId = targetId,
                     title = target.title,
                     characterId = target.characterId,
                     createdAtMillis = target.messages.firstOrNull()?.createdAtMillis ?: 0L,
                 )
+                abandonCallState()
                 _sessionId.value = targetId
-                _data.value = phone
+                _mediaStory.value = MediaStoryAlbum()
                 // 进程在通话中被杀的兜底（§1.5 视频通话设计文档）：挂断回执没写过、通话内容
                 // 在私聊列表被过滤——读档时把从未正常结束的通话收尾落「通话时长」记录行，
                 // 快照入口由此恢复（红点背后的话也就点得进去了）。
-                if (mirror) {
-                    refreshPersonaMismatch()
-                    lastSession = target
-                    updateTimeSync(target.messages)
-                    return@withLock
-                }
-                if (phone.videoCalls.any { it.endedAtMillis == 0L } && ownsNativeCalls()) {
-                    updatePhone { WechatReplyAssembler.closeStaleCalls(it) { sec ->
+                val loaded = readPhone(targetId)
+                if (!updatePhone { WechatReplyAssembler.closeStaleCalls(it) { sec ->
                         UiStrings.get(S.wx_call_duration, WechatPromptKit.callClock(sec * 1000L))
                     } }
-                    if (version != bindingVersion) return@withLock
+                ) {
+                    _data.value = loaded
                 }
                 refreshPersonaMismatch()
+                boundOnce = true
+                storyBridge?.sessionId = targetId
                 lastSession = target
+                clearFloorWriteBack()
+                announcedLocationUnresolved.clear()
+                _timeBehindPrompt.value = null
+                dismissedTimeBehind = null
                 initializeSessionSettings(target)
-                if (version != bindingVersion) return@withLock
                 collectOrphanPhones()
-                if (version == bindingVersion) lastSession?.let { syncStory(targetId, it.messages, version) }
+                syncStory(targetId, target.messages, version)
             }
         }
     }
@@ -689,12 +788,10 @@ class WechatViewModel(
      * conversation does not inherit it.
      */
     private suspend fun initializeSessionSettings(session: ChatSession) {
-        if (!settingsLoaded.await() || _sessionId.value != session.id) return
         val own = _data.value.sessionSettings
         if (own == null) {
             val initial = (previousConversationSettings(session) ?: takeLegacySessionSettings() ?: WechatSessionSettings())
                 .withoutEmptyStoryFilter()
-            if (_sessionId.value != session.id) return
             updatePhone { current -> if (current.sessionSettings != null) current else current.copy(sessionSettings = initial) }
             return
         }
@@ -718,7 +815,6 @@ class WechatViewModel(
     }
 
     private suspend fun takeLegacySessionSettings(): WechatSessionSettings? {
-        if (!settingsLoaded.await()) return null
         val settings = _settings.value
         if (settings.legacySessionSettingsMigrated) return null
         val next = settings.copy(legacySessionSettingsMigrated = true)
@@ -822,7 +918,91 @@ class WechatViewModel(
         // The clock's state follows the story even when nothing else moved: an edit that only
         // added or removed a time tag still changes what the banners must say.
         updateTimeSync(messages)
+        refreshTimeBehindPrompt()
         maybeAutoAnalyze(_storyFloorCount.value)
+    }
+
+    /**
+     * 剧情分支窗口的楼层变了（生成 / 编辑 / 删除 / 合并 / 打开）：把分支 story 里的
+     * `<location>` 声明落到本会话手机的地图（2026-12-28）。分支是另一条时间线，这里只动
+     * 位置与地名词典——不导入微信块、不推进时钟。2026-12-28 二期：带白名单（主角 / 群成员
+     * + 我，由分支控制器按分支元数据推导），名单外的人不落、不提示；[messages] 只含锚点后
+     * 的自生楼层，前缀快照里的旧声明不再被重扫。地图 / 附近页 / 档案面板都读同一份
+     * [_data]，落地后立即刷新；新生地名同样点亮「发现」红点并给横幅提示。
+     */
+    fun onBranchStoryFloors(
+        baseSessionId: String,
+        messages: List<ChatMessage>,
+        allowedContactIds: Set<String>,
+        allowedNearbyIds: Set<String>,
+    ) {
+        if (!enabled.value) return
+        viewModelScope.launch {
+            // 手机已绑定到别的正文会话：分支不属于它，不落。
+            val id = _sessionId.value ?: return@launch
+            if (baseSessionId.isNotBlank() && baseSessionId != id) return@launch
+            val result = comms.applyBranchStoryLocations(id, messages, allowedContactIds, allowedNearbyIds)
+                ?: return@launch
+            _data.value = result.data
+            announceLocationResults(result.addedPlaces, result.unresolvedNames)
+        }
+    }
+
+    /** 本会话里已经提示过「没认出」的名字：每轮同步都会重扫全部楼层，同一名字只吵一次。 */
+    private val announcedLocationUnresolved = HashSet<String>()
+
+    /**
+     * 正文 / 分支 `<location>` 的两类提示（2026-12-28，走微信顶部横幅队列）：
+     *  - 新地点：正文提到地名词典里没有的地方 → 提醒去地图「规划新地点」（红点 / 菜单项之外
+     *    再多一次显式提示）；
+     *  - 没认出：格式完整但名字对不上任何联系人或附近人的行 → 告诉用户这行为什么没生效，
+     *    以前是静默丢弃。
+     */
+    private fun announceLocationResults(addedPlaces: List<String>, unresolvedNames: List<String>) {
+        val freshPlaces = addedPlaces.filter { it.isNotBlank() }.distinct()
+        if (freshPlaces.isNotEmpty()) {
+            enqueueGlobalNotice(
+                LOCATION_NOTICE_KEY, null,
+                UiStrings.get(S.wx_map_title),
+                UiStrings.get(S.wx_location_notice_new, freshPlaces.take(3).joinToString("、")),
+            )
+        }
+        val freshUnresolved = unresolvedNames.filter { it.isNotBlank() && announcedLocationUnresolved.add(it) }
+        if (freshUnresolved.isNotEmpty()) {
+            enqueueGlobalNotice(
+                LOCATION_UNRESOLVED_NOTICE_KEY, null,
+                UiStrings.get(S.wx_map_title),
+                UiStrings.get(S.wx_location_notice_unresolved, freshUnresolved.take(3).joinToString("、")),
+            )
+        }
+    }
+
+    /** 按当前存档刷新「正文时间落后」提示（M6）：storyTime > 0、落后 ≥ 1 分钟、且不是点过不改的那一对。 */
+    private fun refreshTimeBehindPrompt() {
+        val data = _data.value
+        val story = data.storyTimeMillis
+        val now = data.nowMillis
+        val pair = story to now
+        _timeBehindPrompt.value =
+            if (wxTimeKnown(now) && wxTimeKnown(story) && now - story >= WX_TIME_BEHIND_MIN_GAP_MS && pair != dismissedTimeBehind) pair else null
+    }
+
+    /**
+     * 正文时间落后弹窗点「以微信时间为准」：写回正文最近 AI 楼层（现有 writeTimeTag：
+     * 失败报 wx_time_write_failed + 触发重同步）并清提示；时钟本来就是 nowMillis，不用再 set。
+     */
+    fun acceptTimeBehind() {
+        val shownNow = _timeBehindPrompt.value?.second ?: return
+        _timeBehindPrompt.value = null
+        viewModelScope.launch {
+            writeTimeTag(_data.value.nowMillis.takeIf { wxTimeKnown(it) } ?: shownNow)
+        }
+    }
+
+    /** 正文时间落后弹窗点「不改」：记住这一对不再问，清提示；之后仍可从时间横幅手动处理。 */
+    fun dismissTimeBehind() {
+        dismissedTimeBehind = _timeBehindPrompt.value ?: return
+        _timeBehindPrompt.value = null
     }
 
     /** The notice for skipped moments lines, naming what each one was (up to a few). */
@@ -861,7 +1041,7 @@ class WechatViewModel(
         val data = _data.value
         val scan = WechatReplyAssembler.scanStoryTime(messages)
         _timeSync.value = when {
-            !data.timeSynced -> TimeSync(TimeSyncState.UNSYNCED, 0L)
+            !data.timeSynced -> TimeSync(TimeSyncState.UNSYNCED, WX_TIME_UNSYNCED)
             // 时间规则本来就是三个标签取最大：wechat/moments 块单独给了时间也算同步，
             // 不再弹「推定」横幅；最新一层三层都没有才提示（STALE）。
             scan.latestFloorHasTag || scan.latestFloorInferred -> TimeSync(TimeSyncState.SYNCED, data.nowMillis)
@@ -878,23 +1058,21 @@ class WechatViewModel(
      * keeps the old clock-only behavior.
      */
     fun setTimeManually(millis: Long) {
-        if (millis <= 0L) return
-        val id = _sessionId.value ?: return
-        val target = lastSession?.messages?.let(WechatReplyAssembler::timeTargetFloor)
-        phoneScope.launch {
-            attemptPhoneOperation { applyTime(id, millis, target) }.onFailure {
-                if (_sessionId.value == id) reportError(UiStrings.get(S.wx_time_write_failed))
+        if (!wxTimeKnown(millis)) return
+        viewModelScope.launch {
+            if (updatePhone { it.copy(nowMillis = millis) }) {
+                lastSession?.let { updateTimeSync(it.messages) }
             }
+            writeTimeTag(millis)
         }
     }
 
-    private suspend fun applyTime(id: String, millis: Long, target: ChatMessage?) {
-        val version = withContext(Dispatchers.Default) { clockTargetVersion(target) }
-        val ok = moduleClient.setClock(id, millis, may(PluginPermission.CHAT_WRITE), version)
-        if (!ok) reportError(UiStrings.get(S.wx_time_write_failed))
-        refreshPhone(id)
-        lastSession?.takeIf { it.id == id }?.let { updateTimeSync(it.messages) }
-    }
+    /**
+     * 由宿主注入：把正文某层的文本原样替换（[ChatViewModel.rewriteFloorText]，不重跑
+     * 正则/宏），返回更新后的会话；null = 写回被拒（会话不匹配 / 正在生成）。
+     * 时间写回正文的唯一通道。
+     */
+    var storyFloorRewriter: (suspend (sessionId: String, messageId: String, newContent: String) -> ChatSession?)? = null
 
     /** 「AI生成时间」跑着：横幅的按钮位换转圈，重复点击被挡。 */
     private val _aiTimeBusy = MutableStateFlow(false)
@@ -908,16 +1086,18 @@ class WechatViewModel(
     fun inferTime() {
         if (_aiTimeBusy.value) return
         val id = _sessionId.value ?: return
-        phoneScope.launch {
+        viewModelScope.launch {
             _aiTimeBusy.value = true
             try {
-                val target = lastSession?.messages?.let(WechatReplyAssembler::timeTargetFloor)
-                val result = moduleClient.inferClock(id)
+                val result = comms.inferStoryTime(id, _data.value)
                 val millis = result.millis ?: run {
                     reportError(UiStrings.get(S.wx_time_ai_failed, failureDetail(result)))
                     return@launch
                 }
-                applyTime(id, millis, target)
+                updatePhone { it.copy(nowMillis = millis) }
+                writeTimeTag(millis)
+                _data.value = readPhone(id)
+                lastSession?.let { updateTimeSync(it.messages) }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -938,6 +1118,104 @@ class WechatViewModel(
         else -> result.reason.orEmpty()
     }
 
+    /**
+     * 两条时间路径的共用落点：把时间标签写回正文最近一个 AI 楼层（跳过末尾的用户楼层；
+     * 只有开场白时落在开场白上），写回成功即重读故事——导入记录按楼层时间失效，微信里
+     * 这层带来的消息撤回并按新时间重导。没有 AI 楼层（无可写目标）或写回通道不在时
+     * 什么都不做：时钟已在调用方先行设置。
+     */
+    private suspend fun writeTimeTag(millis: Long) {
+        val session = lastSession ?: return
+        val target = WechatReplyAssembler.timeTargetFloor(session.messages) ?: return
+        val rewriter = storyFloorRewriter ?: return
+        val content = WechatReplyParser.floorWithTimeTag(target.content, millis)
+        val updated = rewriter(session.id, target.id, content) ?: run {
+            reportError(UiStrings.get(S.wx_time_write_failed))
+            return
+        }
+        if (updated.id == session.id) {
+            onStoryChanged(updated)
+        }
+    }
+
+    // ----------------------------------------------------------------------
+    // M1/M2 微信 → 正文回写（2026-12-25）：位置行 + 时间标签，800ms 去抖合并
+    // ----------------------------------------------------------------------
+
+    /** 回写防抖：800ms 内的位置 / 时间变更合并成一次楼层改写。 */
+    private val WRITE_BACK_DEBOUNCE_MILLIS = 800L
+
+    private var writeBackJob: Job? = null
+    private var writeBackSessionId: String? = null
+
+    /** 待写时间（true = 有；真正写时改读 [_data].nowMillis，更新的赢）。 */
+    private var pendingTimeWrite = false
+
+    /** 待写位置变更（contactId → 变更；同一个人后者覆盖）。 */
+    private val pendingLocationChanges = LinkedHashMap<String, WechatLocationOps.FloorLocationChange>()
+
+    /**
+     * 收下一次回写请求并重置 800ms 去抖：位置变更累加（同一个人后者覆盖），时间只记
+     * 「有」——到时读 [_data].nowMillis。会话变了先丢弃旧请求的待写内容。
+     */
+    private fun requestFloorWriteBack(
+        sessionId: String,
+        time: Long?,
+        changes: List<WechatLocationOps.FloorLocationChange>,
+    ) {
+        if (writeBackSessionId != sessionId) {
+            writeBackJob?.cancel()
+            pendingTimeWrite = false
+            pendingLocationChanges.clear()
+            writeBackSessionId = sessionId
+        }
+        if (time != null) pendingTimeWrite = true
+        for (change in changes) pendingLocationChanges[change.contactId] = change
+        if (!pendingTimeWrite && pendingLocationChanges.isEmpty()) return
+        writeBackJob?.cancel()
+        writeBackJob = viewModelScope.launch {
+            delay(WRITE_BACK_DEBOUNCE_MILLIS)
+            flushFloorWriteBack(sessionId)
+        }
+    }
+
+    /** 清掉待写态并取消去抖 Job（切会话 / 解绑时）。 */
+    private fun clearFloorWriteBack() {
+        writeBackJob?.cancel()
+        writeBackJob = null
+        writeBackSessionId = null
+        pendingTimeWrite = false
+        pendingLocationChanges.clear()
+    }
+
+    /**
+     * 去抖到期后真正改写楼层（与手动时间那两条路径不同：静默，不报错不重试）：
+     * 先换位置行（M1），再换时间标签（M2，仅当有待写时间且时钟已同步、最新楼层时间还没
+     * 等于手机时钟）；内容与目标楼层一样就不写；rewriter 返回 null（正文在生成 / 会话
+     * 不匹配）静默放弃。写回成功即 onStoryChanged（现有逻辑会再同步一次）。
+     */
+    private suspend fun flushFloorWriteBack(sessionId: String) {
+        val changes = pendingLocationChanges.values.toList()
+        val wantsTime = pendingTimeWrite
+        pendingLocationChanges.clear()
+        pendingTimeWrite = false
+        if (_sessionId.value != null && _sessionId.value != sessionId) return
+        val session = lastSession ?: return
+        val target = WechatReplyAssembler.timeTargetFloor(session.messages) ?: return
+        val rewriter = storyFloorRewriter ?: return
+        val data = _data.value
+        var content = target.content
+        if (changes.isNotEmpty()) content = WechatLocationOps.mergeFloorLocationBlock(content, data, changes)
+        if (wantsTime && data.timeSynced && wxTimeKnown(data.nowMillis) &&
+            WechatReplyAssembler.scanStoryTime(session.messages).latestTag != data.nowMillis
+        ) {
+            content = WechatReplyParser.floorWithTimeTag(content, data.nowMillis)
+        }
+        if (content == target.content) return
+        val updated = rewriter(session.id, target.id, content) ?: return
+        if (updated.id == session.id) onStoryChanged(updated)
+    }
+
     /** Dismiss the new-message banner (it also dismisses itself after a while). */
     fun dismissNotice() {
         _notice.value = null
@@ -955,6 +1233,11 @@ class WechatViewModel(
         else -> message.text
     }
 
+    /** The conversation was deleted in the chat tab: its phone goes with it. */
+    fun deletePhone(sessionId: String) {
+        viewModelScope.launch { store.delete(sessionId) }
+    }
+
     fun consumeError() {
         _error.value = null
     }
@@ -964,10 +1247,23 @@ class WechatViewModel(
     }
 
     /** Show one message on the phone's snackbar (errors and short confirmations alike). */
-    fun reportError(message: String?) {
+    override fun reportError(message: String?) {
         if (!message.isNullOrBlank()) _error.value = message
     }
 
+    /**
+     * 附近的人刷新有变化（V6 docs/WECHAT_NEARBY_V6_DESIGN.md §5.7）：全局横幅，
+     * 同 key 合并（计数累加、预览换最新）。空串 = 本轮无变化，不发。
+     * 用户正停在附近的人页时不出**页内**横幅（汇总条已在眼前）——全局宿主照常出。
+     */
+    override fun notifyNearbyRefreshed(preview: String) {
+        if (preview.isBlank()) return
+        enqueueGlobalNotice(
+            NEARBY_REFRESH_NOTICE_KEY, null,
+            UiStrings.get(S.wx_nearby_refresh_notice_title),
+            preview,
+        )
+    }
     /** 把裁好的头像字节写进 user/avatars/，回调返回数据根的相对路径（联系人存它）。 */
     fun saveContactAvatar(contactId: String, bytes: ByteArray, onSaved: (String) -> Unit) {
         phoneScope.launch {
@@ -987,7 +1283,7 @@ class WechatViewModel(
      * [WechatStore.update] on the bound session. A document that cannot be read aborts the
      * write and is reported on the snackbar instead of crashing or overwriting the phone.
      */
-    private suspend fun updatePhone(transform: (WechatData) -> WechatData): Boolean {
+    override suspend fun updatePhone(transform: (WechatData) -> WechatData): Boolean {
         currentCoroutineContext().ensureActive()
         val id = _sessionId.value ?: return false
         val version = bindingVersion
@@ -1000,6 +1296,12 @@ class WechatViewModel(
         if (version != bindingVersion || _sessionId.value != id) return false
         publishPhone(updated)
         return true
+    }
+
+    /** 重读存档并回写页面数据（正式聊天 runReply 收尾那行的提炼；临时会话轮结束 / 配图落地也走它）。 */
+    override suspend fun refreshPhoneData(sessionId: String?) {
+        if (sessionId == null || _sessionId.value == null) return
+        runCatching { readPhone(sessionId) }.getOrNull()?.let { publishPhone(it) }
     }
 
     // ----------------------------------------------------------------------
@@ -1053,6 +1355,23 @@ class WechatViewModel(
      * Open (creating on first use) the single chat with a contact — the entry action from the
      * contact editor's 发消息 button. [onOpened] receives the chat id on the main thread.
      */
+    /**
+     * 打开陌生人临时会话时保证空会话存在（chats 统一后窗口按 chat 渲染；不进主列表、不挂未读）。
+     * 已有会话 / 已转正时原样返回。
+     */
+    fun ensureNearbyChat(personId: String) {
+        if (personId.isBlank()) return
+        viewModelScope.launch {
+            updatePhone { data ->
+                if (app.tellev.core.wechat.NearbyChatStore.view(data, personId) != null) data
+                else app.tellev.core.wechat.NearbyChatStore.put(
+                    data,
+                    app.tellev.core.wechat.WxGreetingChat(personId = personId),
+                )
+            }
+        }
+    }
+
     fun openSingleChat(contactId: String, onOpened: (String) -> Unit) {
         val id = _sessionId.value ?: return
         phoneScope.launch {
@@ -1080,6 +1399,7 @@ class WechatViewModel(
     fun sendMessage(chatId: String, text: String, quote: WxMessage? = null, quoteText: String = quote?.text.orEmpty()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        consumeChatTopic(chatId, trimmed)
         // 视频通话进行中：这个联系人的私聊不能发消息，必须先在通话页挂断。
         if (chatLockedByCall(chatId)) {
             reportError(UiStrings.get(S.wx_call_chat_locked))
@@ -1110,6 +1430,7 @@ class WechatViewModel(
     fun sendVoiceMessage(chatId: String, text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
+        consumeChatTopic(chatId, trimmed)
         if (chatLockedByCall(chatId)) {
             reportError(UiStrings.get(S.wx_call_chat_locked))
             return
@@ -1125,6 +1446,36 @@ class WechatViewModel(
                 current.copy(chats = current.chats.map { chat ->
                     if (chat.id != chatId) chat else chat.copy(messages = chat.messages + message)
                 })
+            }
+        }
+    }
+
+    /**
+     * 「我」发一条位置（＋面板「位置」→ 已规划地点列表，2026-12-29）：落 [定位] 消息。
+     * **不动「我」的位置**（2026-12-29 用户纠正）：微信发定位是分享，不一定「我在这」——
+     * 「我」的位置只由 AI 的 `<location>` 声明分析改变。不触发 AI 回复。
+     * 门控与 [sendMessage] 一致（通话锁 / 时间同步）。
+     */
+    fun sendLocationMessage(chatId: String, place: WxPlace) {
+        if (chatLockedByCall(chatId)) {
+            reportError(UiStrings.get(S.wx_call_chat_locked))
+            return
+        }
+        if (!_data.value.timeSynced) {
+            reportError(UiStrings.get(S.wx_error_time_not_synced))
+            return
+        }
+        viewModelScope.launch {
+            val now = _data.value.nowMillis
+            updatePhone { current ->
+                val message = WechatReplyAssembler.userLocationMessage(
+                    newMessageId(), place.name, place.description, now,
+                )
+                current.copy(
+                    chats = current.chats.map { chat ->
+                        if (chat.id != chatId) chat else chat.copy(messages = chat.messages + message)
+                    },
+                )
             }
         }
     }
@@ -1176,6 +1527,30 @@ class WechatViewModel(
     private val replyJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     /**
+     * 模块（陌生人临时会话等）发起的一轮回复复用同一条忙态 / 计时 / 停止管线：
+     * 已在生成时返回 null。
+     */
+    override fun beginReplyRound(chatId: String): Long? {
+        if (_busyChats.value.containsKey(chatId)) return null
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        _busyChats.update { it + (chatId to startedAt) }
+        return startedAt
+    }
+
+    override fun endReplyRound(chatId: String, startedAt: Long, recordDuration: Boolean) {
+        _busyChats.update { it - chatId }
+        if (recordDuration) {
+            val sec = ((android.os.SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceAtLeast(1)
+            _replyDurations.update { it + (chatId to sec) }
+        }
+    }
+
+    override fun trackReplyJob(chatId: String, job: kotlinx.coroutines.Job) {
+        replyJobs[chatId] = job
+        job.invokeOnCompletion { if (replyJobs[chatId] === job) replyJobs.remove(chatId) }
+    }
+
+    /**
      * 「停止」：取消 [chatId] 这轮在途回复——协程取消经适配器的 callGuard 立即 cancel OkHttp
      * 阻塞读，消息不落地；busy 与耗时条当场解除，可重新点「生成回复」。没有在途回复时是空操作。
      */
@@ -1215,9 +1590,14 @@ class WechatViewModel(
      * that is already pending / generating is left alone.
      */
     fun retryMedia(chatId: String, messageId: String) {
+        val id = _sessionId.value ?: return
         val status = _data.value.chat(chatId)?.messages?.firstOrNull { it.id == messageId }?.mediaStatus
         if (status == WX_MEDIA_GENERATING || status == WX_MEDIA_PENDING) return
-        submit(Services.WECHAT_CHAT, "message.media") { put("chatId", chatId); put("messageId", messageId) }
+        viewModelScope.launch {
+            // comms 落完 GENERATING 就回调重读：转圈先画出来，图出来后再刷一次。
+            val settled = comms.generateMedia(id, chatId, messageId, onStarted = { _data.value = readPhone(id) })
+            if (settled != null) _data.value = settled
+        }
     }
 
     // ----------------------------------------------------------------------
@@ -1256,15 +1636,57 @@ class WechatViewModel(
             reportError(UiStrings.get(S.wx_error_amount_invalid))
             return
         }
+        // 红包/转账不消耗话题卡（文本对不上自然不匹配，当前轮的卡保留）。
         // 视频通话进行中：这个联系人的私聊不能发红包/转账（同文字消息的封锁）。
         if (chatLockedByCall(chatId)) {
             reportError(UiStrings.get(S.wx_call_chat_locked))
             return
         }
-        val action = if (type == WX_MSG_REDPACKET) "redpacket" else "transfer"
-        submit(Services.WECHAT_WALLET, action) {
-            put("chatId", chatId); put("amount", amountText); put("note", note)
-            put("target", targetName); put("count", packetCount)
+        if (!_data.value.timeSynced) {
+            reportError(UiStrings.get(S.wx_error_time_not_synced))
+            return
+        }
+        if (_data.value.wallet == null) {
+            reportError(UiStrings.get(S.wx_error_wallet_not_initialized))
+            return
+        }
+        // 拼手气份数：群聊取用户填的个数（夹在 1 和群人数之间），单聊整份。
+        val group = type == WX_MSG_REDPACKET && _data.value.chats.firstOrNull { it.id == chatId }?.type == WX_CHAT_GROUP
+        val memberCount = _data.value.chats.firstOrNull { it.id == chatId }?.memberIds?.size ?: 1
+        val shareCount = if (group) packetCount.coerceIn(1, memberCount.coerceAtLeast(1)) else 1
+        if (group && cents < shareCount) {
+            reportError(UiStrings.get(S.wx_error_redpacket_split, shareCount))
+            return
+        }
+        val balance = WechatWalletOps.balanceCents(_data.value) ?: 0L
+        if (balance - cents < 0L) {
+            reportError(UiStrings.get(S.wx_error_insufficient, WechatWalletOps.format(balance)))
+            return
+        }
+        viewModelScope.launch {
+            updatePhone { current ->
+                val chat = current.chats.firstOrNull { it.id == chatId } ?: return@updatePhone current
+                // 群聊红包 = 拼手气：份数 = 用户填的个数，发送瞬间系统随机拆好（AI 抢红包时按
+                // 先后依次对应份额，页面在领取前不显示明细）。
+                val shares = if (type == WX_MSG_REDPACKET && chat.type == WX_CHAT_GROUP) {
+                    WechatWalletOps.luckyShares(cents, shareCount)
+                } else {
+                    emptyList()
+                }
+                val message = WxMessage(
+                    id = newMessageId(),
+                    senderId = WX_ME,
+                    type = type,
+                    amount = WechatWalletOps.amountText(cents),
+                    note = note.trim(),
+                    targetName = targetName,
+                    shares = shares,
+                    createdAtMillis = current.nowMillis,
+                )
+                current.copy(chats = current.chats.map {
+                    if (it.id != chatId) it else chat.copy(messages = chat.messages + message)
+                })
+            }
         }
     }
 
@@ -1289,16 +1711,20 @@ class WechatViewModel(
         }
         _composingChats.update { it + chatId }
         _busyChats.update { it + (chatId to android.os.SystemClock.elapsedRealtime()) }
-        phoneScope.launch {
+        viewModelScope.launch {
             try {
-                val result = moduleClient.action(id, Services.WECHAT_PROXY, "send") {
-                    put("chatId", chatId); put("instruction", trimmed)
-                }
-                val dropped = result?.dropReasons().orEmpty()
-                if (dropped.isNotEmpty()) {
-                    val reasons = dropped.map { reason ->
+                val result = comms.composeForMe(
+                    id, chatId, trimmed,
+                    mediaScope = viewModelScope,
+                    onMediaSettled = { if (_sessionId.value == id) _data.value = readPhone(id) },
+                )
+                if (!result.ok) {
+                    reportError(result.error)
+                } else if (result.dropped.isNotEmpty()) {
+                    // 部分行没发出：说清为什么（替对方写 / 金额无效 / 零钱不足），消息照常已发。
+                    val reasons = result.dropped.map { dropped ->
                         UiStrings.get(
-                            when (reason) {
+                            when (dropped.reason) {
                                 WechatProxySendOps.DropReason.NOT_ME -> S.wx_compose_drop_not_me
                                 WechatProxySendOps.DropReason.BAD_AMOUNT -> S.wx_compose_drop_amount
                                 WechatProxySendOps.DropReason.NO_WALLET -> S.wx_compose_drop_no_wallet
@@ -1306,14 +1732,12 @@ class WechatViewModel(
                             },
                         )
                     }.distinct()
-                    _skippedNotice.value = UiStrings.get(S.wx_compose_dropped, dropped.size, reasons.joinToString("、"))
+                    _skippedNotice.value = UiStrings.get(S.wx_compose_dropped, result.dropped.size, reasons.joinToString("、"))
                 }
-                refreshPhone(id)
+                _data.value = readPhone(id)
             } finally {
-                if (isActive) {
-                    _busyChats.update { it - chatId }
-                    _composingChats.update { it - chatId }
-                }
+                _busyChats.update { it - chatId }
+                _composingChats.update { it - chatId }
             }
         }
     }
@@ -1333,14 +1757,12 @@ class WechatViewModel(
             reportError(UiStrings.get(S.wx_error_time_not_synced))
             return
         }
-        phoneScope.launch {
+        viewModelScope.launch {
             _initializingWallet.value = true
-            try {
-                moduleClient.action(id, Services.WECHAT_WALLET, "initialize")
-                refreshPhone(id)
-            } finally {
-                if (isActive) _initializingWallet.value = false
-            }
+            val result = comms.initializeWallet(id)
+            _initializingWallet.value = false
+            if (!result.ok) reportError(result.error)
+            _data.value = readPhone(id)
         }
     }
 
@@ -1348,21 +1770,91 @@ class WechatViewModel(
     fun editWallet(field: WalletField, amountText: String) {
         if (_data.value.wallet == null) return
         // 零钱 / 负债允许改成 0（centsOf 只收正数），其余无效值照常报错。
-        if (WalletTransaction.parseBalance(amountText) == null) {
-            reportError(UiStrings.get(S.wx_error_amount_invalid))
-            return
+        val cents = WechatWalletOps.centsOf(amountText)
+            ?: amountText.trim().takeIf { it.matches(Regex("""[¥￥]?0+(\.0+)?元?""")) }?.let { 0L }
+            ?: run {
+                reportError(UiStrings.get(S.wx_error_amount_invalid))
+                return
+            }
+        viewModelScope.launch {
+            updatePhone { current ->
+                val wallet = current.wallet ?: return@updatePhone current
+                current.copy(
+                    wallet = when (field) {
+                        WalletField.BALANCE -> WechatWalletOps.withEditedBalance(wallet, current, cents)
+                        // 总资产含零钱：改完以「改时的零钱」重锚定，之后零钱增减继续带动总资产。
+                        WalletField.ASSETS -> wallet.copy(
+                            totalAssetsCents = cents,
+                            cashAtInitCents = WechatWalletOps.balanceCents(current) ?: wallet.cashAtInitCents,
+                        )
+                        WalletField.DEBT -> wallet.copy(debtCents = cents)
+                    },
+                )
+            }
         }
-        val key = field.name.lowercase()
-        submit(Services.WECHAT_WALLET, "edit") { put("field", key); put("amount", amountText) }
     }
 
+    /** The user opened a red packet. */
     fun claimRedpacket(chatId: String, messageId: String) {
-        submit(Services.WECHAT_WALLET, "claim") { put("chatId", chatId); put("messageId", messageId) }
+        // 群拼手气（不管谁发）：点一下领下一份，被抢完了只补一条「手慢了」的系统行；
+        // 整额红包（单聊、旧数据）和我发的走原来的整条领取。
+        val message = _data.value.chats.firstOrNull { it.id == chatId }?.messages?.firstOrNull { it.id == messageId }
+        if (message != null && message.senderId != WX_ME &&
+            message.type == WX_MSG_REDPACKET && message.shares.isNotEmpty()
+        ) {
+            viewModelScope.launch {
+                updatePhone { current ->
+                    WechatReplyAssembler.claimByMe(
+                        current, chatId, messageId,
+                        claimedNotice = { sender, cents ->
+                            UiStrings.get(S.wx_sys_redpacket_group_claimed, sender, WechatWalletOps.amountText(cents))
+                        },
+                        missedNotice = { sender -> UiStrings.get(S.wx_sys_redpacket_missed, sender) },
+                        nowMillis = current.nowMillis,
+                    )
+                }
+            }
+        } else {
+            actOnMessage(chatId, messageId, WX_ACTION_CLAIMED)
+        }
     }
 
-    fun answerTransfer(chatId: String, messageId: String, accept: Boolean) {
-        submit(Services.WECHAT_WALLET, "answer") {
-            put("chatId", chatId); put("messageId", messageId); put("accept", accept)
+    /** The user accepted (or returned) a transfer. */
+    fun answerTransfer(chatId: String, messageId: String, accept: Boolean) =
+        actOnMessage(chatId, messageId, if (accept) WX_ACTION_ACCEPTED else WX_ACTION_RETURNED)
+
+    /**
+     * Mark the user's action on a red packet / transfer and leave a system line behind it, so
+     * the bubble shows the outcome and the model — who sees that line in the chat history —
+     * knows it happened.
+     */
+    private fun actOnMessage(chatId: String, messageId: String, action: String) {
+        viewModelScope.launch {
+            // The persisted notice names the user as the phone shows them (inherited persona
+            // name when no nickname is stored) — the transform itself is not suspend.
+            val myName = _data.value.userInfo.nickname
+            updatePhone { current ->
+                val chat = current.chats.firstOrNull { it.id == chatId } ?: return@updatePhone current
+                val message = chat.messages.firstOrNull { it.id == messageId } ?: return@updatePhone current
+                if (message.actionState.isNotEmpty()) return@updatePhone current
+                val sender = if (message.senderId == WX_ME) myName
+                else current.contact(message.senderId)?.displayName() ?: message.senderName
+                val notice = when (action) {
+                    WX_ACTION_CLAIMED -> UiStrings.get(S.wx_sys_redpacket_claimed, sender)
+                    WX_ACTION_ACCEPTED -> UiStrings.get(S.wx_sys_transfer_accepted, sender)
+                    else -> UiStrings.get(S.wx_sys_transfer_returned, sender)
+                }
+                val acted = message.copy(actionState = action)
+                val messages = chat.messages.map { if (it.id == messageId) acted else it } + WxMessage(
+                    id = newMessageId(),
+                    senderId = "",
+                    type = WX_MSG_SYSTEM,
+                    text = notice,
+                    // The notice sits on the story's timeline, not the real one.
+                    createdAtMillis = current.nowMillis,
+                )
+                current.copy(chats = current.chats.map { if (it.id == chatId) chat.copy(messages = messages) else it })
+            }
         }
     }
 
@@ -1460,23 +1952,23 @@ class WechatViewModel(
             // 落地那一刻再看人在不在窗口（点下按钮后可能已经退出）：不在 = 未读 + 横幅。
             // 配图在 viewModelScope 里后台生成：busy 在文字落地时即解除，不等 ComfyUI；
             // 每张图出完刷新一次数据，气泡从占位变图。
-            val action = if (staleIds.isEmpty()) "reply" else "regenerate"
-            val result = moduleClient.action(sessionId, Services.WECHAT_CHAT, action) {
-                put("chatId", chatId)
-                if (staleIds.isNotEmpty()) putJsonArray("staleIds") { staleIds.forEach { add(it) } }
-            }
-            currentCoroutineContext().ensureActive()
-            if (_sessionId.value != sessionId) return
-            if (result != null) {
+            val result = comms.replyToChat(
+                sessionId, chatId,
+                windowOpen = { _openChatId.value == chatId },
+                mediaScope = viewModelScope,
+                onMediaSettled = { if (_sessionId.value == sessionId) _data.value = readPhone(sessionId) },
+            )
+            if (result.ok) {
                 val sec = ((android.os.SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceAtLeast(1)
                 _replyDurations.update { it + (chatId to sec) }
+                // 话题卡开关开着时，回复顺带 3 条下一句（没带 = 清掉旧的）。
+                publishChatTopics(chatId, result.topicCards)
             }
+            if (!result.ok) reportError(result.error)
             val data = readPhone(sessionId)
-            currentCoroutineContext().ensureActive()
-            if (_sessionId.value != sessionId) return
-            publishPhone(data)
-            if (result != null) prefetchNewVoices(data, seenIds, chatId)
-            if (result != null && _openChatId.value != chatId) {
+            _data.value = data
+            if (result.ok) prefetchNewVoices(data, seenIds, chatId)
+            if (result.ok && _openChatId.value != chatId) {
                 val chat = data.chat(chatId)
                 val last = chat?.messages?.lastOrNull()
                 // 只写了 [视频来电] 的一轮没有新消息：别把上一条（用户自己的）当新消息播报，
@@ -1500,7 +1992,8 @@ class WechatViewModel(
         val id = _sessionId.value ?: return
         phoneScope.launch {
             updatePhone { current ->
-                current.copy(chats = current.chats.filterNot { it.id == chatId })
+                // 删的是活动群时活动自动结束（过滤会话 + 清 groupId，一趟完成，不留「进群」死入口）。
+                WechatActivityOps.withChatsRemoved(current, setOf(chatId))
             }
         }
     }
@@ -2503,6 +2996,8 @@ class WechatViewModel(
                     type = WX_CHAT_GROUP,
                     groupName = name,
                     memberIds = memberIds,
+                    // 手动建的群也默认开「AI 帮我想回复」，与活动群一致（2026-12-28）。
+                    topicCards = true,
                 ))
             }
         }
@@ -2602,6 +3097,55 @@ class WechatViewModel(
                 })
             }
         }.isSuccess
+    }
+
+    /**
+     * 落一张生成好的头像：写 avatarPath / avatarOriginalPath（可选顺带写提示词），换下的
+     * 旧头像与旧原图的文件一起删。返回是否写入成功。
+     */
+    private suspend fun applyGeneratedAvatar(
+        sessionId: String,
+        contactId: String,
+        originalPath: String,
+        avatarPath: String,
+        prompt: String? = null,
+    ): Boolean {
+        val previous = runCatching { readPhone(sessionId).contact(contactId) }.getOrNull()
+        val oldAvatar = previous?.avatarPath.orEmpty()
+        val oldOriginal = previous?.avatarOriginalPath.orEmpty()
+        val ok = runCatching {
+            store.update(sessionId) { current ->
+                current.copy(
+                    contacts = current.contacts.map { c ->
+                        if (c.id != contactId) c else c.copy(
+                            avatarPath = avatarPath,
+                            avatarOriginalPath = originalPath,
+                            avatarPrompt = prompt ?: c.avatarPrompt,
+                        )
+                    },
+                    // 转正 / 同名关联 / 借头像的附近档案与联系人共用路径：联系人换新头像时
+                    // 同步跟新，否则旧文件一删，附近页头像就悬空。
+                    nearbyPeople = current.nearbyPeople.map { person ->
+                        val shares = person.promotedContactId == contactId ||
+                            (oldAvatar.isNotBlank() && person.avatarPath == oldAvatar) ||
+                            (oldOriginal.isNotBlank() && person.avatarOriginalPath == oldOriginal)
+                        if (shares) person.copy(
+                            avatarPath = avatarPath,
+                            avatarOriginalPath = originalPath,
+                        ) else person
+                    },
+                )
+            }
+        }.isSuccess
+        if (ok) {
+            deleteAvatarFiles(
+                previous?.let { listOf(it.avatarPath, it.avatarOriginalPath) }.orEmpty().filter {
+                    it.isNotBlank() && it != avatarPath && it != originalPath
+                },
+            )
+            if (_sessionId.value == sessionId) _data.value = readPhone(sessionId)
+        }
+        return ok
     }
 
     /**
@@ -2785,7 +3329,248 @@ class WechatViewModel(
     }
 
     // ----------------------------------------------------------------------
+    // Media library (发现 · 媒体库)
+    // ----------------------------------------------------------------------
 
+    /**
+     * 头像类目的汇总结果：[loading] 是跨会话扫描还在跑；[entries] 当前会话的头像先出现，
+     * 其他同角色卡会话的头像陆续补上。
+     */
+    data class MediaAvatarAlbum(
+        val loading: Boolean = false,
+        val entries: List<WechatMediaLibrary.WxMediaEntry> = emptyList(),
+    )
+
+    private val _mediaAvatars = MutableStateFlow(MediaAvatarAlbum())
+    val mediaAvatars: StateFlow<MediaAvatarAlbum> = _mediaAvatars
+
+    /** 正文「正文」分类：当前正文会话按楼层分组的媒体。 */
+    data class MediaStoryAlbum(
+        val floors: List<WechatMediaLibrary.WxStoryFloor> = emptyList(),
+    )
+
+    private val _mediaStory = MutableStateFlow(MediaStoryAlbum())
+    val mediaStory: StateFlow<MediaStoryAlbum> = _mediaStory
+
+    private val mediaStoryStore by lazy { MediaGenerationStore(dataStore.layout) }
+
+    /**
+     * 正文媒体删除通道：接线到 ChatViewModel.deleteMediaRecords，删除后正文聊天页内存
+     * 里的媒体列表也同步刷新（WechatViewModel 自己负责先把记录和文件删掉）。
+     */
+    var storyMediaDeleter: ((List<MediaRecord>) -> Unit)? = null
+
+    private var mediaAvatarJob: Job? = null
+    private var mediaStoryJob: Job? = null
+
+    /** 重新读取当前正文会话的楼层消息与媒体记录，生成「正文」分类的楼层分组。 */
+    fun refreshStoryMedia() {
+        val sessionId = _sessionId.value ?: return
+        val sessionTitle = _sessionInfo.value?.title.orEmpty()
+        mediaStoryJob?.cancel()
+        mediaStoryJob = viewModelScope.launch {
+            val floors = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val session = runCatching { dataStore.readChatSession(sessionId) }.getOrNull()
+                    ?: return@withContext null
+                val records = runCatching { mediaStoryStore.read(sessionId) }.getOrDefault(emptyList())
+                WechatMediaLibrary.collectStoryFloors(records, session.messages, sessionId, sessionTitle)
+            } ?: return@launch
+            if (_sessionId.value == sessionId) _mediaStory.value = MediaStoryAlbum(floors)
+        }
+    }
+
+    /**
+     * 汇总「该角色卡所有会话」的头像：手机文档按正文会话各存一份，头像文件在继承时
+     * 已复制成各自的副本（见 [WechatContactInherit]），所以要把同角色卡的其他会话
+     * 文档逐个读出来汇总。只收当前存在的文件；已删会话（wechat/.deleted/）不参与。
+     */
+    fun refreshMediaAvatars() {
+        val sessionId = _sessionId.value ?: return
+        val characterId = _sessionInfo.value?.characterId
+        val sessionTitle = _sessionInfo.value?.title.orEmpty()
+        mediaAvatarJob?.cancel()
+        mediaAvatarJob = viewModelScope.launch {
+            _mediaAvatars.value = _mediaAvatars.value.copy(loading = true)
+            val root = dataStore.layout.root.toFile()
+            val out = LinkedHashMap<String, WechatMediaLibrary.WxMediaEntry>()
+            fun addAll(entries: List<WechatMediaLibrary.WxMediaEntry>) {
+                for (entry in entries) {
+                    if (!java.io.File(root, entry.path).isFile) continue
+                    val existing = out[entry.path]
+                    if (existing == null || (!existing.inUse && entry.inUse)) out[entry.path] = entry
+                }
+            }
+            addAll(WechatMediaLibrary.collectAvatars(_data.value, sessionId, sessionTitle))
+            if (!characterId.isNullOrBlank()) {
+                val siblings = runCatching { dataStore.listChatSessionSummaries(characterId) }
+                    .getOrElse { emptyList() }
+                for (summary in siblings) {
+                    if (summary.id.isBlank() || summary.id == sessionId) continue
+                    val document = runCatching { store.read(summary.id) }.getOrNull() ?: continue
+                    // displayTitle 会优先角色名，同角色卡的会话就分不开了；用会话自己的标题。
+                    addAll(
+                        WechatMediaLibrary.collectAvatars(
+                            document,
+                            summary.id,
+                            summary.title.ifBlank { summary.displayTitle },
+                        ),
+                    )
+                    if (_sessionId.value != sessionId) return@launch
+                }
+            }
+            if (_sessionId.value == sessionId) {
+                _mediaAvatars.value = MediaAvatarAlbum(loading = false, entries = out.values.toList())
+            }
+        }
+    }
+
+    /**
+     * 媒体库删除（物理删除）：先把每条引用的来源标成 [WX_MEDIA_DELETED]——
+     * 聊天气泡 / 朋友圈显示「已删除」而不是留下可重试的破图——再确认没有任何手机
+     * 文档还引用这些路径之后，把文件从磁盘删掉。头像条目跨会话时写回它自己的文档。
+     */
+    fun deleteMediaEntries(entries: List<WechatMediaLibrary.WxMediaEntry>) {
+        val boundId = _sessionId.value ?: return
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val storyEntries = entries.filter {
+                it.source == WechatMediaLibrary.SRC_STORY && it.recordId.isNotBlank()
+            }
+            val wechatEntries = entries.filter { it.source != WechatMediaLibrary.SRC_STORY }
+            val bySession = wechatEntries.groupBy { it.sessionId.ifBlank { boundId } }
+            val docs = LinkedHashMap<String, WechatData>()
+            var failed = false
+            for ((sessionId, list) in bySession) {
+                if (sessionId == boundId) {
+                    if (updatePhone { WechatMediaLibrary.detached(it, list) }) docs[sessionId] = _data.value
+                    else failed = true
+                } else {
+                    val updated = runCatching {
+                        store.update(sessionId) { WechatMediaLibrary.detached(it, list) }
+                    }.getOrNull()
+                    if (updated != null) docs[sessionId] = updated
+                    else {
+                        // 引用没清掉就不能碰文件：留着文件是「没删掉」，删了才是数据损坏。
+                        failed = true
+                        reportError(UiStrings.get(S.wx_error_data_unreadable))
+                    }
+                }
+            }
+            if (failed) return@launch
+            val paths = wechatEntries.asSequence()
+                .flatMap { sequenceOf(it.path, it.posterPath) }
+                .filter { it.isNotBlank() && !it.startsWith("builtin:") }
+                .distinct()
+                .toList()
+            val storyBySession = storyEntries.groupBy { it.sessionId.ifBlank { boundId } }
+            val removedStory = mutableListOf<MediaRecord>()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val root = dataStore.layout.root.toFile()
+                for (path in paths) {
+                    if (docs.values.any { WechatMediaLibrary.references(it, path) }) continue
+                    runCatching { java.io.File(root, path).delete() }
+                }
+                for ((sessionId, list) in storyBySession) {
+                    val ids = list.map { it.recordId }.toSet()
+                    val targets = runCatching {
+                        mediaStoryStore.read(sessionId).filter { it.id in ids }
+                    }.getOrDefault(emptyList())
+                    if (targets.isEmpty()) continue
+                    runCatching {
+                        mediaStoryStore.mutateSession(sessionId) { current ->
+                            current.filterNot { it.id in ids }
+                        }
+                    }.onFailure {
+                        failed = true
+                        reportError(UiStrings.get(S.wx_error_data_unreadable))
+                    }
+                    if (failed) return@withContext
+                    for (record in targets) {
+                        sequenceOf(record.relativePath, record.posterPath)
+                            .filter { !it.isNullOrBlank() }
+                            .forEach { rel -> runCatching { java.io.File(root, rel!!).delete() } }
+                    }
+                    removedStory += targets
+                }
+            }
+            if (removedStory.isNotEmpty()) storyMediaDeleter?.invoke(removedStory)
+            refreshMediaAvatars()
+            refreshStoryMedia()
+        }
+    }
+
+    /**
+     * 「清除本对话微信数据」（我 → 数据，2026-12-25 拍板）：身份「我」与档案设置保留，
+     * 其余业务数据清空（口径见 [WechatDataCleanup.cleared]）。
+     *
+     * [deleteMedia] 时顺带物理删除本对话的媒体文件：聊天图 / 通话帧 / 朋友圈配图 /
+     * 联系人（含通话背景）与附近的人头像 / 同城动态配图；正文媒体记录、其他会话引用的
+     * 文件、「我」的头像一律不碰。坏档（解析不出）只覆盖文档、不敢动文件。
+     *
+     * 时钟保留（不算内容），所以清完立刻还能收发；故事里已有的 `<wechat>` 内容会像
+     * 新建对话一样在下一次正文同步时重新导入（这里不主动触发同步）。
+     */
+    fun clearConversationData(deleteMedia: Boolean, onDone: (Boolean) -> Unit = {}) {
+        val id = _sessionId.value
+        if (id == null) {
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            // 在途生成先停：不能让旧回复 / 通话把内容写回刚清空的手机。
+            replyJobs.keys.toList().forEach { cancelReply(it) }
+            cancelCallScope()
+            _videoCall.value = null
+            _dialingChatId.value = null
+            _videoCallBusyChatId.value = null
+            _openChatId.value = null
+            writeBackJob?.cancel()
+            storySyncJob?.cancel()
+            val reset = runCatching { store.reset(id) { WechatDataCleanup.cleared(it) } }.getOrNull()
+            if (reset == null) {
+                reportError(UiStrings.get(S.wx_clear_data_failed))
+                onDone(false)
+                return@launch
+            }
+            val (before, incompatible) = reset
+            _data.value = WechatDataCleanup.cleared(before)
+            if (deleteMedia && !incompatible) deleteSessionMedia(id, before)
+            onDone(true)
+        }
+    }
+
+    /**
+     * 清除数据后的媒体落盘删除（尽力而为）：[before] 是清空前的文档，路径从它收集。
+     *  - 正文媒体记录（[mediaStoryStore]）里的路径跳过——正文的图片不属于微信；
+     *  - 其他会话的文档原文包含该路径就跳过（坏档也能检查，不会误删别人的头像）；
+     *  - 只删数据根内的相对路径。
+     */
+    private suspend fun deleteSessionMedia(sessionId: String, before: WechatData) {
+        val candidates = WechatDataCleanup.sessionMediaPaths(before)
+        if (candidates.isEmpty()) return
+        // 读不到正文媒体记录就不动文件（无法确认哪些是正文的）。
+        val storyRecords = runCatching { mediaStoryStore.read(sessionId) }.getOrNull() ?: return
+        val storyPaths = storyRecords.flatMap { record ->
+            listOfNotNull(record.relativePath, record.posterPath)
+        }.filter { it.isNotBlank() }.toSet()
+        val otherDocs = store.listIds()
+            .filter { it != sessionId }
+            .mapNotNull { runCatching { store.readRawText(it) }.getOrNull() }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            WechatDataCleanup.deleteMediaFiles(
+                root = dataStore.layout.root.toFile(),
+                data = before,
+                protectedPaths = storyPaths,
+                otherDocumentTexts = otherDocs,
+            )
+        }
+    }
+
+    /**
+     * 媒体库里点「设为联系人头像」的直达路径：已裁好的头像复制一份换新名再挂上去。
+     * [originalPath]（该头像主人的 AI 原图）也一并复制成 avai-*，之后联系人编辑里
+     * 点 头像 仍能反复在原图上重裁，而不是只剩一张裁好的小图。
+     */
     fun copyAvatarToContact(
         path: String,
         contactId: String,
@@ -2967,14 +3752,53 @@ class WechatViewModel(
         viewModelScope.launch { persistSettings(settings) }
     }
 
+    /**
+     * 话题卡（「AI 帮我想回复」）的窗口级开关（2026-12-27）：写进该会话的 [WxChat.topicCards]，
+     * 不再改全局默认；别的窗口互不影响。
+     */
+    fun setChatTopicCards(chatId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            updatePhone { d ->
+                d.copy(chats = d.chats.map { if (it.id == chatId) it.copy(topicCards = enabled) else it })
+            }
+        }
+    }
+
+    /**
+     * 「创建分支提醒条」点 × 关掉（2026-12-28，记住关闭）：写进该会话的
+     * [WxChat.branchHintDismissed]，之后这个窗口不再弹提醒。
+     */
+    fun setBranchHintDismissed(chatId: String) {
+        viewModelScope.launch {
+            updatePhone { d ->
+                d.copy(chats = d.chats.map { if (it.id == chatId) it.copy(branchHintDismissed = true) else it })
+            }
+        }
+    }
+
+    // 分支提醒 / 进行中横幅的「临时关闭」（2026-12-28）：只记本次 App 运行期间，不落库，
+    // 重启后恢复。键分别是聊天 id 与分支 id。ViewModel 挂在 Activity 上，退出微信再进来仍在。
+    private val _branchHintTempDismissed = MutableStateFlow<Set<String>>(emptySet())
+    val branchHintTempDismissed: StateFlow<Set<String>> = _branchHintTempDismissed
+
+    private val _branchBannerTempDismissed = MutableStateFlow<Set<String>>(emptySet())
+    val branchBannerTempDismissed: StateFlow<Set<String>> = _branchBannerTempDismissed
+
+    fun tempDismissBranchHint(chatId: String) {
+        _branchHintTempDismissed.update { it + chatId }
+    }
+
+    fun tempDismissBranchBanner(branchId: String) {
+        _branchBannerTempDismissed.update { it + branchId }
+    }
+
+    /** 设置持久化的互斥锁：并发保存（多窗口/去抖）不交叉。 */
+    private val settingsLock = Mutex()
+
     private suspend fun persistSettings(
         settings: WechatSettings,
         editedKeys: Map<String, String>? = null,
     ): Boolean {
-        if (!settingsLoaded.await()) {
-            reportError(UiStrings.get(S.wx_error_data_unreadable))
-            return false
-        }
         return settingsLock.withLock {
             if (!may(PluginPermission.SETTINGS_MANAGE)) return@withLock false
             val previous = _settings.value
@@ -3129,6 +3953,16 @@ class WechatViewModel(
         }
     }
 
+    /** 「重置为世界书原状」：清掉本书在微信里的排除/强带记录，勾选回到书里 enabled 的状态。 */
+    fun resetWorldEntries(bookId: String) {
+        updateSessionSettings { own ->
+            own.copy(
+                worldBookExcludedEntries = own.worldBookExcludedEntries - bookId,
+                worldBookExtraEntries = own.worldBookExtraEntries - bookId,
+            )
+        }
+    }
+
     /**
      * Character counts the story context would carry for the settings page: the selected floors
      * before the filter and after it. Takes the page's draft values, saved or not.
@@ -3224,6 +4058,15 @@ class WechatViewModel(
         /** 朋友圈类横幅的队列 key（同 key 合并计数）。 */
         const val MOMENTS_NOTICE_KEY = "moments"
 
+        /** 附近的人刷新变化横幅的队列 key（V6 §5.7，同 key 合并计数）。 */
+        const val NEARBY_REFRESH_NOTICE_KEY = "nearby-refresh"
+
+        /** 正文 / 分支位置声明发现新地点 → 「规划新地点」提示横幅的队列 key（2026-12-28）。 */
+        private const val LOCATION_NOTICE_KEY = "location-plan"
+
+        /** 正文 / 分支位置声明里没认出的角色名提示横幅的队列 key（2026-12-28）。 */
+        private const val LOCATION_UNRESOLVED_NOTICE_KEY = "location-unresolved"
+
         /** Pseudo session when the app has no chat sessions yet; the phone still works. */
         private const val DEFAULT_SESSION_ID = "default"
 
@@ -3243,6 +4086,7 @@ class WechatViewModelFactory(
     private val settingsStore: WechatSettingsStore,
     private val store: WechatStore,
     private val secretStore: SecretStore,
+    private val storyBridge: WechatStoryBridge? = null,
     private val storyWorldInfoBudget: () -> Int? = { null },
     private val enabled: StateFlow<Boolean> = MutableStateFlow(true),
     private val ttsRuntime: TtsRuntime? = null,
@@ -3251,7 +4095,7 @@ class WechatViewModelFactory(
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-        WechatViewModel(dataStore, comms, settingsStore, store, secretStore, storyWorldInfoBudget, enabled, ttsRuntime, ttsPlayer, may) as T
+        WechatViewModel(dataStore, comms, settingsStore, store, secretStore, storyBridge, storyWorldInfoBudget, enabled, ttsRuntime, ttsPlayer, may) as T
 }
 
 private inline fun <T> attemptPhoneOperation(block: () -> T): Result<T> =

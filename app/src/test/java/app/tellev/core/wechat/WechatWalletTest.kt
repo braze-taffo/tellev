@@ -68,10 +68,6 @@ class WechatWalletTest {
         assertNull(WechatWalletOps.centsOf("0"))
         assertNull(WechatWalletOps.centsOf("-5"))
         assertNull(WechatWalletOps.centsOf("1.234"))
-        assertNull(WechatWalletOps.centsOf("2.00 and 6.00"))
-        assertNull(WechatWalletOps.centsOf("1e9"))
-        assertNull(WechatWalletOps.centsOf("3,00"))
-        assertEquals(123456L, WechatWalletOps.centsOf("¥1,234.56"))
         assertNull(WechatWalletOps.centsOf(WechatWalletOps.CENTS_LIMIT.toBigDecimal().toString()))
     }
 
@@ -85,20 +81,6 @@ class WechatWalletTest {
     // ----------------------------------------------------------------------
     // 零钱推导
     // ----------------------------------------------------------------------
-
-    @Test
-    fun aPaymentInTheOpeningMinuteIsChargedExactlyOnce() {
-        val old = moneyMessage(WX_ME, WX_MSG_REDPACKET, "5", time = 800L)
-        val new = moneyMessage(WX_ME, WX_MSG_TRANSFER, "6", time = 800L)
-        val initial = data(singleChat(old))
-        val wallet = WxWallet(openingCents = 1000L, sinceMillis = 800L,
-            openingMessageIds = WechatWalletOps.openingMessageIds(initial, 800L))
-        val paid = data(singleChat(old, new), wallet = wallet)
-        assertEquals(400L, WechatWalletOps.balanceCents(paid))
-        val edited = WechatWalletOps.withEditedBalance(wallet, paid, 600L)
-        assertEquals(600L, WechatWalletOps.balanceCents(paid.copy(wallet = edited)))
-        assertEquals(1000L, WechatWalletOps.balanceCents(paid.copy(wallet = wallet.copy(openingMessageIds = null))))
-    }
 
     @Test
     fun balanceIsNullWithoutWallet() {

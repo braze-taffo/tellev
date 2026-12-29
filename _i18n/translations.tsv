@@ -172,8 +172,8 @@ chat_show_inactive	Show inactive memories	無効な記憶も表示	만료된 기
 chat_memory_inactive_prefix	[inactive]	[無効]	[만료]
 chat_memory_source_label	Source: %1$s	ソース：%1$s	출처: %1$s
 chat_memory_source_manual	Maintained manually	ユーザーが手動で管理	사용자가 직접 관리
-chat_memory_source_unavailable	No source message available	表示できる元のメッセージはありません	표시할 원본 메시지가 없습니다
 chat_correct	Correct	修正	수정
+chat_memory_source_unavailable	No source message available	表示できる元のメッセージはありません	표시할 원본 메시지가 없습니다
 chat_memory_delete	Delete	削除	삭제
 chat_memory_close	Close	閉じる	닫기
 chat_retry_pending	Retry pending	未処理を再試行	대기 중 재시도
@@ -197,10 +197,11 @@ chat_summarize_scene_hint	An image prompt will be generated automatically from t
 chat_negative_prompt	Negative prompt (optional)	ネガティブプロンプト（任意）	부정 프롬프트(선택 사항)
 chat_generate	Generate	生成	생성
 chat_image_gen_cancel	Cancel	キャンセル	취소
+chat_select_character	Select character	キャラクターを選択	캐릭터 선택
 chat_no_characters	No characters	キャラクターがいません	캐릭터가 없습니다
 chat_import_hint	Import a character card on the Characters page first.	先に「キャラクター」ページでキャラカードをインポートしてください。	먼저 "캐릭터" 페이지에서 캐릭터 카드를 가져오세요.
-chat_open_library	Open Characters	キャラクター一覧を開く	캐릭터 목록 열기
 chat_character_card_interface	Character card view	キャラカード画面	캐릭터 카드 화면
+chat_open_library	Open Characters	キャラクター一覧を開く	캐릭터 목록 열기
 chat_close_character_card_interface	Close character card view	キャラカード画面を閉じる	캐릭터 카드 화면 닫기
 chat_previous_page	Previous	前のページ	이전 페이지
 chat_next_page	Next	次のページ	다음 페이지
@@ -225,6 +226,7 @@ nav_update_message	New version %1$s is available (current: v%2$s).	新バージ�
 nav_update_apk_size	Download is about %1$s MB	ダウンロードは約%1$s MBです	설치 파일은 약 %1$s MB입니다
 nav_update_now	Update now	今すぐアップデート	지금 업데이트
 nav_update_download_started	Downloading new version...	新バージョンをダウンロード中…	새 버전 다운로드 중…
+ui_placeholder_message	Architecture entry point ready; features live in their own modules.	アーキテクチャのエントリポイントです。機能は各モジュールに実装します。	아키텍처 진입점이 준비되었습니다. 기능은 각 모듈에 구현합니다.
 chatvm_recover_unsaved	Unsaved changes were recovered from the last saved session	保存できなかった変更を復元し、最後に保存したセッションに戻しました	저장되지 않은 변경 사항이 마지막 저장 세션으로 복구되었습니다
 chatvm_reread_character_failed	Failed to re-read character card: %1$s	キャラカードの再読み込みに失敗しました：%1$s	캐릭터 카드 다시 읽기 실패: %1$s
 chatvm_reread_preset_failed	Failed to re-read preset: %1$s	プリセットの再読み込みに失敗しました：%1$s	프리셋 다시 읽기 실패: %1$s
@@ -244,6 +246,7 @@ chatvm_memory_vectors_failed	Vector update failed: %1$s	ベクトルの更新に
 chatvm_memory_resume_failed	Failed to resume memory: %1$s	記憶の再開に失敗しました：%1$s	기억 재개 실패: %1$s
 chatvm_switch_session_failed	Failed to switch session: %1$s	セッションの切り替えに失敗しました：%1$s	세션 전환 실패: %1$s
 chatvm_cleanup_images_failed	Failed to clean up message images: %1$s	メッセージ画像のクリーンアップに失敗しました：%1$s	메시지 이미지 정리 실패: %1$s
+chatvm_delete_session_failed	Failed to delete session: %1$s	セッションの削除に失敗しました：%1$s	세션 삭제 실패: %1$s
 chatvm_delete_sessions_failed	Failed to delete %1$d sessions: %2$s	%1$d 件のセッションを削除できませんでした：%2$s	세션 %1$d개 삭제 실패: %2$s
 chatvm_rename_session_failed	Failed to rename session: %1$s	セッション名を変更できませんでした：%1$s	세션 이름 변경 실패: %1$s
 chatvm_deleted_cleanup_failed	Session deleted, but cleanup did not finish: %1$s	セッションは削除されましたが、クリーンアップが完了していません：%1$s	세션은 삭제되었지만 정리가 완료되지 않았습니다: %1$s
@@ -280,9 +283,9 @@ chatrt_extension_flush_failed	Failed to finalize extension writes: %1$s	拡張�
 chatrt_session_release_failed	Failed to finalize session writes: %1$s	セッション書き込みの終了処理に失敗しました：%1$s	세션 쓰기 마무리 실패: %1$s
 chatrt_session_unregister_failed	Failed to clean up session writes: %1$s	セッション書き込みのクリーンアップに失敗しました：%1$s	세션 쓰기 정리 실패: %1$s
 chatrt_exit_pending_writes	There are unfinished writes on exit: %1$s	終了時に未完了の書き込みがあります：%1$s	종료 시 완료되지 않은 쓰기가 있습니다: %1$s
+chtav_script_load_failed	Failed to load character card script: %1$s	キャラカードスクリプトの読み込みに失敗しました：%1$s	캐릭터 카드 스크립트 로드 실패: %1$s
 chtav_card_module_failed	Character “%1$s” failed to load script “%2$s”: %3$s	キャラカード「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s	캐릭터 카드 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s
 chtav_preset_module_failed	Preset “%1$s” failed to load script “%2$s”: %3$s	プリセット「%1$s」のスクリプト「%2$s」を読み込めませんでした：%3$s	프리셋 “%1$s”의 스크립트 “%2$s” 로드 실패: %3$s
-chtav_script_load_failed	Failed to load character card script: %1$s	キャラカードスクリプトの読み込みに失敗しました：%1$s	캐릭터 카드 스크립트 로드 실패: %1$s
 chassets_image_decode_failed	Could not decode the image	画像をデコードできませんでした	이미지를 디코딩할 수 없습니다
 chassets_set_background_failed	Failed to set chat background: %1$s	チャット背景の設定に失敗しました：%1$s	채팅 배경 설정 실패: %1$s
 chassets_clear_background_failed	Failed to clear chat background: %1$s	チャット背景のクリアに失敗しました：%1$s	채팅 배경 지우기 실패: %1$s
@@ -348,6 +351,7 @@ memmod_error_mode_locked	Memory mode is locked	記憶モードはロックされ
 memsvc_error_vector_need_enable	Enable memory and vector search first	先に記憶とベクトル検索を有効にしてください	먼저 기억과 벡터 검색을 활성화하세요
 memsvc_error_vector_model_missing	No vector model configured	ベクトルモデルが未設定です	벡터 모델이 구성되지 않았습니다
 memsvc_error_vector_invalid_result	The vector API returned no valid results	ベクトルAPIが有効な結果を返しませんでした	벡터 API가 유효한 결과를 반환하지 않았습니다
+webviewhost_error_module_not_ready	Module did not report ready within %1$d ms	モジュールが%1$d ms以内に準備完了を報告しませんでした	모듈이 %1$d ms 내에 준비 완료를 보고하지 않았습니다
 memsvc_history_changed	Earlier messages were edited. Rebuild memory manually.	過去のメッセージが編集されました。記憶を手動で再構築してください。	이전 메시지가 수정되었습니다. 기억을 직접 다시 구축하세요.
 memsvc_no_pending	No character replies need processing.	記憶の再構築が必要なキャラクターの返信はありません。	처리할 캐릭터 답변이 없습니다.
 memsvc_buffered	Buffered %1$d/10 replies	返信を %1$d/10 件保存しました	답변 %1$d/10개를 모았습니다
@@ -361,7 +365,6 @@ memsvc_indexing	Indexing vector %1$d/%2$d	ベクトルを作成中（%1$d/%2$d�
 memsvc_indexed	Vector index updated	ベクトル索引を更新しました	벡터 색인이 업데이트되었습니다
 memsvc_merge_chapter	Merging chapter summaries	章の要約を統合中	챕터 요약 병합 중
 memsvc_merge_story	Merging story summaries	長期のあらすじを統合中	장기 줄거리 병합 중
-webviewhost_error_module_not_ready	Module did not report ready within %1$d ms	モジュールが%1$d ms以内に準備完了を報告しませんでした	모듈이 %1$d ms 내에 준비 완료를 보고하지 않았습니다
 main_import_success	Imported character "%1$s"	キャラクター「%1$s」をインポートしました	캐릭터 "%1$s"을(를) 가져왔습니다
 main_import_failed	Import failed: %1$s	インポートに失敗しました：%1$s	가져오기 실패: %1$s
 main_error_read_file	Could not read the file	ファイルを読み取れませんでした	파일을 읽을 수 없습니다
@@ -592,6 +595,13 @@ creng_error_no_content	The model returned no content	モデルがコンテンツ
 setimg_anlas_guard_label	Anlas guard (stay within the free tier)	Anlasガード（無料枠内で生成）	Anlas 가드(무료 한도 내 생성)
 setimg_cancel	Cancel	キャンセル	취소
 setimg_comfy_header	Image model (ComfyUI)	生図モデル（ComfyUI）	이미지 모델(ComfyUI)
+setimg_comfy_model_help_count	Fetched %1$d models; type to filter	%1$d個のモデルを取得しました。入力で絞り込めます	모델 %1$d개를 가져왔습니다. 입력하여 필터링하세요
+setimg_comfy_model_help_empty	Test the connection to fetch the model list from ComfyUI	接続テスト後にComfyUIからモデル一覧を取得できます	연결 테스트 후 ComfyUI에서 모델 목록을 가져올 수 있습니다
+setimg_comfy_model_label	Model (Checkpoint)	モデル（Checkpoint）	모델(Checkpoint)
+setimg_comfy_model_placeholder	Enter the model name bound to the %model% placeholder in your workflow; optional	ワークフローの%model%プレースホルダに対応するモデル名。空欄可	워크플로의 %model% 자리 표시자에 해당하는 모델 이름, 비워 둘 수 있음
+setimg_comfy_params_button	Generation params & default negative prompt	生成パラメータとデフォルトネガティブ	생성 매개변수 및 기본 부정 프롬프트
+setimg_comfy_url_help	Address of the ComfyUI running on your computer. Once a workflow is configured and saved, a "Generate image" entry appears in the chat input bar.	PC上で動いているComfyUIのアドレス。ワークフローを設定して保存すると、チャット入力欄に「画像を生成」が現れます。	PC에서 실행 중인 ComfyUI 주소입니다. 워크플로를 구성하고 저장하면 채팅 입력창에 "이미지 생성" 항목이 나타납니다.
+setimg_comfy_url_label	ComfyUI server address	ComfyUIサーバーアドレス	ComfyUI 서버 주소
 setimg_decrisper_label	Decrisper (reduces high-CFG artifacts)	Decrisper（高CFGのアーティファクト低減）	Decrisper(고 CFG 아티팩트 감소)
 setimg_engine_comfy	ComfyUI (remote)	ComfyUI（リモート）	ComfyUI(원격)
 setimg_engine_desc	The engine used by the "Generate image" button in the chat input bar (applies immediately, no save needed). Configure each engine's connection and parameters in its section below.	チャット入力欄の「画像を生成」ボタンが使うエンジンです（即時反映、保存不要）。各エンジンの接続とパラメータは下の対応ブロックで設定します。	채팅 입력창의 "이미지 생성" 버튼이 사용하는 엔진입니다(즉시 적용, 저장 불필요). 각 엔진의 연결과 매개변수는 아래 해당 블록에서 설정합니다.
@@ -613,15 +623,24 @@ setimg_novelai_steps_help	Max 50; limited to 28 with Anlas guard on	上限50。A
 setimg_novelai_token_help	novelai.net → Account settings → Persistent Token; requires a valid subscription (e.g. Opus)	novelai.net → アカウント設定 → Persistent Token。有効なサブスクリプション（Opusなど）が必要です	novelai.net → 계정 설정 → Persistent Token. 유효한 구독(예: Opus) 필요
 setimg_novelai_token_label	NovelAI token (Persistent Token)	NovelAIトークン（Persistent Token）	NovelAI 토큰(Persistent Token)
 setimg_ok	OK	確定	확인
+setimg_params_dialog_body	Parameters replace the matching placeholders in the workflow. Leave sampler/scheduler empty to keep the workflow's own values. After changing, go back to Settings and tap "Save".	パラメータはワークフロー内の対応するプレースホルダを置き換えます。サンプラーとスケジューラを空欄にすると、ワークフロー自身の値を使います。変更後は設定ページに戻り「保存」をタップしてください。	매개변수는 워크플로의 해당 자리 표시자를 대체합니다. 샘플러/스케줄러를 비우면 워크플로 자체 값을 사용합니다. 변경 후 설정 페이지로 돌아가 "저장"을 누르세요.
+setimg_params_dialog_title	Image gen parameters	生図パラメータ	이미지 생성 매개변수
 setimg_prefix_help	Tavern default: best quality, absurdres, aesthetic; supports the {prompt} placeholder	酒館のデフォルト：best quality, absurdres, aesthetic。{prompt}プレースホルダ対応	Tavern 기본값: best quality, absurdres, aesthetic. {prompt} 자리 표시자 지원
 setimg_prefix_label	Prompt prefix	プロンプト接頭辞	프롬프트 접두사
+setimg_sampler_label	Sampler (optional)	サンプラー（空欄可）	샘플러(비워 둘 수 있음)
+setimg_sampler_placeholder	euler, dpmpp_2m, etc.	euler, dpmpp_2m など	euler, dpmpp_2m 등
 setimg_save	Save	保存	저장
+setimg_media_saved	Image-gen settings saved and active	画像生成設定を保存しました	이미지 생성 설정이 저장되었습니다
+setimg_scheduler_label	Scheduler (optional)	スケジューラ（空欄可）	스케줄러(비워 둘 수 있음)
+setimg_scheduler_placeholder	normal, karras, etc.	normal, karras など	normal, karras 등
 setimg_seed_help	-1 for random each time	-1で毎回ランダム	-1이면 매번 무작위
 setimg_seed_label	Seed	シード	시드
 setimg_smea_dyn_label	DYN (varied SMEA)	DYN（多様なSMEA）	DYN(다양한 SMEA)
 setimg_smea_label	SMEA (high-res enhancement)	SMEA（高解像度強化）	SMEA(고해상도 강화)
 setimg_state_configured	Configured	設定済み	구성됨
 setimg_state_unconfigured	Not configured	未設定	미구성
+setimg_status_connected	Connected	接続済み	연결됨
+setimg_status_failed	Connection failed	接続失敗	연결 실패
 setimg_steps_label	Steps	ステップ数	스텝 수
 setimg_test_connection	Test connection	接続テスト	연결 테스트
 setimg_test_token	Test token	トークンテスト	토큰 테스트
@@ -632,6 +651,12 @@ setimg_upscale_help	1 = no upscaling	1で拡大なし	1 = 확대 없음
 setimg_upscale_label	Upscale factor	拡大倍率	확대 배율
 setimg_variety_label	Variety+ (diversity boost)	Variety+（多様性強化）	Variety+(다양성 강화)
 setimg_width_label	Width	幅	너비
+setimg_workflow_configured	Workflow JSON (configured — tap to edit)	ワークフローJSON（設定済み、タップで編集）	워크플로 JSON(구성됨, 탭하여 편집)
+setimg_workflow_dialog_body	Enable Developer Mode in the ComfyUI web UI, export the workflow with "Save (API Format)" and paste it here. Then set the positive/negative prompt nodes' text to the placeholders "%prompt%" and "%negative_prompt%". Optional placeholders: "%model%", "%seed%", "%steps%", "%scale%", "%width%", "%height%", "%sampler%", "%scheduler%", "%denoise%", "%clip_skip%" (parameters without a matching placeholder are ignored). After changing, go back to Settings and tap "Save".	ComfyUIのWeb UIで開発者モードを有効にし、「保存（API形式）」でワークフローをエクスポートしてここに貼り付けます。そのうえで、ポジティブ/ネガティブプロンプトノードのテキストをプレースホルダ「%prompt%」「%negative_prompt%」に変更してください。任意のプレースホルダ：「%model%」「%seed%」「%steps%」「%scale%」「%width%」「%height%」「%sampler%」「%scheduler%」「%denoise%」「%clip_skip%」（ワークフローに対応するプレースホルダがないパラメータは反映されません）。変更後は設定ページに戻り「保存」をタップしてください。	ComfyUI 웹 UI에서 개발자 모드를 켜고 "저장(API 형식)"으로 워크플로를 내보내 여기에 붙여넣으세요. 그런 다음 긍정/부정 프롬프트 노드의 텍스트를 자리 표시자 "%prompt%"와 "%negative_prompt%"로 바꾸세요. 선택적 자리 표시자: "%model%", "%seed%", "%steps%", "%scale%", "%width%", "%height%", "%sampler%", "%scheduler%", "%denoise%", "%clip_skip%"(워크플로에 해당 자리 표시자가 없는 매개변수는 적용되지 않음). 변경 후 설정 페이지로 돌아가 "저장"을 누르세요.
+setimg_workflow_dialog_title	ComfyUI workflow JSON	ComfyUIワークフローJSON	ComfyUI 워크플로 JSON
+setimg_workflow_field_label	API-format workflow	API形式ワークフロー	API 형식 워크플로
+setimg_workflow_json_error	Could not parse the JSON. Check it and retry	JSONを解析できませんでした。確認してから確定してください	JSON을 구문 분석할 수 없습니다. 확인 후 다시 시도하세요
+setimg_workflow_unconfigured	Workflow JSON (not configured)	ワークフローJSON（未設定）	워크플로 JSON(미구성)
 setpre_cancel	Cancel	キャンセル	취소
 setpre_cat_openai_compatible	OpenAI compatible	OpenAI互換	OpenAI 호환
 setpre_cd_close_editor	Close preset editor	プリセットエディタを閉じる	프리셋 편집기 닫기
@@ -1256,8 +1281,10 @@ ri_invalid_rule	Rule %1$d has an invalid %2$s field	ルール %1$d の %2$s フ�
 ri_conflict	Duplicate rule names; nothing imported: %1$s	同名ルールが複数あるためインポートしませんでした：%1$s	같은 이름의 규칙이 여러 개 있어 가져오지 않았습니다: %1$s
 ri_too_large	Regex files must be 12 MB or smaller	正規表現ファイルは 12 MB 以下にしてください	정규식 파일은 12 MB 이하여야 합니다
 ri_read_failed	Unable to read the regex file	正規表現ファイルを読み取れません	정규식 파일을 읽을 수 없습니다
+mediagen_title	Media Auto Generation	メディア自動生成	미디어 자동 생성
 mediagen_desc	Auto-generate images via ComfyUI when replies contain [image] tags	返信に[image]タグが含まれる場合、ComfyUIで自動生成	응답에 [image] 태그가 있으면 ComfyUI로 자동 생성
 mediagen_desc_video	Auto-generate videos via ComfyUI when replies contain [video] tags	返信に[video]タグが含まれる場合、ComfyUIで動画を自動生成	응답에 [video] 태그가 있으면 ComfyUI로 동영상을 자동 생성
+mediagen_desc_disabled	No automatic media generation; tags in chats are display-only	メディアは自動生成しません。チャット内のタグは表示専用です	미디어를 자동 생성하지 않습니다. 채팅의 태그는 표시 전용입니다
 mediagen_enabled	Enable media auto generation	メディア自動生成を有効化	미디어 자동 생성 활성화
 mediagen_tag_regex	Image tag regex	画像タグ正規表現	이미지 태그 정규식
 mediagen_cooldown_sec	Same-prompt cooldown (seconds)	同一プロンプトのクールダウン（秒）	동일 프롬프트 쿨다운(초)
@@ -1267,6 +1294,15 @@ mediagen_comfy_url	ComfyUI URL	ComfyUI アドレス	ComfyUI 주소
 mediagen_presets	Presets	設定プロファイル	프리셋
 mediagen_preset_name	Preset name	プロファイル名	프리셋 이름
 mediagen_workflow_json	Workflow JSON (API format, %prompt% placeholder)	ワークフロー JSON（API形式、%prompt%プレースホルダ）	워크플로 JSON(API 형식, %prompt% 자리표시자)
+mediagen_model	Model	モデル	모델
+mediagen_sampler	Sampler	サンプラー	샘플러
+mediagen_scheduler	Scheduler	スケジューラ	스케줄러
+mediagen_width	Width	幅	너비
+mediagen_height	Height	高さ	높이
+mediagen_steps	Steps	ステップ数	스텝 수
+mediagen_scale	CFG scale	CFGスケール	CFG 스케일
+mediagen_denoise	Denoise	ノイズ除去	디노이즈
+mediagen_seed	Seed (-1 = random)	シード（-1=ランダム）	시드(-1 = 무작위)
 mediagen_force_random_seed	Force random seed every generation	生成ごとにシードをランダム化	매 생성마다 무작위 시드
 mediagen_upscale_model	Upscale model (blank = none)	アップスケールモデル（空=使用しない）	업스케일 모델(빈 값 = 사용 안 함)
 mediagen_style_cycle	Cycle styles	スタイルをローテーション	스타일 순환
@@ -1289,6 +1325,8 @@ mediagen_placeholder_title	Workflow placeholders	ワークフロープレース�
 mediagen_workflow_invalid_json	Invalid workflow JSON	ワークフロー JSON が無効です	워크플로 JSON이 잘못되었습니다
 mediagen_loras	LoRA list	LoRAリスト	LoRA 목록
 mediagen_add_lora	Add LoRA	LoRAを追加	LoRA 추가
+mediagen_lora_strength	Strength	強度	강도
+mediagen_test_generate	Test generation	テスト生成	테스트 생성
 mediagen_test_prompt	Test prompt	テストプロンプト	테스트 프롬프트
 mediagen_test_generate_image	Generate test image	テスト画像を生成	테스트 이미지 생성
 mediagen_preview	Media preview	メディアプレビュー	미디어 미리보기
@@ -1298,9 +1336,12 @@ mediagen_retry	Retry	再試行	재시도
 mediagen_regenerate	Regenerate	再生成	다시 생성
 mediagen_copy_prompt	Copy prompt	プロンプトをコピー	프롬프트 복사
 mediagen_copy_final_prompt	Copy full prompt	完全なプロンプトをコピー	전체 프롬프트 복사
+mediagen_zoom	Zoom	拡大	확대
 mediagen_status_queued	Queued	待機中	대기 중
 mediagen_status_generating	Generating… %1$s	生成中… %1$s	생성 중… %1$s
 mediagen_status_error	Failed	失敗	실패
+mediagen_status_done	Generated	生成済み	생성됨
+mediagen_click_retry	Tap to retry	タップして再試行	탭하여 재시도
 mediagen_gallery	Library	メディアライブラリ	미디어 라이브러리
 mediagen_gallery_empty	No images or videos in this chat yet	このチャットに画像・動画はまだありません	이 채팅에 아직 이미지나 동영상이 없습니다
 mediagen_select_all	Select all	すべて選択	모두 선택
@@ -1329,6 +1370,11 @@ runlog_copy	Copy all	すべてコピー	전체 복사
 runlog_clear	Clear	クリア	지우기
 runlog_close	Close	閉じる	닫기
 runlog_copied	Copied to clipboard	クリップボードにコピーしました	클립보드에 복사되었습니다
+runlog_jump_top	Top	先頭	맨 위
+runlog_jump_bottom	Bottom	末尾	맨 아래
+runlog_cache_hit	Cache hit %1$s	キャッシュヒット %1$s	캐시 히트 %1$s
+runlog_tokens_input	Input %1$d	入力 %1$d	입력 %1$d
+runlog_tokens_output	Output %1$d	出力 %1$d	출력 %1$d
 chat_attach_image	Image	画像	이미지
 chat_drawer_expand	Show %1$d more chats	他の %1$d 件のチャットを表示	다른 대화 %1$d개 더 보기
 chat_drawer_new_session	New chat	新規チャット	새 대화
@@ -1370,6 +1416,7 @@ mediagen_lora_pick_hint	Pick a LoRA from the dropdown (type to filter).	ドロ�
 mediagen_lora_more	… %1$d in total, type to filter	…全 %1$d 件、入力で絞り込み	…총 %1$d개, 입력으로 필터링
 mediagen_duplicate_preset	Duplicate preset	プリセットを複製	프리셋 복제
 mediagen_duplicate_style	Duplicate style	スタイルを複製	스타일 복제
+mediagen_media_type_disabled	Disabled	無効	끔
 mediagen_media_type_image	Image	画像	이미지
 mediagen_media_type_video	Video	動画	동영상
 mediagen_video_regex	Video tag regex	動画タグ正規表現	동영상 태그 정규식
@@ -1405,11 +1452,13 @@ wx_preview_redpacket	[Red packet]	[紅パケット]	[홍바오]
 wx_preview_transfer	[Transfer]	[送金]	[송금]
 wx_preview_location	[Location]	[位置]	[위치]
 wx_preview_quote	[Quote]	[引用]	[인용]
+wx_preview_none	No messages yet	まだメッセージがありません	메시지가 없습니다
 wx_search	Search	検索	검색
 wx_time_yesterday	Yesterday	昨日	어제
 wx_more	More	その他	더보기
 wx_menu_delete_chat	Delete this chat	このチャットを削除	이 채팅 삭제
 wx_delete_chat_confirm	All messages in "%1$s" will be deleted; the contact is kept.	「%1$s」のメッセージをすべて削除します。連絡先は残ります。	"%1$s"의 메시지가 모두 삭제됩니다. 연락처는 유지됩니다.
+wx_emoji_panel	Emoji	絵文字	이모지
 wx_msg_quote	Quote	引用	인용
 wx_msg_edit	Edit	編集	편집
 wx_msg_delete	Delete	削除	삭제
@@ -1419,6 +1468,14 @@ wx_quote_bar	Replying to %1$s: %2$s	%1$s に返信：%2$s	%1$s님에게 답장: 
 wx_redpacket_default_note	Wishing you fortune and success	恭喜発財、大吉大利	부자 되세요
 wx_redpacket_open	Open red packet	紅パケットを開ける	홍바오 열기
 wx_redpacket_opened_amount	Opened: %1$s yuan	受領済み: %1$s元	수령함: %1$s위안
+wx_redpacket_pending	Waiting to be claimed	未受け取り	수령 대기
+wx_redpacket_group_count	Claimed · %1$d/%2$d	受け取り %1$d/%2$d	%1$d/%2$d 받음
+wx_redpacket_group_done	All claimed	全員が受け取り済み	모두 받음
+wx_redpacket_detail_title	Claim details	受け取り明細	수령 내역
+wx_redpacket_nobody	Nobody has grabbed it yet	まだ誰も受け取っていません	아직 아무도 안 가져갔어요
+wx_redpacket_best	 (luckiest)	（運自慢）	(최고운)
+wx_redpacket_your_amount	You grabbed %1$s	%1$s円もらいました	%1$s위안 받았어요
+wx_redpacket_missed	Too slow, the red packet is all claimed	手遅れ、もう受け取り終わっています	한 발 늦었어요, 이미 다 받아갔어요
 wx_transfer_to_you	Transfer to you	あなたへの送金	당신에게 송금
 wx_transfer_to	Transfer to %1$s	%1$sへの送金	%1$s에게 송금
 wx_transfer_accept	Accept	受け取る	수락
@@ -1426,11 +1483,24 @@ wx_transfer_return	Return	返却する	반환
 wx_transfer_accepted	Accepted	受領済み	수락함
 wx_transfer_returned	Returned	返却済み	반환함
 wx_location_view	Tap to open in maps	タップして地図で開く	탭하여 지도에서 열기
-wx_location_no_app	No maps app available	地図アプリがありません	지도 앱이 없습니다
+wx_location_jump_missing_title	WeChat map not created yet	マップがまだ生成されていません	지도가 아직 생성되지 않았습니다
+wx_location_jump_missing_text	Generate the map first, then tap a location to jump.	先にマップを生成してから、位置情報をタップしてください。	먼저 지도를 생성한 뒤 위치를 탭하세요.
+wx_location_jump_unplanned_title	Place not on the map yet	場所がまだ地図にありません	아직 지도에 없는 장소
+wx_location_jump_unplanned_text	“%1$s” hasn’t been planned onto the map yet. Plan it on the map first, then tap to jump.	「%1$s」はまだ地図に計画されていません。先に地図で計画してからタップしてください。	「%1$s」은(는) 아직 지도에 계획되지 않았습니다. 먼저 지도에서 계획한 뒤 탭하세요.
+wx_location_jump_go_map	Open map	マップへ	지도로 이동
+wx_location_pick_title	Choose a location	場所を選択	위치 선택
+wx_location_pick_empty	No places to send yet. Generate the map or plan new places first.	送れる場所がまだありません。先にマップを生成するか、新しい場所を計画してください。	보낼 수 있는 장소가 아직 없습니다. 먼저 지도를 생성하거나 새 장소를 계획하세요.
 wx_sys_redpacket_claimed	You opened %1$s's red packet	%1$sの紅パケットを受け取りました	%1$s의 홍바오를 열었습니다
+wx_location_no_app	No maps app available	地図アプリがありません	지도 앱이 없습니다
+wx_sys_redpacket_group_claimed	You opened %1$s's red packet and grabbed %2$s	%1$sの紅パケットを開けて%2$s円もらいました	%1$s의 홍바오를 열어 %2$s위안 받았어요
+wx_sys_redpacket_missed	%1$s's red packet is all claimed — you were too slow	%1$sの紅パケットは受け取り終わりました。手遅れでした	%1$s의 홍바오가 이미 다 나갔어요. 한 발 늦었어요
 wx_sys_transfer_accepted	You accepted %1$s's transfer	%1$sの送金を受け取りました	%1$s의 송금을 수락했습니다
 wx_sys_transfer_returned	You returned %1$s's transfer	%1$sの送金を返却しました	%1$s의 송금을 반환했습니다
 wx_typing_indicator	Typing…	入力中…	상대가 입력 중…
+wx_typing_elapsed	Waited %1$d s	%1$d秒経過	%1$d초 경과
+wx_reply_done_elapsed	Replied · took %1$d s	返信済み・%1$d秒経過	답장 완료 · %1$d초 경과
+wx_menu_auto_hide_timer	Auto-hide reply timer	返信後にタイマーを自動で隠す	답장 후 타이머 자동 숨김
+wx_menu_tts_emotion	TTS emotion: %1$s	TTS 感情：%1$s	TTS 감정: %1$s
 wx_chat_time_label	WeChat time %1$s	WeChatの現在時刻 %1$s	위챗 시간 %1$s
 wx_time_unsynced_banner	The WeChat clock is not synced: chat one round in the story first (its reply carries the time tag), or set the time by hand	WeChatの時刻が未同期です。まず本文で一輪会話して（返信に時刻タグが付きます）、または手動で時刻を設定してください	위챗 시간이 아직 동기화되지 않았습니다. 본문에서 한 차례 대화한 뒤(답장에 시간 태그가 붙음) 하거나 직접 시간을 설정하세요
 wx_time_unsynced_no_contacts	The WeChat clock is not synced: generate contacts on the「Me」page first, then chat one round in the story (its reply carries the time tag)	WeChatの時刻が未同期です。まず「マイ」ページで連絡先を生成してから、本文で一輪会話してください（返信に時刻タグが付きます）	위챗 시간이 아직 동기화되지 않았습니다. 먼저「나」페이지에서 연락처를 생성한 뒤 본문에서 한 차례 대화하세요(답장에 시간 태그가 붙음)
@@ -1439,6 +1509,17 @@ wx_time_set_manually	Set time manually	時刻を手動設定	시간 직접 설�
 wx_time_resync	Resync	再同期	다시 동기화
 wx_time_dialog_title	Set WeChat time	WeChatの時刻を設定	위챗 시간 설정
 wx_time_dialog_note	On save: the WeChat clock updates and the time is written as the time tag at the end of the story's latest AI reply (clock only when there is none). The story's next time tag wins over this: the clock may jump backwards.	保存するとWeChatの時刻が更新され、この時刻が本文の最新AI返信末尾の時刻タグとして書き込まれます（AI返信がない場合は時刻のみ変更）。本文が次に時刻を示したらそちらが優先され、時刻は巻き戻ることがあります。	저장하면 위챗 시간이 갱신되고, 이 시간이 본문의 최신 AI 답장 끝 시간 태그로 기록됩니다(AI 답장이 없으면 시계만 변경). 본문이 다음에 시간을 제시하면 그것이 우선하며, 시간이 거슬러 올라갈 수 있습니다.
+wx_time_ai_action	AI set time	AIで時刻設定	AI 시간 설정
+wx_time_pick_date	Date	日付	날짜
+wx_time_pick_time	Time	時刻	시간
+wx_time_wheel_hour	Hour	時	시
+wx_time_wheel_minute	Minute	分	분
+wx_time_write_failed	Couldn't write the time tag back into the story: the session is not in the foreground or is generating	時刻タグの本文への書き戻しに失敗しました：セッションが前面にないか生成中です	시간 태그를 본문에 되돌려 쓰지 못했습니다: 세션이 전면에 없거나 생성 중입니다
+wx_time_ai_failed	AI time failed: %1$s	AI時刻設定に失敗：%1$s	AI 시간 설정 실패: %1$s
+wx_time_ai_no_floor	The story has no AI reply yet (not even a greeting)	本文にまだAI返信がありません（冒頭の挨拶もありません）	본문에 아직 AI 답장이 없습니다(인사말조차 없습니다)
+wx_time_ai_request_failed	Request failed (%1$s)	リクエスト失敗（%1$s）	요청 실패(%1$s)
+wx_time_ai_unparseable	The model returned no valid time tag	モデルから有効な時刻タグが返されませんでした	모델이 유효한 시간 태그를 반환하지 않았습니다
+wx_time_ai_implausible	The inferred time (%1$s) is earlier than the story's last known time	推定された時刻（%1$s）が筋書きの既知の時刻より前です	추론된 시간(%1$s)이 스토리의 마지막으로 알려진 시간보다 이전입니다
 wx_time_unsynced_hint	WeChat time not synced — tap to set it manually	WeChatの時刻が未同期です。タップして手動設定	위챗 시간 미동기화 — 탭하여 직접 설정
 wx_time_input_disabled	Time not synced: sending is disabled for now	時刻が未同期のため、現在メッセージを送れません	시간이 동기화되지 않아 지금은 메시지를 보낼 수 없습니다
 wx_pending_bar	%1$d message(s) sent, not answered yet	%1$d 件送信済み、まだ返信なし	%1$d개를 보냈고 아직 답장이 없음
@@ -1459,18 +1540,32 @@ wx_menu_add_contact	Add contact	連絡先を追加	연락처 추가
 wx_menu_ai_contacts	AI generate contacts	AIで連絡先を生成	AI 연락처 생성
 wx_me_ai_contacts_desc	Main characters drawn from the attached world books	紐付けた世界書から主要キャラクターを抽出	연결한 월드북에서 주요 인물 추출
 wx_ai_intro	Generates contacts from the main characters in the entries checked under World book settings and the story background. To change the result, edit the AI contact prompt under Prompt settings.	「世界書設定」でチェックしたエントリとストーリー背景から主要キャラクターを抽出して連絡先を生成します。結果を調整するには「プロンプト設定」のAI連絡先プロンプトを編集してください。	「월드북 설정」에서 체크한 항목과 스토리 배경에서 주요 인물을 추출해 연락처를 생성합니다. 결과를 바꾸려면 「프롬프트 설정」의 AI 연락처 프롬프트를 편집하세요.
+wx_ai_existing	%1$d AI-generated contacts already exist	既に %1$d 件のAI生成連絡先があります	AI 생성 연락처가 이미 %1$d개 있습니다
+wx_ai_mode_prompt	Existing contacts · %1$d. Choose how to generate new contacts.	既に %1$d 件の連絡先があります。生成方法を選択してください：	연락처가 이미 %1$d개 있습니다. 생성 방식을 선택하세요:
+wx_ai_mode_append	Add new	追加のみ	증분 추가
+wx_ai_mode_append_desc	Keep existing contacts untouched and only append newly generated contacts with new names.	既存の連絡先は一切変更せず、新しく生成された名前の連絡先だけを追加します。	기존 연락처는 그대로 두고 새로 생성된 이름의 연락처만 추가합니다.
+wx_ai_mode_replace	Replace all	すべて置き換え	전체 교체
+wx_ai_mode_replace_desc	Clear all existing contacts and rebuild from the AI result. Their chats, Moments posts and relationship records will also be deleted.	既存の連絡先をすべて削除してからAIの結果で作り直します。関連するチャット、モーメンツ、攻略記録も一緒に削除されます。	기존 연락처를 모두 지우고 AI 결과로 다시 만듭니다. 관련 채팅, 모멘트, 공략 기록도 함께 삭제됩니다.
+wx_ai_no_worlds	No world book entries are checked yet. AI contacts are generated from the entries checked in World book settings — go check some first.	まだワールドブックの項目がチェックされていません。AI連絡先は「ワールドブック設定」でチェックした項目から生成されます。先にチェックしてください。	아직 월드북 항목을 체크하지 않았습니다. AI 연락처는 '월드북 설정'에서 체크한 항목으로 생성됩니다. 먼저 체크하세요.
+wx_ai_go_worlds	Pick world books	ワールドブックを選ぶ	월드북 선택하기
 wx_ai_generating	Generating contacts…	連絡先を生成しています…	연락처를 생성하는 중…
+wx_avatar_contacts_busy	Contacts are being generated	連絡先を生成中…	연락처 생성 중…
+wx_ai_regenerate	Regenerate	再生成	다시 생성
+wx_ai_replace_confirm	Regenerating replaces the %1$d AI-generated contacts: anyone no longer generated is deleted together with their chat. Manually added contacts are not affected, and a regenerated contact keeps its chat.	再生成すると既存の %1$d 件のAI生成連絡先を置き換えます。再び出てこない連絡先はチャットと一緒に削除されます。手動で追加した連絡先には影響せず、再生成された連絡先はチャットを保持します。	다시 생성하면 기존 AI 생성 연락처 %1$d개를 교체합니다. 다시 나오지 않는 연락처는 채팅과 함께 삭제됩니다. 직접 추가한 연락처는 영향을 받지 않으며, 다시 생성된 연락처는 채팅을 유지합니다.
 wx_ai_done	Done, the contact list now has %1$d contacts	完了しました。連絡先は現在 %1$d 件です	완료되었습니다. 연락처가 현재 %1$d개입니다
 wx_close	Close	閉じる	닫기
 wx_menu_new_group	New group chat	グループチャットを作成	단체 채팅 만들기
 wx_contact_new	Add contact	連絡先を追加	연락처 추가
 wx_contact_edit	Contact profile	連絡先情報	연락처 정보
 wx_group_info	Group info	グループ情報	그룹 정보
+wx_group_delete_confirm	All messages in the group "%1$s" will be deleted.	グループ「%1$s」のメッセージをすべて削除します。	그룹 "%1$s"의 메시지가 모두 삭제됩니다.
 wx_field_nickname	Nickname	ニックネーム	닉네임
 wx_field_remark	Remark	備考	별명
 wx_field_gender	Gender	性別	성별
 wx_field_relation	Relationship	関係	관계
 wx_field_persona	Persona	人設	인설
+wx_field_character_id	Character card ID	キャラカードID	캐릭터 카드 ID
+wx_field_character_hint	Set an in-app character ID to reuse its avatar	アプリ内キャラIDを指定するとアバターを利用	앱 내 캐릭터 ID를 지정하면 아바타 사용
 wx_gender_unknown	Unknown	不明	미지정
 wx_gender_male	Male	男	남성
 wx_gender_female	Female	女	여성
@@ -1478,6 +1573,7 @@ wx_save	Save	保存	저장
 wx_saved	Saved	保存しました	저장됨
 wx_delete	Delete	削除	삭제
 wx_cancel	Cancel	キャンセル	취소
+wx_stop	Stop	停止	중지
 wx_ai_generate	Generate	生成	생성
 wx_group_name	Group name	グループ名	그룹 이름
 wx_create	Create	作成	만들기
@@ -1500,6 +1596,8 @@ wx_api_custom_key	API key	APIキー	API 키
 wx_api_custom_model	Model name	モデル名	모델명
 wx_api_custom_models_path	Models list path	モデル一覧パス	모델 목록 경로
 wx_api_custom_chat_path	Chat endpoint path	チャットAPIパス	채팅 엔드포인트 경로
+wx_api_custom_extra_body	Extra request body (JSON)	追加リクエストボディ（JSON）	추가 요청 본문(JSON)
+wx_api_custom_extra_body_hint	Appended verbatim to the end of the request body and can override same-named parameters like temperature; blank or invalid JSON is not sent. Example: {"reasoning_effort":"low"}	リクエストbodyの末尾にそのまま追加され、temperatureなど同名パラメータを上書きできます。空欄または不正なJSONの場合は送信されません。例: {"reasoning_effort":"low"}	요청 body 끝에 그대로 병합되며 temperature 등 같은 이름의 파라미터를 덮어씁니다. 비워 두거나 JSON이 잘못되면 보내지 않습니다. 예: {"reasoning_effort":"low"}
 wx_api_test	Test connection	接続テスト	연결 테스트
 wx_api_testing	Testing…	テスト中…	테스트 중…
 wx_api_fetch_models	Fetch model list	モデル一覧を取得	모델 목록 가져오기
@@ -1507,15 +1605,41 @@ wx_api_test_ok	Connection OK, the endpoint works.	接続OK。エンドポイン�
 wx_api_test_failed	Connection failed: %1$s	接続失敗：%1$s	연결 실패: %1$s
 wx_api_models_found	Fetched %1$d models, tap to use	%1$d個のモデルを取得しました。タップして選択	모델 %1$d개를 가져왔습니다. 탭하여 선택
 wx_api_need_baseurl	Fill in the endpoint first	先にエンドポイントを入力してください	먼저 엔드포인트를 입력하세요
+wx_api_no_options	No configs available. Add one in the main settings first.	利用可能な設定がありません。先にメイン設定で追加してください。	사용 가능한 설정이 없습니다. 기본 설정에서 먼저 추가하세요.
 wx_gen_max_tokens	Reply token limit	返信トークン上限	답장 토큰 한도
 wx_gen_max_tokens_hint	Reasoning models (GLM, R1, …) count their thinking against this limit; too small leaves no room for the reply. 4096 or more is recommended	推論モデル（GLM、R1 など）の思考もこの上限に含まれます。小さすぎると本文が空になります。4096以上を推奨	추론 모델(GLM, R1 등)의 사고 과정도 이 한도에 포함됩니다. 너무 작으면 본문이 비니 4096 이상을 권장합니다
 wx_gen_temperature	Temperature	温度	온도
+wx_gen_top_p	Top P	Top P	Top P
+wx_gen_top_p_hint	Nucleus sampling range (0–1). Leave empty to omit top_p and let the server use its default	トップPの範囲は0～1です。空欄にすると top_p は送信されず、サーバーの既定値が使われます。	핵 샘플링 범위(0–1). 비워 두면 top_p를 보내지 않고 서버 기본값을 따릅니다
 wx_prompt_jailbreak_label	Jailbreak prompt	破限プロンプ트	제한 해제 프롬프트
 wx_prompt_single_label	Single chat prompt	個人チャットプロンプト	개인 채팅 프롬프트
+wx_prompt_call_label	Video call prompt	ビデオ通話プロンプト	영상통화 프롬프트
+wx_prompt_nearby_label	Stranger prompt	陌生人提示词	낯선 사람 프롬프트
+wx_prompt_friend_request_label	Friend request prompt	好友申请提示词	친구 신청 프롬프트
 wx_prompt_group_label	Group chat prompt	グループチャットプロンプト	단체 채팅 프롬프트
 wx_prompt_moments_label	Moments prompt	モーメンツプロンプト	모멘츠 프롬프트
 wx_prompt_ai_contacts_label	AI contact prompt	AI連絡先プロンプト	AI 연락처 프롬프트
 wx_prompt_slots_note	Each prompt picks the text it uses from the action sheet: the built-in versions are read-only and change with app updates. For your own, tap 「Copy」 to edit the current one or 「Add」 to write from scratch. Changes take effect immediately	各プロンプトは下から出るメニューで使う版を選びます：内蔵のバージョンは読み取り専用で、アプリの更新で変わります。自分の版を使うなら「複製」で現在の版を元に編集するか、「追加」で最初から書きます。変更はすぐに反映されます	각 프롬프트는 아래에서 올라오는 메뉴에서 사용할 버전을 고릅니다: 내장 버전은 읽기 전용이며 앱 업데이트로 바뀝니다. 직접 쓰려면 「복사」로 현재 버전을 바탕에 고치거나 「추가」로 처음부터 쓰세요. 변경은 즉시 적용됩니다
+wx_preset_mode_switch	Unlocked preset mode	強力プリセットモード	강력 프리셋 모드
+wx_preset_mode_switch_hint	Stacks a jailbreak preset on strongly guarded models (e.g. Gemini): when on, WeChat chat replies (private, group, video calls) and AI compose-for-me use the preset picked below; off restores the original request. Pick an existing preset below, then choose which entries to enable. WeChat keeps an independent copy: switches here never touch the presets in the main settings.	ガードの固いモデル（Gemini など）に破限プリセットを重ねます：オンにすると、WeChat のチャット返信（個人・グループ・ビデオ通話）と AI 代筆が下で選んだプリセットで動き、オフで元のリクエストに戻ります。下から既存のプリセットを選び、有効にする項目を選んでください。WeChat 側には独立したコピーが保存され、ここでの項目スイッチはメイン設定のプリセットに影響しません。	가드가 강한 모델(Gemini 등)에 해제 프리셋을 겹쳐 줍니다: 켜면 WeChat 채팅 답장(개인/그룹/영상 통화)과 AI 대필이 아래에서 고른 프리셋으로 동작하고, 끄면 원래 요청으로 돌아갑니다. 아래에서 기존 프리셋을 고른 뒤 사용할 항목을 선택하세요. WeChat에는 별도 복사본이 저장되며, 여기서 항목 스위치를 바꿔도 메인 설정의 프리셋에는 영향이 없습니다.
+wx_preset_mode_choose_preset	Choose preset…	プリセットを選択…	프리셋 선택…
+wx_preset_mode_current	Current: %1$s	現在：%1$s	현재: %1$s
+wx_preset_mode_none	No preset chosen; chat replies will error while on	プリセット未選択。オンのままだとチャット返信はエラーになります	프리셋을 선택하지 않았습니다. 켜진 상태로 두면 채팅 답장이 오류 납니다
+wx_preset_mode_choose_entries	Choose entries…	項目を選択…	항목 선택…
+wx_preset_mode_entries_count	Enabled · %1$d/%2$d	有効 %1$d/%2$d	%1$d/%2$d 활성
+wx_preset_mode_picker_title	Choose preset	プリセットを選択	프리셋 선택
+wx_preset_mode_picker_empty	No OpenAI-category presets in the main preset library yet. Import or create one in main Settings → Presets first.	メインプリセットに OpenAI 分類のプリセットがありません。先にメイン設定 → プリセットでインポートまたは作成してください	메인 프리셋에 OpenAI 분류 프리셋이 아직 없습니다. 먼저 메인 설정 → 프리셋에서 가져오거나 새로 만드세요
+wx_preset_mode_picker_hint	To create, import or edit presets, go to main Settings → Presets.	プリセットの新規作成・インポート・編集は メイン設定 → プリセット から	프리셋을 새로 만들거나 가져오고 편집하려면 메인 설정 → 프리셋으로 가세요
+wx_preset_mode_select_ok	Selected 「%1$s」; chat replies will use this preset	「%1$s」を選択しました。チャット返信はこのプリセットで動きます	「%1$s」 선택됨. 채팅 답장이 이 프리셋으로 동작합니다
+wx_preset_mode_select_fail	Failed to read the preset. Please try again.	プリセットを読み込めませんでした。もう一度お試しください	프리셋을 읽지 못했습니다. 다시 시도하세요
+wx_preset_mode_entries_title	Choose entries	項目を選択	항목 선택
+wx_preset_mode_entries_note	These switches belong to WeChat's own copy and only affect WeChat jailbreak requests — the presets in the main settings and the story chat are untouched. Re-picking a preset overwrites the copy with the library's latest content (the same preset keeps the switches you set here).	ここは WeChat 専用コピーの項目スイッチで、WeChat の破限リクエストにだけ影響します。メイン設定のプリセットと本文チャットは変更されません。プリセットを選び直すとライブラリの最新内容でコピーが上書きされます（同じプリセットなら設定済みのスイッチを維持）。	여기는 WeChat 전용 복사본의 항목 스위치로, WeChat 해제 요청에만 영향을 줍니다. 메인 설정의 프리셋과 본문 채팅은 바뀌지 않습니다. 프리셋을 다시 고르면 라이브러리의 최신 내용으로 복사본을 덮어씁니다(같은 프리셋은 조정한 스위치를 유지).
+wx_preset_mode_entries_empty	No selectable entries in this preset	このプリセットには選べる項目がありません	이 프리셋에는 선택할 항목이 없습니다
+wx_inject_media_section	Image / video prompts	画像 / 動画プロンプト	이미지 / 영상 프롬프트
+wx_inject_media_switch	Keep full prompts only for the latest few	直近数件のみ全文プロンプトを残す	최근 몇 개만 전체 프롬프트 유지
+wx_inject_media_switch_hint	When on, chat history and Moments keep the full prompt only for the latest few images / videos and trim older ones to a short head to save tokens; when off, every prompt is kept in full.	オンにすると、チャット履歴とモーメントの画像 / 動画は直近数件だけ全文プロンプトを残し、それ以前は冒頭の短い部分のみにしてトークンを節約します。オフにするとすべて全文プロンプトを残します。	켜면 채팅 기록과 모멘트의 이미지 / 영상은 최근 몇 개만 전체 프롬프트를 유지하고 이전 것은 앞부분만 남겨 토큰을 절약합니다. 끄면 모두 전체 프롬프트를 유지합니다.
+wx_inject_media_count	Full prompt count	全文プロンプトの件数	전체 프롬프트 개수
+wx_inject_media_count_hint	Each chat window (this window, injected group / private chats, Moments posts) keeps this many latest full prompts, counting images and videos together (1-50). Default 3.	各チャットウィンドウ（このウィンドウ、注入されるグループ / 個人チャット、モーメント投稿）ごとに直近この件数の全文プロンプトを残します。画像と動画を合わせて数えます（1-50）。既定 3。	각 채팅 창(이 창, 주입되는 그룹 / 개인 채팅, 모멘트 게시물)마다 최근 이 개수만큼 전체 프롬프트를 유지하며 이미지와 영상이 함께 계산됩니다(1-50). 기본값 3.
 wx_prompt_tier_section	Content version	コンテンツバージョン	콘텐츠 버전
 wx_prompt_tier_hint	Switch the single-chat, group, story, moments and video-call prompts to this version in one tap (your own presets are deselected, not deleted; the video-call prompt only follows the text and image versions, not the video version); each slot can also be switched on its own below.	ワンタップでシングルチャット・グループチャット・本文・モーメンツ・ビデオ通話をこのバージョンに一括切り替えします（使っていた自分のプリセットは選択解除されるだけで、削除されません。ビデオ通話は文字版・画像版のみ追従し、動画版には切り替わりません）。各スロットは下のメニューで個別に切り替えられます。	한 번에 싱글 채팅·그룹 채팅·본문·모멘츠·화상 통화를 이 버전으로 바꿉니다(사용 중인 내 프리셋은 선택 해제될 뿐 삭제되지 않습니다. 화상 통화는 텍스트·이미지 버전만 따라가며 동영상 버전에는 바뀌지 않습니다). 각 슬롯은 아래 메뉴에서 개별적으로 바꿀 수도 있습니다.
 wx_prompt_tier_text	Text only	テキストのみ	텍스트만
@@ -1538,6 +1662,7 @@ wx_prompt_preset_delete_title	Delete 「%1$s」?	「%1$s」を削除しますか
 wx_prompt_preset_delete_text	This version is deleted and the prompt goes back to 「Default」. The deletion takes effect immediately	この版は削除され、プロンプトは「デフォルト」に戻ります。すぐに反映されます	이 버전이 삭제되고 프롬프트는 「기본」으로 돌아갑니다. 즉시 적용됩니다
 wx_prompt_story_label	Story WeChat prompt (WeChat replies written inside the story)	本文用微信プロンプト（本文の中に書く微信の返信）	본문 위챗 프롬프트(본문 안에 쓰는 위챗 답장)
 wx_prompt_inject_max	Most recent private-chat messages injected into the story	本文に注入する個人チャットの最大メッセージ数	본문에 주입하는 개인 채팅 최대 메시지 수
+wx_prompt_inject_max_group	Most recent group messages injected into the story	本文に注入するグループ会話の最大メッセージ数	본문에 주입하는 그룹 대화별 최대 메시지 수
 wx_prompt_inject_hint	Every story request carries the story WeChat prompt plus the recent history of each phone conversation, so the story knows what was said on the phone. More messages are more complete and cost more tokens.	本文のリクエストには毎回、本文用微信プロンプトと電話の各会話の最近の記録が載ります。多いほど完全ですがトークンも増えます。	본문 요청마다 본문 위챗 프롬프트와 휴대폰 각 대화의 최근 기록이 함께 들어갑니다. 많을수록 완전하지만 토큰도 늘어납니다.
 wx_prompt_inject_size	Story WeChat injection: about %1$d tokens	本文への微信注入は約 %1$d トークン	본문 위챗 주입 약 %1$d 토큰
 wx_prompt_inject_budget	Story WeChat injection: about %1$d tokens (world book budget %2$d)	本文への微信注入は約 %1$d トークン（世界帳の予算 %2$d）	본문 위챗 주입 약 %1$d 토큰 (월드북 예산 %2$d)
@@ -1547,16 +1672,28 @@ wx_prompt_note	Variables: {{user}}, {{chatName}}, {{chatType}}, {{date}}, {{now}
 wx_worlds_desc	Injected into phone requests only; the main story is unaffected	電話リクエストにのみ注入、メインストーリーには影響なし	휴대폰 요청에만 주입, 메인 스토리에는 영향 없음
 wx_session_settings_note	World books and the story filter belong to each conversation; a new conversation of the same character starts from what the previous one had chosen	世界帳とストーリーフィルターは会話ごとに独立します。同じキャラの新しい会話は前の会話の選択から始まります	월드북과 스토리 필터는 대화별로 독립적이며, 같은 캐릭터의 새 대화는 이전 대화의 선택에서 시작합니다
 wx_worlds_empty	No world books	ワールドブックなし	월드북 없음
+wx_worlds_search_empty	No matching world books	一致するワールドブックがありません	일치하는 월드북이 없습니다
+wx_worlds_linked_badge	Character-linked	キャラクター関連付け	캐릭터 연동
+wx_worlds_over_limit_title	Checked content over the limit	チェック内容が上限を超えています	체크 콘텐츠가 상한을 초과했습니다
+wx_worlds_over_limit_body	The checked entries total %1$d characters, over the %2$d limit. Generation truncates at the limit and the excess is dropped — uncheck some entries or raise the character limit below.	チェックした項目の合計が %1$d 字で、上限 %2$d 字を超えています。生成時は上限で切り詰められ、超過分は送られません。項目のチェックを外すか、下の字数上限を上げてください。	체크한 항목의 합계가 %1$d자로 상한 %2$d자를 초과합니다. 생성 시 상한에서 잘려 초과분은 전송되지 않습니다. 일부 항목 체크를 해제하거나 아래 글자 수 상한을 늘리세요.
+wx_worlds_over_limit_ok	Got it	わかった	확인
+wx_worlds_strip_scripts	Strip scripts from entries	エントリ内のスクリプトを除去	항목 내 스크립트 제거
+wx_worlds_strip_scripts_hint	On: scripts embedded in entries (EJS and other templates) are not run - the whole block is removed before sending, leaving only the text. Off: in Unlocked preset mode the book is parsed and rendered by the preset, injected at the preset's positions; in normal mode scripts are sent as-is	オン：エントリに埋め込まれたスクリプト（EJS など）は実行されず、送信前に丸ごと除去してテキストだけを残します。オフ：強力プリセットモードではプリセットが解析してプリセット位置に注入、通常モードではスクリプト原文のまま送信	켬: 항목에 포함된 스크립트(EJS 등 템플릿)는 실행되지 않고 전송 전 통째로 제거되어 텍스트만 남습니다. 끔: 강력 프리셋 모드에서는 프리셋이 해석·렌더링하여 프리셋 위치에 주입하고, 일반 모드에서는 스크립트 원문 그대로 전송됩니다
 wx_worlds_pick_entries	Pick entries	エントリを選択	항목 선택
 wx_worlds_entries_summary	%1$d of %2$d entries take effect in WeChat, %3$d characters in all	%2$d 件中 %1$d 件がWeChatで有効（合計 %3$d 文字）	전체 %2$d개 중 %1$d개가 위챗에서 적용되며 총 %3$d자입니다
 wx_world_entry_untitled	(untitled)	（無題）	(제목 없음)
 wx_world_entry_constant	Always on	常時挿入	상시 삽입
 wx_world_entry_keyed	Keyword triggered	キーワードで発動	키워드 발동
 wx_world_entry_disabled	Disabled in the world book	世界書で無効	월드북에서 비활성화됨
+wx_world_entry_view_cd	View content	内容を見る	내용 보기
+wx_worlds_picked_chars	Checked: %1$d chars	チェック中: %1$d文字	체크: %1$d자
+wx_worlds_picked_total	Checked content of the selected books: %1$d chars	選択中のチェック内容の合計: %1$d文字	선택한 체크 내용 합계: %1$d자
 wx_worlds_budget_label	World book character limit	世界書の文字数上限	월드북 글자수 제한
 wx_worlds_budget_hint	Every checked entry rides along on every request — entries the book itself disables can be checked too. Past the limit, entries are kept by priority, highest first. 0 = unlimited	チェックした項目は毎回送信されます（世界書で無効化されている項目もチェックできます）。上限を超えた分は優先度の高い順に残します。0で無制限	체크한 항목은 매 요청마다 포함됩니다(월드북에서 비활성화된 항목도 체크할 수 있습니다). 한도를 넘으면 우선순위가 높은 항목부터 남깁니다. 0은 무제한
 wx_story_include	Include story context	ストーリー文脈を含める	스토리 맥락 포함
 wx_story_include_desc	Phone requests carry recent floors as background	電話リクエストに最近の階層を背景として添付	휴대폰 요청에 최근 층을 배경으로 첨부
+wx_story_tail_inject	Inject WeChat content next to the reply	本文が微信の内容を無視しがちなときにオン：チャット記録とモーメンツを返信生成点の直前に注入し、モデルが必ず読むようにします。オフ＝従来どおり	본문이 위챗 내용을 자주 무시할 때 켜세요: 채팅 기록과 모먼트를 답변 생성 지점 바로 앞에 주입하여 모델이 반드시 읽도록 합니다. 끄면 기존 방식 유지
+wx_story_tail_inject_desc	Turn on when the story keeps ignoring WeChat content: chat records and moments are injected right before the reply so the model always reads them. Off = injected as a world-info entry	本文が微信の内容を無視しがちなときにオン：チャット記録とモーメンツを返信生成点の直前に注入し、モデルが必ず読むようにします。オフ＝世界書エントリとして注入	본문이 위챗 내용을 자주 무시할 때 켜세요: 채팅 기록과 모먼트를 답변 생성 지점 바로 앞에 주입하여 모델이 반드시 읽도록 합니다. 끄면 세계서 항목으로 주입됩니다
 wx_story_floors	Recent floor count	直近の階層数	최근 층 수
 wx_story_filter_label	Floor content filter	階層内容のフィルター	층 내용 필터
 wx_story_filter_all	Whole floor as written	階層の全文	층 전체 원문
@@ -1577,7 +1714,9 @@ wx_error_generation_failed	Generation failed. Check the API configuration.	生�
 wx_error_empty_reply	The model returned no text (its thinking may have used up the token limit). Raise the reply token limit and retry	モデルが本文を返しませんでした（思考がトークン上限を使い切った可能性）。返信トークン上限を上げて再試行してください	모델이 본문을 반환하지 않았습니다(사고가 토큰 한도를 다 썼을 수 있음). 답장 토큰 한도를 올리고 다시 시도하세요
 wx_error_contact_parse	Failed to parse contacts. Try again.	連絡先の解析に失敗しました。再試行してください。	연락처 파싱 실패, 다시 시도하세요.
 wx_error_parse_failed	Reply could not be parsed into messages. Try again.	返信をメッセージとして解析できませんでした。再試行してください。	답장을 메시지로 파싱하지 못했습니다. 다시 시도하세요.
+wx_error_preset_mode_unreadable	The mode preset cannot be read (not chosen or the copy is broken). Pick it again, or turn off Unlocked preset mode in WeChat 「Prompts」 settings	プリセットモードのプリセットを読み込めません（未選択またはコピー破損）。選び直すか、WeChatの「プロンプト」設定で強力破限モードをオフにしてください	프리셋 모드의 프리셋을 읽을 수 없습니다(미선택 또는 복사본 손상). 다시 고르거나 WeChat 「프롬프트」 설정에서 강력 해제 모드를 끄세요
 wx_error_data_unreadable	The phone data file could not be read. Nothing was written; back up your data first	スマホのデータファイルを読み込めませんでした。何も書き込まれていません。先にデータをバックアップしてください	휴대폰 데이터 파일을 읽을 수 없습니다. 아무것도 기록되지 않았으니 먼저 데이터를 백업하세요
+wx_error_data_incompatible	This conversation's WeChat data is incompatible with the current version and was skipped (the stored file is kept, not overwritten). Clear and rebuild it in Me → Data.	この会話のWeChatデータは現在のバージョンと互換性がないため、読み込みをスキップしました（保存済みデータは保持され、上書きされません）。「私 → データ」から消去して作り直せます。	이 대화의 WeChat 데이터가 현재 버전과 호환되지 않아 읽기를 건너뛰었습니다(저장된 데이터는 보존되며 덮어쓰지 않습니다). '나 → 데이터'에서 지우고 다시 만들 수 있습니다.
 wx_error_time_not_synced	The WeChat clock is not synced yet; chat one round in the story first or set the time manually	WeChatの時刻がまだ未同期です。本文で一輪会話するか、手動で時刻を設定してください	위챗 시간이 아직 동기화되지 않았습니다. 본문에서 한 차례 대화하거나 직접 시간을 설정하세요
 wx_story_unrouted	%1$d WeChat passage(s) in the story name no contact or group on the phone and were skipped	本文の微信メッセージ %1$d 件は電話帳・グループに該当する名前がなく、スキップしました	본문의 위챗 메시지 %1$d개가 연락처나 그룹과 일치하지 않아 건너뛰었습니다
 wx_contact_generate_user_turn	Generate the contacts as instructed.	指示に従って連絡先を生成してください。	지시에 따라 연락처를 생성하세요.
@@ -1585,6 +1724,7 @@ wx_avatar_change	Change avatar	アバターを変更	프로필 사진 변경
 wx_avatar_crop	Crop avatar	アバターを切り抜く	프로필 사진 자르기
 wx_contact_delete_confirm	"%1$s" will be deleted together with the chat window and all of their moments content.	「%1$s」を削除します。チャットとモーメンツの内容も一緒に削除されます。	"%1$s"을(를) 삭제합니다. 채팅창과 모먼츠 내용도 함께 삭제됩니다.
 wx_group_members_count	%1$d selected	%1$d人を選択	%1$d명 선택
+wx_group_members_count_cap	%1$d selected (limit %2$d)	%1$d人選択（上限%2$d人）	%1$d명 선택 (최대 %2$d명)
 wx_moments_publish	New post	投稿する	새 게시물
 wx_moments_publish_hint	What's on your mind…	今の気分を共有…	지금 생각을 공유…
 wx_moments_publish_send	Post	投稿	게시
@@ -1608,6 +1748,7 @@ wx_prompt_inject_max_moments	Moments inject limit	モーメンツ注入上限	�
 wx_prompt_inject_moments_hint	Max moments lines injected into the story (1-200); posts awaiting interaction are always included	本文に注入するモーメンツの最大件数（1〜200）。未反応の投稿は常に含まれます	본문에 주입할 모먼츠 최대 항목 수(1-200). 상호작용 대기 게시물은 항상 포함됩니다
 wx_prompt_moments_vars	Moments prompt variables: {{user}} (your nickname), {{contacts}} (contacts), {{moments}} (the feed), {{now}} (current time), {{lastRefresh}} (last refresh)	モーメンツプロンプトの変数：{{user}}（あなたのニックネーム）、{{contacts}}（連絡先）、{{moments}}（モーメンツの現状）、{{now}}（現在時刻）、{{lastRefresh}}（最終更新）	모먼츠 프롬프트 변수: {{user}}(내 닉네임), {{contacts}}(연락처), {{moments}}(모먼츠 현황), {{now}}(현재 시간), {{lastRefresh}}(마지막 새로고침)
 wx_settings_appearance	Appearance	外観	외관
+wx_settings_nearby	People nearby	近くの人	주변 사람
 wx_theme_follow	Follow app theme	アプリのテーマに従う	앱 테마 따라가기
 wx_theme_follow_desc	Skin the page with the app's accent color; light or dark tracks the app mode	WeChatページにアプリの配色を適用し、明暗はアプリのモードに追従します	위챗 페이지에 앱 테마 색상을 적용하며 밝기는 앱 모드를 따릅니다
 wx_theme_classic	Classic WeChat	クラシックWeChat	클래식 WeChat
@@ -1627,6 +1768,7 @@ qr_add_folder	Add submenu	サブメニューを追加	하위 메뉴 추가
 qr_edit_name	Name	名前	이름
 qr_edit_fixed	Fixed content	固定内容	고정 내용
 qr_prompt_input_hint	Enter text	内容を入力	내용을 입력하세요
+qr_prompt_dialog_title	Quick reply input	クイック返信入力	빠른 답장 입력
 qr_prompt_placeholder_hint	Use %input% inside the fixed content to place the entered text; it is appended after the fixed content by default	固定内容内の %input% プレースホルダで入力位置を指定できます（既定では固定内容の後に追記）	고정 내용에 %input% 자리표시자를 넣어 입력 위치를 지정할 수 있으며, 기본값은 고정 내용 뒤에 붙입니다
 qr_edit	Edit	編集	편집
 qr_move_up	Move up	上へ移動	위로 이동
@@ -1659,6 +1801,12 @@ wx_multi_selected	%1$d selected	%1$d件選択中	%1$d개 선택됨
 wx_multi_delete_confirm	Delete the %1$d selected messages?	選択した%1$d件のメッセージを削除しますか？	선택한 %1$d개의 메시지를 삭제할까요?
 wx_ai_done_title	Generation finished	生成完了	생성 완료
 wx_ai_failed_title	Generation failed	生成失敗	생성 실패
+wx_ai_inherit_title	Contacts found in a previous conversation	検出：前の会話の連絡先	이전 대화의 연락처 발견
+wx_ai_inherit_text	Contacts from the last conversation · %1$d. Reuse their profiles and avatars without generating them again.	前の会話で%1$d件の連絡先が生成されています。再生成せず、資料とアバターをそのまま引き継げます。	이전 대화에서 연락처 %1$d명이 생성되어 있습니다. 다시 생성하지 않고 프로필과 아바타를 그대로 물려받을 수 있습니다.
+wx_ai_inherit	Inherit contacts	連絡先を引き継ぐ	연락처 물려받기
+wx_ai_inherit_generate	Generate with AI	AIで生成	AI로 생성
+wx_ai_inherit_done_title	Inheritance finished	引き継ぎ完了	물려받기 완료
+wx_ai_inherit_done	Contacts inherited · %1$d	%1$d件の連絡先を引き継ぎました	연락처 %1$d명을 물려받았습니다
 wx_ok	OK	OK	확인
 wx_banner_moments_new	%1$d new post(s)	新着投稿が%1$d件あります	새 게시물 %1$d개
 wx_inner_label	Inner voice	心の声	속마음
@@ -1666,13 +1814,6 @@ wx_inner_collapse	Hide	閉じる	접기
 wx_inner_edit_hint	Inner voice (optional; the words never said)	心の声（任意、口に出さなかった言葉）	속마음 (선택, 입 밖에 내지 않은 말)
 wx_prompt_timetag_label	Time tag reminder	時間タグのリマインダー	시간 태그 알림
 wx_prompt_timetag_note	This reminder is injected as the very last line of every story request, asking the model to end each reply with a <CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime> time tag. The built-in text is read-only; tap Copy to turn it into your own preset and edit it. With no preset picked, the built-in text is used.	本文リクエストの最終行に毎回この注意書きが注入され、モデルは必ず <CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime> の時間タグを付けるよう求められます。内蔵文は読み取り専用で、「コピー」をタップして自分のプリセットにすれば編集できます。プリセット未選択のときは内蔵文が使われます。	본문 요청의 마지막 줄에 매번 이 알림이 주입되어, 모델이 <CurrentDateTime>yyyy-MM-dd HH:mm</CurrentDateTime> 시간 태그를 붙이도록 요구합니다. 내장 문구는 읽기 전용이며, '복사'를 눌러 자기 프리셋으로 만들면 수정할 수 있습니다. 프리셋을 선택하지 않으면 내장 문구가 사용됩니다.
-wx_ai_no_worlds	No world book entries are checked yet. AI contacts are generated from the entries checked in World book settings — go check some first.	まだワールドブックの項目がチェックされていません。AI連絡先は「ワールドブック設定」でチェックした項目から生成されます。先にチェックしてください。	아직 월드북 항목을 체크하지 않았습니다. AI 연락처는 '월드북 설정'에서 체크한 항목으로 생성됩니다. 먼저 체크하세요.
-wx_ai_go_worlds	Pick world books	ワールドブックを選ぶ	월드북 선택하기
-wx_worlds_search_empty	No matching world books	一致するワールドブックがありません	일치하는 월드북이 없습니다
-wx_worlds_linked_badge	Character-linked	キャラクター関連付け	캐릭터 연동
-wx_worlds_over_limit_title	Checked content over the limit	チェック内容が上限を超えています	체크 콘텐츠가 상한을 초과했습니다
-wx_worlds_over_limit_body	The checked entries total %1$d characters, over the %2$d limit. Generation truncates at the limit and the excess is dropped — uncheck some entries or raise the character limit below.	チェックした項目の合計が %1$d 字で、上限 %2$d 字を超えています。生成時は上限で切り詰められ、超過分は送られません。項目のチェックを外すか、下の字数上限を上げてください。	체크한 항목의 합계가 %1$d자로 상한 %2$d자를 초과합니다. 생성 시 상한에서 잘려 초과분은 전송되지 않습니다. 일부 항목 체크를 해제하거나 아래 글자 수 상한을 늘리세요.
-wx_worlds_over_limit_ok	Got it	わかった	확인
 mediagen_preset_new	New preset	新規プリセット	새 프리셋
 mediagen_preset_delete	Delete preset	プリセットを削除	프리셋 삭제
 mediagen_preset_delete_confirm	Delete preset "%1$s"? Its workflow, styles and parameters are removed; generated test images are kept.	プリセット「%1$s」を削除しますか？ワークフロー・スタイル・パラメータが削除されます。生成済みのテスト画像は残ります。	프리셋 "%1$s"을(를) 삭제할까요? 워크플로, 스타일, 매개변수가 함께 삭제됩니다. 생성된 테스트 이미지는 유지됩니다.
@@ -1718,6 +1859,11 @@ wx_avatar_need_contacts	Generate AI contacts first	先にAI連絡先を生成し
 wx_avatar_generating_progress	Generating avatars %1$d/%2$d	アバターを生成中 %1$d/%2$d	아바타 생성 중 %1$d/%2$d
 wx_avatar_intro	Rewrites each contact's appearance prompt from their persona, the story and the world books, then generates avatars one by one. Every contact gets a random framing when the dialog opens (small text below); unchecking and re-checking switches to a different framing.	連絡先の外見プロンプトを人設・ストーリー・世界書から書き直し、順にアイコンを生成します。ダイアログを開くと各連絡先にランダムな構図が割り当てられ（下の小字）、チェックを外して付け直すと別の構図に変わります。	연락처의 외모 프롬프트를 인물 설정·스토리·월드북으로 다시 쓰고, 하나씩 아바타를 생성합니다. 대화상자를 열면 각 연락처에 무작위 구도가 배정되고(아래 작은 글씨), 선택을 해제했다가 다시 하면 다른 구도로 바뀝니다.
 wx_avatar_tag_has_prompt	Has prompt	プロンプトあり	프롬프트 있음
+wx_avatar_pose_this	This run's pose: %1$s	今回の構図: %1$s	이번 구도: %1$s
+wx_avatar_pose_closeup_front	Close-up, front	正面アップ	정면 클로즈업
+wx_avatar_pose_closeup_side	Close-up, side profile	側面アップ	측면 클로즈업
+wx_avatar_pose_half_front	Upper body, front	正面上半身	정면 상반신
+wx_avatar_pose_half_side	Upper body, side	側面上半身	측면 상반신
 wx_avatar_tag_has_avatar	Has avatar	アバターあり	아바타 있음
 wx_avatar_tag_no_image	Not generated	未生成	미생성
 wx_avatar_batch_count	%1$d avatars will be generated	%1$d 件のアバターを生成します	아바타 %1$d개가 생성됩니다
@@ -1725,6 +1871,7 @@ wx_avatar_media_off	Image generation is off or no preset is selected: configure 
 wx_avatar_done_title	Avatars generated	アバター生成完了	아바타 생성 완료
 wx_avatar_done	%1$d succeeded, %2$d failed	成功 %1$d 件、失敗 %2$d 件	성공 %1$d개, 실패 %2$d개
 wx_avatar_failed_title	Avatar generation failed	アバター生成失敗	아바타 생성 실패
+wx_avatar_prompt_label	Appearance prompt	外見プロンプ트	외모 프롬프트
 wx_avatar_prompt_hint	The AI-written avatar prompt, editable; "Regenerate" uses what is written here	AIが書いたアバタープロンプト。編集可。「再生成」はここの内容で出図します	AI가 작성한 아바타 프롬프트, 수정 가능. 「다시 생성」은 여기 내용으로 생성합니다
 wx_avatar_generate	Generate avatar	アバターを生成	아바타 생성
 wx_avatar_regen	Regenerate	再生成	다시 생성
@@ -1738,86 +1885,6 @@ wx_avatar_format_zh	Chinese description	中国語の説明	중국어 설명
 wx_avatar_format_en	English description	英語の説明	영어 설명
 wx_avatar_format_tags	danbooru tags	danbooru タグ	danbooru 태그
 wx_avatar_format_hint	Switching the wording only affects prompts written afterwards; existing ones stay as they are	書き方の切り替えは今後書かれるプロンプトにのみ影響し、既存のものは変わりません	방식 변경은 이후 작성되는 프롬프트에만 적용되며 기존 것은 그대로입니다
-setimg_media_saved	Image-gen settings saved and active	画像生成設定を保存しました	이미지 생성 설정이 저장되었습니다
-runlog_jump_top	Top	先頭	맨 위
-runlog_jump_bottom	Bottom	末尾	맨 아래
-runlog_cache_hit	Cache hit %1$s	キャッシュヒット %1$s	캐시 히트 %1$s
-runlog_tokens_input	Input %1$d	入力 %1$d	입력 %1$d
-runlog_tokens_output	Output %1$d	出力 %1$d	출력 %1$d
-wx_preview_none	No messages yet	まだメッセージがありません	메시지가 없습니다
-wx_redpacket_pending	Waiting to be claimed	未受け取り	수령 대기
-wx_redpacket_group_count	Claimed · %1$d/%2$d	受け取り %1$d/%2$d	%1$d/%2$d 받음
-wx_redpacket_group_done	All claimed	全員が受け取り済み	모두 받음
-wx_redpacket_detail_title	Claim details	受け取り明細	수령 내역
-wx_redpacket_nobody	Nobody has grabbed it yet	まだ誰も受け取っていません	아직 아무도 안 가져갔어요
-wx_redpacket_best	 (luckiest)	（運自慢）	(최고운)
-wx_redpacket_your_amount	You grabbed %1$s	%1$s円もらいました	%1$s위안 받았어요
-wx_redpacket_missed	Too slow, the red packet is all claimed	手遅れ、もう受け取り終わっています	한 발 늦었어요, 이미 다 받아갔어요
-wx_sys_redpacket_group_claimed	You opened %1$s's red packet and grabbed %2$s	%1$sの紅パケットを開けて%2$s円もらいました	%1$s의 홍바오를 열어 %2$s위안 받았어요
-wx_sys_redpacket_missed	%1$s's red packet is all claimed — you were too slow	%1$sの紅パケットは受け取り終わりました。手遅れでした	%1$s의 홍바오가 이미 다 나갔어요. 한 발 늦었어요
-wx_typing_elapsed	Waited %1$d s	%1$d秒経過	%1$d초 경과
-wx_reply_done_elapsed	Replied · took %1$d s	返信済み・%1$d秒経過	답장 완료 · %1$d초 경과
-wx_menu_auto_hide_timer	Auto-hide reply timer	返信後にタイマーを自動で隠す	답장 후 타이머 자동 숨김
-wx_menu_tts_emotion	TTS emotion: %1$s	TTS 感情：%1$s	TTS 감정: %1$s
-wx_time_ai_action	AI set time	AIで時刻設定	AI 시간 설정
-wx_time_pick_date	Date	日付	날짜
-wx_time_pick_time	Time	時刻	시간
-wx_time_wheel_hour	Hour	時	시
-wx_time_wheel_minute	Minute	分	분
-wx_time_write_failed	Couldn't write the time tag back into the story: the session is not in the foreground or is generating	時刻タグの本文への書き戻しに失敗しました：セッションが前面にないか生成中です	시간 태그를 본문에 되돌려 쓰지 못했습니다: 세션이 전면에 없거나 생성 중입니다
-wx_time_ai_failed	AI time failed: %1$s	AI時刻設定に失敗：%1$s	AI 시간 설정 실패: %1$s
-wx_time_ai_no_floor	The story has no AI reply yet (not even a greeting)	本文にまだAI返信がありません（冒頭の挨拶もありません）	본문에 아직 AI 답장이 없습니다(인사말조차 없습니다)
-wx_time_ai_request_failed	Request failed (%1$s)	リクエスト失敗（%1$s）	요청 실패(%1$s)
-wx_time_ai_unparseable	The model returned no valid time tag	モデルから有効な時刻タグが返されませんでした	모델이 유효한 시간 태그를 반환하지 않았습니다
-wx_time_ai_implausible	The inferred time (%1$s) is earlier than the story's last known time	推定された時刻（%1$s）が筋書きの既知の時刻より前です	추론된 시간(%1$s)이 스토리의 마지막으로 알려진 시간보다 이전입니다
-wx_ai_mode_prompt	Existing contacts · %1$d. Choose how to generate new contacts.	既に %1$d 件の連絡先があります。生成方法を選択してください：	연락처가 이미 %1$d개 있습니다. 생성 방식을 선택하세요:
-wx_ai_mode_append	Add new	追加のみ	증분 추가
-wx_ai_mode_append_desc	Keep existing contacts untouched and only append newly generated contacts with new names.	既存の連絡先は一切変更せず、新しく生成された名前の連絡先だけを追加します。	기존 연락처는 그대로 두고 새로 생성된 이름의 연락처만 추가합니다.
-wx_ai_mode_replace	Replace all	すべて置き換え	전체 교체
-wx_ai_mode_replace_desc	Clear all existing contacts and rebuild from the AI result. Their chats, Moments posts and relationship records will also be deleted.	既存の連絡先をすべて削除してからAIの結果で作り直します。関連するチャット、モーメンツ、攻略記録も一緒に削除されます。	기존 연락처를 모두 지우고 AI 결과로 다시 만듭니다. 관련 채팅, 모멘트, 공략 기록도 함께 삭제됩니다.
-wx_avatar_contacts_busy	Contacts are being generated	連絡先を生成中…	연락처 생성 중…
-wx_stop	Stop	停止	중지
-wx_api_custom_extra_body	Extra request body (JSON)	追加リクエストボディ（JSON）	추가 요청 본문(JSON)
-wx_api_custom_extra_body_hint	Appended verbatim to the end of the request body and can override same-named parameters like temperature; blank or invalid JSON is not sent. Example: {"reasoning_effort":"low"}	リクエストbodyの末尾にそのまま追加され、temperatureなど同名パラメータを上書きできます。空欄または不正なJSONの場合は送信されません。例: {"reasoning_effort":"low"}	요청 body 끝에 그대로 병합되며 temperature 등 같은 이름의 파라미터를 덮어씁니다. 비워 두거나 JSON이 잘못되면 보내지 않습니다. 예: {"reasoning_effort":"low"}
-wx_gen_top_p	Top P	Top P	Top P
-wx_gen_top_p_hint	Nucleus sampling range (0–1). Leave empty to omit top_p and let the server use its default	トップPの範囲は0～1です。空欄にすると top_p は送信されず、サーバーの既定値が使われます。	핵 샘플링 범위(0–1). 비워 두면 top_p를 보내지 않고 서버 기본값을 따릅니다
-wx_prompt_call_label	Video call prompt	ビデオ通話プロンプト	영상통화 프롬프트
-wx_preset_mode_switch	Unlocked preset mode	強力プリセットモード	강력 프리셋 모드
-wx_preset_mode_switch_hint	Stacks a jailbreak preset on strongly guarded models (e.g. Gemini): when on, WeChat chat replies (private, group, video calls) and AI compose-for-me use the preset picked below; off restores the original request. Pick an existing preset below, then choose which entries to enable. WeChat keeps an independent copy: switches here never touch the presets in the main settings.	ガードの固いモデル（Gemini など）に破限プリセットを重ねます：オンにすると、WeChat のチャット返信（個人・グループ・ビデオ通話）と AI 代筆が下で選んだプリセットで動き、オフで元のリクエストに戻ります。下から既存のプリセットを選び、有効にする項目を選んでください。WeChat 側には独立したコピーが保存され、ここでの項目スイッチはメイン設定のプリセットに影響しません。	가드가 강한 모델(Gemini 등)에 해제 프리셋을 겹쳐 줍니다: 켜면 WeChat 채팅 답장(개인/그룹/영상 통화)과 AI 대필이 아래에서 고른 프리셋으로 동작하고, 끄면 원래 요청으로 돌아갑니다. 아래에서 기존 프리셋을 고른 뒤 사용할 항목을 선택하세요. WeChat에는 별도 복사본이 저장되며, 여기서 항목 스위치를 바꿔도 메인 설정의 프리셋에는 영향이 없습니다.
-wx_preset_mode_choose_preset	Choose preset…	プリセットを選択…	프리셋 선택…
-wx_preset_mode_current	Current: %1$s	現在：%1$s	현재: %1$s
-wx_preset_mode_none	No preset chosen; chat replies will error while on	プリセット未選択。オンのままだとチャット返信はエラーになります	프리셋을 선택하지 않았습니다. 켜진 상태로 두면 채팅 답장이 오류 납니다
-wx_preset_mode_choose_entries	Choose entries…	項目を選択…	항목 선택…
-wx_preset_mode_entries_count	Enabled · %1$d/%2$d	有効 %1$d/%2$d	%1$d/%2$d 활성
-wx_preset_mode_picker_title	Choose preset	プリセットを選択	프리셋 선택
-wx_preset_mode_picker_empty	No OpenAI-category presets in the main preset library yet. Import or create one in main Settings → Presets first.	メインプリセットに OpenAI 分類のプリセットがありません。先にメイン設定 → プリセットでインポートまたは作成してください	메인 프리셋에 OpenAI 분류 프리셋이 아직 없습니다. 먼저 메인 설정 → 프리셋에서 가져오거나 새로 만드세요
-wx_preset_mode_picker_hint	To create, import or edit presets, go to main Settings → Presets.	プリセットの新規作成・インポート・編集は メイン設定 → プリセット から	프리셋을 새로 만들거나 가져오고 편집하려면 메인 설정 → 프리셋으로 가세요
-wx_preset_mode_select_ok	Selected 「%1$s」; chat replies will use this preset	「%1$s」を選択しました。チャット返信はこのプリセットで動きます	「%1$s」 선택됨. 채팅 답장이 이 프리셋으로 동작합니다
-wx_preset_mode_select_fail	Failed to read the preset. Please try again.	プリセットを読み込めませんでした。もう一度お試しください	프리셋을 읽지 못했습니다. 다시 시도하세요
-wx_preset_mode_entries_title	Choose entries	項目を選択	항목 선택
-wx_preset_mode_entries_note	These switches belong to WeChat's own copy and only affect WeChat jailbreak requests — the presets in the main settings and the story chat are untouched. Re-picking a preset overwrites the copy with the library's latest content (the same preset keeps the switches you set here).	ここは WeChat 専用コピーの項目スイッチで、WeChat の破限リクエストにだけ影響します。メイン設定のプリセットと本文チャットは変更されません。プリセットを選び直すとライブラリの最新内容でコピーが上書きされます（同じプリセットなら設定済みのスイッチを維持）。	여기는 WeChat 전용 복사본의 항목 스위치로, WeChat 해제 요청에만 영향을 줍니다. 메인 설정의 프리셋과 본문 채팅은 바뀌지 않습니다. 프리셋을 다시 고르면 라이브러리의 최신 내용으로 복사본을 덮어씁니다(같은 프리셋은 조정한 스위치를 유지).
-wx_preset_mode_entries_empty	No selectable entries in this preset	このプリセットには選べる項目がありません	이 프리셋에는 선택할 항목이 없습니다
-wx_inject_media_section	Image / video prompts	画像 / 動画プロンプト	이미지 / 영상 프롬프트
-wx_inject_media_switch	Keep full prompts only for the latest few	直近数件のみ全文プロンプトを残す	최근 몇 개만 전체 프롬프트 유지
-wx_inject_media_switch_hint	When on, chat history and Moments keep the full prompt only for the latest few images / videos and trim older ones to a short head to save tokens; when off, every prompt is kept in full.	オンにすると、チャット履歴とモーメントの画像 / 動画は直近数件だけ全文プロンプトを残し、それ以前は冒頭の短い部分のみにしてトークンを節約します。オフにするとすべて全文プロンプトを残します。	켜면 채팅 기록과 모멘트의 이미지 / 영상은 최근 몇 개만 전체 프롬프트를 유지하고 이전 것은 앞부분만 남겨 토큰을 절약합니다. 끄면 모두 전체 프롬프트를 유지합니다.
-wx_inject_media_count	Full prompt count	全文プロンプトの件数	전체 프롬프트 개수
-wx_inject_media_count_hint	Each chat window (this window, injected group / private chats, Moments posts) keeps this many latest full prompts, counting images and videos together (1-50). Default 3.	各チャットウィンドウ（このウィンドウ、注入されるグループ / 個人チャット、モーメント投稿）ごとに直近この件数の全文プロンプトを残します。画像と動画を合わせて数えます（1-50）。既定 3。	각 채팅 창(이 창, 주입되는 그룹 / 개인 채팅, 모멘트 게시물)마다 최근 이 개수만큼 전체 프롬프트를 유지하며 이미지와 영상이 함께 계산됩니다(1-50). 기본값 3.
-wx_prompt_inject_max_group	Most recent group messages injected into the story	本文に注入するグループ会話の最大メッセージ数	본문에 주입하는 그룹 대화별 최대 메시지 수
-wx_world_entry_view_cd	View content	内容を見る	내용 보기
-wx_worlds_picked_chars	Checked: %1$d chars	チェック中: %1$d文字	체크: %1$d자
-wx_worlds_picked_total	Checked content of the selected books: %1$d chars	選択中のチェック内容の合計: %1$d文字	선택한 체크 내용 합계: %1$d자
-wx_error_preset_mode_unreadable	The mode preset cannot be read (not chosen or the copy is broken). Pick it again, or turn off Unlocked preset mode in WeChat 「Prompts」 settings	プリセットモードのプリセットを読み込めません（未選択またはコピー破損）。選び直すか、WeChatの「プロンプト」設定で強力破限モードをオフにしてください	프리셋 모드의 프리셋을 읽을 수 없습니다(미선택 또는 복사본 손상). 다시 고르거나 WeChat 「프롬프트」 설정에서 강력 해제 모드를 끄세요
-wx_ai_inherit_title	Contacts found in a previous conversation	検出：前の会話の連絡先	이전 대화의 연락처 발견
-wx_ai_inherit_text	Contacts from the last conversation · %1$d. Reuse their profiles and avatars without generating them again.	前の会話で%1$d件の連絡先が生成されています。再生成せず、資料とアバターをそのまま引き継げます。	이전 대화에서 연락처 %1$d명이 생성되어 있습니다. 다시 생성하지 않고 프로필과 아바타를 그대로 물려받을 수 있습니다.
-wx_ai_inherit	Inherit contacts	連絡先を引き継ぐ	연락처 물려받기
-wx_ai_inherit_generate	Generate with AI	AIで生成	AI로 생성
-wx_ai_inherit_done_title	Inheritance finished	引き継ぎ完了	물려받기 완료
-wx_ai_inherit_done	Contacts inherited · %1$d	%1$d件の連絡先を引き継ぎました	연락처 %1$d명을 물려받았습니다
-wx_avatar_pose_this	This run's pose: %1$s	今回の構図: %1$s	이번 구도: %1$s
-wx_avatar_pose_closeup_front	Close-up, front	正面アップ	정면 클로즈업
-wx_avatar_pose_closeup_side	Close-up, side profile	側面アップ	측면 클로즈업
-wx_avatar_pose_half_front	Upper body, front	正面上半身	정면 상반신
-wx_avatar_pose_half_side	Upper body, side	側面上半身	측면 상반신
 wx_rel_title	Relationship progress	攻略の進み具合	공략 진행도
 wx_rel_overview_title	Relationships	攻略一覧	공략 개요
 wx_rel_overview_entry	Relationships	攻略一覧	공략 개요
@@ -1897,6 +1964,7 @@ wx_rel_filter_male	Filter out male contacts	男性を除外	남성 제외
 wx_rel_filter_male_hint	On = male contacts are hidden from the overview and its counts; off = show all	オンにすると男性の連絡先は一覧と集計から除外されます。オフにすると全員が表示されます。	켜면 목록과 집계에서 남성 연락처를 제외합니다. 끄면 모든 연락처를 표시합니다.
 wx_plus_redpacket	Red packet	紅包	홍바오
 wx_plus_transfer	Transfer	送金	송금
+wx_plus_location	Location	位置情報	위치
 wx_plus_ai_compose	AI compose	AI代筆	AI 대리 작성
 wx_plus_regenerate	Regenerate	再生成	다시 생성
 wx_redpacket_send_title	Send a red packet	紅包を送る	홍바오 보내기
@@ -1955,6 +2023,7 @@ wx_wallet_pending_transfer	Transfer awaiting acceptance	受け取り待ちの送
 wx_wallet_out_transfer	Transfer	送金	송금
 wx_wallet_out_transfer_to	Transfer to %1$s	%1$s に送金	%1$s에게 송금
 wx_settings_inject	WeChat context	WeChatコンテキスト	WeChat 컨텍스트
+wx_inject_chat_limit	Messages per chat window	チャット注入メッセージ数	채팅 창 주입 메시지 수
 wx_inject_moments_section	Moments	モーメンツ	모먼츠
 wx_inject_moments_window	Chat record time range	チャット記録の期間	채팅 기록 시간 범위
 wx_inject_moments_window_hint	Moments refresh and interactions include each window's messages within this range of the phone's current time: filtered by time first, then capped per window.	モーメンツの更新と交流には、現在の電話時間からこの範囲内の各ウィンドウのメッセージが載ります。まず時間で絞り、次にウィンドウごとの件数で切り詰めます。	모먼츠 새로고침과 상호작용에는 휴대폰 현재 시간 기준 이 범위 안의 각 창 메시지가 포함됩니다. 먼저 시간으로 걸러낸 뒤 창별 최대 수로 자릅니다.
@@ -1969,8 +2038,8 @@ wx_inject_story_window	Injected record time range	注入記録の時間範囲	�
 wx_inject_story_window_hint	Only chat history and Moments within this range of the current WeChat time are injected into the story request; anything older is left out (shared by private chats, group chats and Moments). Time filtering runs first, then the counts above trim the rest. Choose Unlimited to skip time filtering. Default: the last 3 days.	本文のリクエストに注入するチャット履歴とモーメンツは、WeChat の現在時刻からこの範囲内の内容だけを読み込み、範囲外は含めません（個人チャット・グループチャット・モーメンツ共通）。先に時間で絞ってから、上の件数で切り詰めます。「無制限」を選ぶと時間で絞りません。既定は直近 3 日。	본문 요청에 주입하는 채팅 기록과 모멘트는 현재 위챗 시각에서 이 범위 안의 내용만 가져오고 범위 밖은 제외합니다(개인 채팅·그룹 채팅·모멘트 공통). 시간 필터를 먼저 적용한 뒤 위의 개수로 잘라냅니다. 「제한 없음」을 고르면 시간으로 거르지 않습니다. 기본값은 최근 3일.
 wx_inject_done	Done	完了	완료
 chat_picker_layout_title	Chat page layout	チャット画面レイアウト	채팅 화면 레이아웃
-chat_picker_change_layout	Change chat layout	チャットのレイアウトを変更	채팅 레이아웃 변경
 chat_picker_columns_label	Cols %1$d	%1$d列	%1$d단
+chat_picker_change_layout	Change chat layout	チャットのレイアウトを変更	채팅 레이아웃 변경
 chat_picker_sort_title	Sort order	並べ替え	정렬 방식
 chat_picker_sort_import_newest	Import time · new → old	取り込み日時・新→旧	가져오기 시간 · 새로움→오래됨
 chat_picker_sort_import_oldest	Import time · old → new	取り込み日時・旧→新	가져오기 시간 · 오래됨→새로움
@@ -2070,6 +2139,12 @@ tts_provider_header	TTS provider	TTS プロバイダー	TTS 제공자
 tts_provider_local	Local IndexTTS	ローカル IndexTTS	로컬 IndexTTS
 tts_provider_voxcpm2	VoxCPM2	VoxCPM2	VoxCPM2
 tts_provider_soon	Others (coming soon)	その他（準備中）	기타 (준비 중)
+tts_install_header	Set up local server · %1$s	ローカルサービスを構築 · %1$s	로컬 서버 구축 · %1$s
+tts_install_desc	Run the install prompt with an AI tool on your computer (Claude Code, Codex, etc.) to automatically install the %1$s engine and set up an OpenAI-compatible service (requires an NVIDIA GPU; models are downloaded to your computer). After starting the service, come back and tap Connect. If your phone and computer are on the same LAN, use the computer's LAN IP:port as the server address (see the default address above for the port).	パソコンで Claude Code や Codex などの AI ツールにインストール用プロンプトを実行させると、%1$s エンジンのインストールと OpenAI 互換サービスの構築が自動で行われます（NVIDIA GPU が必要で、モデルはパソコンにダウンロードされます）。サービスを起動したらここに戻って「接続」を押してください。スマホとパソコンが同じ LAN にある場合、サーバーアドレスにはパソコンの LAN IP:ポートを入力します（ポートは上記の既定アドレスを参照）。	컴퓨터에서 Claude Code, Codex 등의 AI 도구로 설치 프롬프트를 실행하면 %1$s 엔진 설치와 OpenAI 호환 서비스 구성을 자동으로 해 줍니다(NVIDIA GPU가 필요하며 모델은 컴퓨터에 다운로드됩니다). 서비스를 시작한 뒤 여기로 돌아와 '연결'을 누르세요. 휴대폰과 컴퓨터가 같은 LAN에 있으면 서버 주소에 컴퓨터의 LAN IP:포트를 입력하세요(포트는 위 기본 주소 참고).
+tts_install_hint	The prompt is long and doesn't need to be read on the phone — copy it and paste it into the AI chat on your computer.	プロンプトは長いのでスマホで読む必要はありません。コピーしてパソコンの AI チャットに貼り付けるだけです。	프롬프트가 길어 휴대폰에서 읽을 필요는 없습니다. 복사해서 컴퓨터의 AI 대화에 붙여넣으면 됩니다.
+tts_install_copy	Copy install prompt	インストール用プロンプトをコピー	설치 프롬프트 복사
+tts_install_copied	Install prompt copied — paste it into the AI assistant on your computer	インストール用プロンプトをコピーしました。パソコンの AI アシスタントに貼り付けてください	설치 프롬프트를 복사했습니다. 컴퓨터의 AI 어시스턴트에 붙여넣으세요
+tts_install_copy_failed	Failed to read the install prompt — try again	インストール用プロンプトの読み込みに失敗しました。もう一度お試しください	설치 프롬프트를 읽지 못했습니다. 다시 시도하세요
 tts_server_header	Server	サーバー	서버
 tts_server_url_label	Server address	サーバーアドレス	서버 주소
 tts_server_url_placeholder	http://127.0.0.1:8092	http://127.0.0.1:8092	http://127.0.0.1:8092
@@ -2139,10 +2214,14 @@ wx_call_menu_daynight_night	Always night	常に夜	항상 밤
 wx_call_menu_topic_cards	Topic cards	トピックカード	토픽 카드
 wx_call_menu_actions	Call actions…	通話アクション…	통화 동작…
 wx_call_act_poke_label	Poke	つつく	콕 찌르기
+wx_call_act_poke_text	(pokes you)	（つつく）	(콕 찌른다)
+wx_call_act_poke_multi	(pokes you %1$d times)	（%1$d回つつく）	(%1$d번 연속으로 찌른다)
 wx_call_act_closeup_label	Lean in	近づく	다가가기
 wx_call_act_closeup_text	(leans closer to the camera)	（顔をカメラに近づける）	(얼굴을 카메라에 가까이한다)
 wx_call_act_silent_label	Silence	沈黙	침묵
 wx_call_act_silent_text	(says nothing, quietly watching you)	（何も言わず、静かにあなたを見つめる）	(말없이 조용히 바라본다)
+wx_call_act_heart_text	(sends you a heart)	（ハートを送る）	(하트를 보낸다)
+wx_call_act_heart_multi	(sends %1$d hearts in a row)	（ハートを%1$d個続けて送る）	(하트를 %1$d개 연속으로 보낸다)
 wx_call_fx_poked	Poked	つついた	콕
 wx_call_act_chip_count	%1$s ×%2$d	%1$s ×%2$d	%1$s ×%2$d
 wx_call_act_editor_title	Call actions	通話アクション	통화 동작
@@ -2206,6 +2285,7 @@ wx_call_rear_confirm	Switch to rear	背面に切り替え	후면으로 전환
 wx_call_rear_back	Back to front	前に戻す	전면으로 돌아가기
 wx_call_lens_exit	Exit X-ray	透視を終える	투시 종료
 wx_call_lens_empty	No X-ray for this frame	このコマには透視がない	이 프레임엔 투시 화면이 없어요
+wx_call_menu_xray	X-ray picture	透視画面	투시 화면
 wx_call_xray_once_desc	X-ray switch	透視スイッチ	투시 스위치
 wx_call_prop_title	Props	プロップ	아이템
 wx_call_prop_hammer	Big hammer	大ハンマー	대형 망치
@@ -2226,12 +2306,650 @@ wx_call_tier_text_note	Voice call, no picture frames	画面なし（音声通話
 wx_call_tier_image_note	Picture frames generated by image gen	画面は画像生成で作る	화면은 이미지 생성으로 만듦
 wx_call_lens_circle	Show or hide the circle lens	サークルレンズの表示/非表示	원형 렌즈 표시/숨기기
 wx_call_snapshot_readonly	Read-only snapshot; sending is disabled	読み取り専用のスナップショット（送信できません）	읽기 전용 스냅샷, 메시지 전송 불가
-tts_install_header	Set up local server · %1$s	ローカルサービスを構築 · %1$s	로컬 서버 구축 · %1$s
-tts_install_desc	Run the install prompt with an AI tool on your computer (Claude Code, Codex, etc.) to automatically install the %1$s engine and set up an OpenAI-compatible service (requires an NVIDIA GPU; models are downloaded to your computer). After starting the service, come back and tap Connect. If your phone and computer are on the same LAN, use the computer's LAN IP:port as the server address (see the default address above for the port).	パソコンで Claude Code や Codex などの AI ツールにインストール用プロンプトを実行させると、%1$s エンジンのインストールと OpenAI 互換サービスの構築が自動で行われます（NVIDIA GPU が必要で、モデルはパソコンにダウンロードされます）。サービスを起動したらここに戻って「接続」を押してください。スマホとパソコンが同じ LAN にある場合、サーバーアドレスにはパソコンの LAN IP:ポートを入力します（ポートは上記の既定アドレスを参照）。	컴퓨터에서 Claude Code, Codex 등의 AI 도구로 설치 프롬프트를 실행하면 %1$s 엔진 설치와 OpenAI 호환 서비스 구성을 자동으로 해 줍니다(NVIDIA GPU가 필요하며 모델은 컴퓨터에 다운로드됩니다). 서비스를 시작한 뒤 여기로 돌아와 '연결'을 누르세요. 휴대폰과 컴퓨터가 같은 LAN에 있으면 서버 주소에 컴퓨터의 LAN IP:포트를 입력하세요(포트는 위 기본 주소 참고).
-tts_install_hint	The prompt is long and doesn't need to be read on the phone — copy it and paste it into the AI chat on your computer.	プロンプトは長いのでスマホで読む必要はありません。コピーしてパソコンの AI チャットに貼り付けるだけです。	프롬프트가 길어 휴대폰에서 읽을 필요는 없습니다. 복사해서 컴퓨터의 AI 대화에 붙여넣으면 됩니다.
-tts_install_copy	Copy install prompt	インストール用プロンプトをコピー	설치 프롬프트 복사
-tts_install_copied	Install prompt copied — paste it into the AI assistant on your computer	インストール用プロンプトをコピーしました。パソコンの AI アシスタントに貼り付けてください	설치 프롬프트를 복사했습니다. 컴퓨터의 AI 어시스턴트에 붙여넣으세요
-tts_install_copy_failed	Failed to read the install prompt — try again	インストール用プロンプトの読み込みに失敗しました。もう一度お試しください	설치 프롬프트를 읽지 못했습니다. 다시 시도하세요
+wx_map_title	Map	地図	지도
+wx_map_regen	Regenerate map	マップを再生成	지도 다시 생성
+wx_map_need_story_time	Bind a story session and sync WeChat time before drawing the map	本文セッションを紐付け、WeChatの時刻を同期してから地図を初期化してください	본문 세션을 연결하고 WeChat 시간을 동기화한 뒤 지도를 초기화하세요
+wx_map_init_failed	Map initialization failed: %1$s, the fallback map is in use	地図の初期化に失敗しました：%1$s、代わりに基本地図を使用します	지도 초기화 실패: %1$s, 기본 지도를 사용합니다
+wx_map_init_invalid	The map the model returned cannot be parsed	モデルが返した地図を解析できません	모델이 반환한 지도를 해석할 수 없습니다
+wx_map_regen_failed	Map regeneration failed: %1$s	地図の再生成に失敗しました：%1$s	지도 재생성 실패: %1$s
+wx_map_feedback_invalid	The regenerated map cannot be parsed, please try again	再生成された地図を解析できません、もう一度お試しください	재생성된 지도를 해석할 수 없습니다, 다시 시도하세요
+wx_map_validation_failed	Map validation found %1$d issue(s); you can regenerate again	地図の検証で %1$d 件の問題が見つかりました、再生成できます	지도 검증에서 %1$d개 문제를 발견했습니다, 다시 생성할 수 있습니다
+wx_map_issue_missing_coord	Missing coordinates	座標がありません	좌표가 없습니다
+wx_map_issue_out_of_bounds	Coordinates outside the canvas	座標がキャンバス外です	좌표가 캔버스를 벗어났습니다
+wx_map_issue_overlap	Too close to another place	他の場所と近すぎます	다른 장소와 너무 가깝습니다
+wx_map_issue_too_many	More than 16 local places	ローカル地点が16件を超えています	로컬 장소가 16개를 초과합니다
+wx_nearby_title	People Nearby	近くの人	근처의 사람들
+wx_nearby_refresh_batch	Refresh	入れ替える	새로고침
+wx_nearby_refresh_random	Refresh random strangers	ランダムな見知らぬ人を更新	무작위 낯선 사람 새로고침
+wx_nearby_refresh_worldbook	Refresh world book strangers	世界書の見知らぬ人を更新	월드북 낯선 사람 새로고침
+wx_nearby_short_random	Random	ランダム	무작위
+wx_nearby_short_worldbook	Worldbook	世界書	월드북
+wx_nearby_short_moods	Status	ステータス	상태
+wx_nearby_empty_guide	Tap the buttons below to generate people nearby	下のボタンを押して近くの人を生成	아래 버튼을 눌러 근처 사람을 생성하세요
+wx_nearby_delete_is_contact	Already a friend — delete them from Contacts	すでに友達です。連絡先から削除してください	이미 친구입니다. 주소록에서 삭제하세요
+wx_hi_subtitle	Temporary chat	臨時会話	임시 대화
+wx_hi_subtitle_time	Temporary chat · %1$s	臨時会話 · %1$s	임시 대화 · %1$s
+wx_hi_add_friend	Add friend	加好友	친구 추가
+wx_hi_add_friend_text	They decide whether to accept based on who they are, their mood and how the chat went; you may add a line of greeting.	由对方根据人设、心情和刚才聊天的表现决定是否同意；可以在下面写一句验证语	상대의 성격과 기분, 방금 대화를 보고 수락 여부를 정합니다. 인사말을 적어도 됩니다
+wx_hi_add_friend_confirm	Send request	发送申请	신청 보내기
+wx_hi_verify_hint	Greeting line (optional)	验证语（可空）	인사말(선택)
+wx_hi_input_hint	Say something…	说点什么…	메시지를 입력하세요…
+wx_hi_input_disabled	You cannot send here right now	这里暂时不能发消息	지금은 여기에 보낼 수 없습니다
+wx_hi_voice	Voice	语音	음성
+wx_hi_image	[Picture]	[图片]	[사진]
+wx_hi_ended_note	They ended this chat; you can still read it	对方结束了这次聊天，只能回看记录	상대가 대화를 종료했습니다. 기록만 볼 수 있어요
+wx_hi_rejected_note	They turned you down	对方拒绝了你	상대가 거절했어요
+wx_hi_promoted_title	Friend added	已加为好友	친구로 등록됨
+wx_hi_promoted_text	They agreed: %1$s\nThe chat has moved into a regular private chat	对方同意了：%1$s\n聊天记录已迁入正式私聊	수락했습니다: %1$s\n대화는 일반 채팅으로 옮겨졌습니다
+wx_hi_promoted_text_no_reason	They agreed. The chat has moved into a regular private chat	对方同意了你的好友申请，聊天记录已迁入正式私聊	친구 신청이 수락되었습니다. 대화는 일반 채팅으로 옮겨졌습니다
+wx_hi_promoted_note	Already friends; the chat moved into a regular private chat	已是好友，会话已迁入正式私聊	이미 친구입니다. 대화는 일반 채팅으로 옮겨졌습니다
+wx_hi_empty_hint	No messages yet — say hi	这里还没有消息，打个招呼吧	아직 메시지가 없습니다. 인사를 건네보세요
+wx_discover_map_entry	Map	地図	지도
+wx_discover_nearby_entry	People Nearby	近くの人	근처의 사람들
+wx_hi_title	Say Hi	打个招呼	인사하기
+wx_nearby_location_time	Location: %1$s · %2$s	現在地：%1$s · %2$s	현재 위치: %1$s · %2$s
+wx_nearby_tab_people	Nearby people	近くの人	근처의 사람
+wx_nearby_tab_feed	Nearby feed	近況の投稿	근처 소식
+wx_nearby_greet	Say hi	挨拶する	인사하기
+wx_nearby_reply	Reply	返信	답장
+wx_nearby_greeted_me_header	%1$d person(s) said hi to you	%1$d人があなたに挨拶しました	%1$d명이 먼저 인사했어요
+wx_nearby_tag_chatted	Chatted	会話済み	대화함
+wx_nearby_tag_pending_reply	Awaiting reply	返信待ち	답장 대기
+wx_nearby_tag_new	New	新着	새로
+wx_nearby_tag_friend	Friend	友達	친구
+wx_nearby_tag_worldbook	World book	世界書	월드북
+wx_nearby_unknown_place	Unknown place	不明な場所	알 수 없는 장소
+wx_nearby_empty	Nobody nearby right now. Try refreshing.	近くにはまだ誰もいません。「入れ替える」を試してみてください。	근처에 아직 아무도 없어요. '새로 고침'을 시도해 보세요.
+wx_nearby_rescan	Rescan world book	世界書を再スキャン	월드북 다시 스캔
+wx_nearby_menu_rename	Rename	名前を変更	이름 바꾸기
+wx_nearby_menu_delete	Delete	削除	삭제
+wx_nearby_rename_title	Rename	名前を変更	이름 바꾸기
+wx_nearby_rename_hint	New name	新しい名前	새 이름
+wx_nearby_delete_title	Delete nearby person	近くの人を削除	근처의 사람 삭제
+wx_nearby_delete_text	Delete %1$s? Their greeting history and impressions go too; their posts will show as closed.	%1$sを削除しますか？挨拶記録と印象も一緒に消え、投稿は「退会済み」と表示されます。	%1$s을(를) 삭제할까요? 인사 기록과 인상도 함께 지워지고, 게시물은 '탈퇴됨'으로 표시돼요.
+wx_nearby_delete_confirm	Delete	削除	삭제
+wx_nearby_cancel	Cancel	キャンセル	취소
+wx_nearby_confirm	Confirm	確認	확인
+wx_nearby_part_dawn	Dawn	早朝	새벽
+wx_nearby_part_morning	Morning	午前	오전
+wx_nearby_part_afternoon	Afternoon	午後	오후
+wx_nearby_part_evening	Evening	夜	저녁
+wx_nearby_mood_joy	Joyful	上機嫌	기분 좋음
+wx_nearby_mood_calm	Calm	穏やか	평온함
+wx_nearby_mood_low	Down	落ち込み	가라앉음
+wx_nearby_mood_annoy	Irritated	苛立ち	짜증남
+wx_nearby_mood_guard	Guarded	警戒	경계함
+wx_nearby_error_time	Time not synced: move time forward in the story or chat before refreshing nearby people	時間が未同期です。本文やチャットで時間を進めてから近くの人を更新してください	시간이 동기화되지 않았어요: 본문이나 채팅에서 시간을 진행한 뒤 근처의 사람을 새로 고침하세요
+wx_nearby_error_no_session	No story session is bound yet	まだ本文セッションが紐づいていません	아직 본문 세션이 연결되지 않았어요
+wx_nearby_error_no_map	The map is not initialized yet: generate it once on the Map page first	地図がまだ初期化されていません。先に「地図」ページで一度生成してください	지도가 아직 초기화되지 않았어요: 먼저 '지도' 페이지에서 한 번 생성하세요
+wx_nearby_error_parse	This batch did not come through, please try again	この一枚は生成できませんでした。もう一度お試しください	이 배치를 생성하지 못했어요. 다시 시도해 주세요
+wx_nearby_error_no_worlds	No world books attached: pick one in World book settings first	世界書が未選択です。先に「世界書設定」で選んでください	월드북이 선택되지 않았습니다. 먼저 '월드북 설정'에서 선택하세요
+wx_nearby_scan_empty	No usable character entries found in this scan	今回のスキャンでは使えるキャラクター項目が見つかりませんでした	이번 스캔에서 사용할 수 있는 캐릭터 항목을 찾지 못했습니다
+wx_nearby_knock_setting	Minimum knocks per segment	1更新あたり最低訪問人数	갱신 구간당 최소 방문 인원
+wx_nearby_knock_setting_hint	How many people should knock at least per refresh segment; if the AI writes fewer, the app adds one from the profile. 0 = no guarantee	1更新あたり最低で何人に挨拶に来させるか。AI が足りない分はプロフィールから補います。0 = 保証なし	갱신 구간마다 최소 몇 명이 먼저 인사할지입니다. AI가 부족하면 프로필로 보충합니다. 0 = 보장 없음
+wx_nearby_knock_option	%1$d people	%1$d 人	%1$d명
+wx_map_empty_hint	No map yet. The world you are in will be drawn here from the story worldview, with places and people on it.	まだ地図がありません。入ると世界観からあなたのいる世界の地図が描かれ、場所と人物が載ります。	아직 지도가 없습니다. 들어가면 세계관을 바탕으로 당신의 세계 지도가 그려지고, 장소와 인물이 표시됩니다.
+wx_map_draw	Draw the map	地図を描く	지도 그리기
+wx_map_drawing	Drawing the map…	地図を描いています…	지도를 그리는 중…
+wx_map_menu_feedback	Tell AI what is wrong	AI に問題を伝える	AI에게 문제 알리기
+wx_map_rename_map	Rename map	地図名を変更	지도 이름 변경
+wx_map_errors_title	Map validation failed	地図の検証に失敗しました	지도 검증 실패
+wx_map_errors_hint	Regenerate, or tell the AI what is wrong.	再生成するか、AI に問題を伝えてください。	다시 생성하거나 AI에게 문제를 알려주세요.
+wx_map_feedback_hint	Describe the problem, e.g. a park out of bounds, places too crowded…	問題を説明してください。例：公園が範囲外、場所が混みすぎ…	문제를 설명해 주세요. 예: 공원이 범위를 벗어남, 장소가 너무 좁음…
+wx_map_feedback_submit	Submit	送信	제출
+wx_map_recenter	Back to my position	自分の位置へ戻る	내 위치로 돌아가기
+wx_map_me_label	Me	私	나
+wx_map_me_field_location	Now at	現在の場所	현재 위치
+wx_map_me_field_homes	Home	住まい	거처
+wx_map_me_location_unknown	Unknown	不明	알 수 없음
+wx_map_distance_modern	About %1$s away · %2$d min walk	約 %1$s・徒歩 %2$d 分	약 %1$s · 도보 %2$d분
+wx_map_distance_ancient	About %1$s away · %2$d quarter-hours on foot	約 %1$s・徒歩 %2$d 刻	약 %1$s · 도보 %2$d각
+wx_map_unit_m	%1$d m	%1$d m	%1$d m
+wx_map_unit_km	%1$s km	%1$s km	%1$s km
+wx_map_unit_li	%1$s li	%1$s 里	%1$s 리
+wx_map_filter_all	All	すべて	전체
+wx_map_filter_people_count	People %1$d	キャラ %1$d	캐릭터 %1$d
+wx_map_filter_home	Home	家	집
+wx_map_filter_chip	Filter	絞り込み	필터
+wx_map_home_tag	Home	家	집
+wx_map_fallback_whole	Coordinates fully auto-corrected	座標を全体フォールバックで修正しました	좌표 전체 자동 보정됨
+wx_map_fallback_fixed	Some coordinates corrected	一部の座標を修正しました	일부 좌표 보정됨
+wx_map_more_people	+%1$d	+%1$d	+%1$d
+wx_map_who_here	Who is here	誰がここにいる	여기 있는 사람
+wx_map_no_one	Nobody here right now	今は誰もいません	지금은 아무도 없습니다
+wx_map_view_profile	Profile	プロフィール	프로필
+wx_map_send_message	Message	メッセージ	메시지
+wx_map_call	Call	電話	통화
+wx_map_encounter	Go here · encounter	ここへ行く・偶遇	여기로 가기 · 우연히 만남
+wx_map_rename	Rename	名前を変更	이름 변경
+wx_map_rename_hint	Enter a new name	新しい名前を入力	새 이름 입력
+wx_map_far_tag	Far away	遠方	먼 곳
+wx_map_status_none	Nothing new yet	まだ近況はありません	아직 근황이 없습니다
+wx_map_greet	Say hi	挨拶する	인사하기
+wx_map_enc_title	Encounter	偶遇	우연한 만남
+wx_map_enc_pick	Pick someone to meet	先に相手を選ぶ	먼저 만날 상대를 고르세요
+wx_map_enc_local	Local template	ローカルテンプレート	로컬 템플릿
+wx_map_enc_local_desc	No AI call, one opening line from the place	AI を呼ばず、場所から一句生成	AI 호출 없이 장소 기준으로 한 문장 생성
+wx_map_enc_ai	AI design	AI に書かせる	AI 디자인
+wx_map_enc_ai_desc	Written from the worldview and the other's profile	世界観と相手のプロフィールから書く	세계관과 상대 프로필로 작성
+wx_map_enc_hint	My own theme	自分で題す	직접 주제 정하기
+wx_map_enc_hint_desc	Say in one line how you want to meet	どう出会いたいかを一句で	어떻게 만날지 한 문장으로
+wx_map_enc_hint_ph	e.g. bump into them by pretend chance…	例：しとびのふりをしてぶつかる…	예: 우연인 척 부딪히기…
+wx_map_enc_generate	Generate opening	オープニングを生成	오프닝 생성
+wx_map_enc_generating	Composing the encounter opening…	オープニングを考えています…	오프닝을 구상하는 중…
+wx_map_enc_regen	Regenerate	再生成	다시 생성
+wx_map_enc_use	Use in story	本文に入れる	본문에 넣기
+wx_map_type_home	Home	家	집
+wx_map_type_work	Work	会社	회사
+wx_map_type_school	School	学校	학교
+wx_map_type_cafe	Cafe	カフェ	카페
+wx_map_type_park	Park	公園	공원
+wx_map_type_hospital	Hospital	病院	병원
+wx_map_type_shop	Shop	ショップ	상점
+wx_map_type_road	Road	道路	길
+wx_map_type_other	Other	その他	기타
+wx_map_type_apartment	Apartment	アパート	아파트
+wx_map_type_house	Detached house	戸建て・府邸	단독 주택
+wx_map_type_courtyard	Courtyard	邸宅	저택
+wx_map_type_cave	Cave	洞府	동부
+wx_map_type_inn	Inn	宿	객잔
+wx_map_type_teahouse	Teahouse	茶館	찻집
+wx_map_type_yamen	Yamen	役所	관아
+wx_map_type_temple	Temple	寺	사찰
+wx_map_type_clinic	Clinic	医館	의원
+wx_map_type_stage	Stage	舞台	무대
+wx_map_type_sect	Sect	宗門	종문
+wx_map_type_alchemy	Alchemy hall	丹房	연단실
+wx_map_type_arena	Arena	演武場	연무장
+wx_map_type_pavilion	Pavilion	楼閣	누각
+wx_map_type_spring	Spirit spring	霊泉	영천
+wx_map_type_restaurant	Restaurant	レストラン	식당
+wx_map_type_bar	Bar	バー	바
+wx_map_type_hotel	Hotel	ホテル	호텔
+wx_map_type_cinema	Cinema	映画館	영화관
+wx_map_type_gym	Gym	ジム	헬스장
+wx_map_type_station	Station	駅	정류장
+wx_map_type_square	Square	広場	광장
+wx_map_type_market	Market	市場	시장
+wx_map_residents	Lives here: %1$s	住人：%1$s	거주: %1$s
+wx_feed_compose_hint	What's on your mind…	何かつぶやこう…	무슨 생각을 하고 있나요…
+wx_feed_publish	Post	投稿	게시
+wx_feed_refresh	Refresh	更新	새로고침
+wx_feed_refresh_dynamic	Refresh feed	フィードを更新	피드 새로고침
+wx_feed_section_title	Latest posts	最新の投稿	최신 동적
+wx_feed_sorted_by_time	Newest first	新しい順	시간순
+wx_feed_empty	No posts yet — tap Refresh to let people nearby speak up	まだ投稿がありません。「更新」で近所の人に書いてもらいましょう	아직 동적이 없어요. '새로고침'을 눌러 근처 사람들에게 쓰게 해보세요
+wx_feed_interactions_awaiting	%1$d comment(s) under local posts awaiting the author's reply	ローカル動態に作者の返信待ちコメントが %1$d 件あります	근처 동적에 작성자 답변 대기 중인 댓글이 %1$d개 있습니다
+wx_feed_generate_interactions	Generate replies	返信を生成	답변 생성
+wx_feed_image_placeholder	Picture pending	画像は生成待ち	이미지 생성 대기 중
+wx_feed_video_placeholder	Video pending	動画は生成待ち	동영상 생성 대기 중
+wx_feed_like	Like	いいね	좋아요
+wx_feed_comment	Comment	コメント	댓글
+wx_feed_no_comments	No comments yet	コメントはまだありません	아직 댓글이 없어요
+wx_feed_comment_hint	Write a comment…	コメントを書く…	댓글을 입력하세요…
+wx_feed_send	Send	送信	보내기
+wx_feed_message	Message	メッセージ	메시지
+wx_feed_friend_notice	This person is already your friend — find them in your chat list	相手はすでに友だちです。チャット一覧から話しかけてください	상대는 이미 친구예요. 채팅 목록에서 찾아보세요
+wx_feed_muted_note	Account gone	退会済み	탈퇴한 계정
+wx_activity_title	Nearby activities	近くのイベント	근처 활동
+wx_activity_publish	New activity	イベントを作る	활동 만들기
+wx_activity_empty	No activities yet — host one and gather people nearby	まだイベントがありません。企画して近所の人を集めましょう	아직 활동이 없어요. 하나 만들어 근처 사람들을 모아보세요
+wx_activity_open_tag	Open	募集中	모집 중
+wx_activity_live_tag	Ongoing	進行中	진행 중
+wx_activity_ended_tag	Ended	終了	종료됨
+wx_activity_group_tag	Group created	グループ作成済み	그룹 생성됨
+wx_activity_people_count	%1$d/%2$d signed up	%1$d/%2$d 参加	참가 %1$d/%2$d
+wx_activity_organizer	Hosted by %1$s	%1$s が主催	%1$s 주최
+wx_activity_name_hint	Activity title	イベントのタイトル	활동 제목
+wx_activity_desc_hint	What to do, what to bring…	何をするか、持ち物など…	무엇을 할지, 준비물 등…
+wx_activity_place_label	Place	場所	장소
+wx_activity_place_none	No place set	場所は未定	장소 미정
+wx_activity_time_label	Time	時間	시간
+wx_activity_time_soon	In 1 hour	1時間後	1시간 후
+wx_activity_time_tonight	Tonight	今夜	오늘 밤
+wx_activity_time_tomorrow	Tomorrow	明日	내일
+wx_activity_people_label	Max people	人数上限	최대 인원
+wx_activity_confirm	Publish	作成	게시
+wx_activity_recruit	Recruit	メンバーを集める	모집하기
+wx_activity_pick_manual	Pick people	手動で選ぶ	직접 선택
+wx_activity_pick_cap	%1$d selected / up to %2$d	%1$d人選択／最大%2$d人	%1$d명 선택 / 최대 %2$d명
+wx_activity_build_group	Create group	グループを作る	단체 채팅 만들기
+wx_activity_onsite	Go onsite	現場へ行く	현장 가기
+wx_activity_end	End	終了する	종료
+wx_activity_group_done	Activity group created — check your chat list	イベントのグループができました。チャット一覧を見てください	활동 그룹이 만들어졌어요. 채팅 목록을 확인하세요
+wx_activity_no_candidates	No one nearby to recruit yet	まだ集められる人がいません	아직 모집할 사람이 없어요
+wx_activity_need_title	Give the activity a title first	まずイベントのタイトルを書いてください	먼저 활동 제목을 입력하세요
+wx_person_profile_title	Profile	プロフィール	프로필
+wx_person_field_identity	Identity	身分	신분
+wx_person_field_appearance	Looks	外見	외모
+wx_person_field_figure	Figure	体型	체형
+wx_person_field_personality	Personality	性格	성격
+wx_person_field_speech	Speech style	話し方	말투
+wx_person_field_relations	Social relations	社会関係	사회적 관계
+wx_person_field_relation_to_me	Relationship with me	私との関係	나와의 관계
+wx_person_field_bio	Background	背景	배경
+wx_person_field_status	Recently	近況	근황
+wx_person_field_notes	Recent posts	最近の投稿	최근 소식
+wx_person_unknown	No profile yet	プロフィール未登録	프로필 미등록
+wx_nearby_stats	%1$d people nearby · %2$d women · %3$d men	近くに %1$d 人 · 女性 %2$d · 男性 %3$d	근처 %1$d명 · 여성 %2$d · 남성 %3$d
+wx_nearby_cat_all	All	全部	전체
+wx_nearby_cat_new	New	新規生成	새로 생성
+wx_nearby_cat_greeted_me	Greeted by me	自分が挨拶した	내가 인사함
+wx_nearby_cat_greeted_by	Greeted me	相手が挨拶した	상대가 인사함
+wx_nearby_cat_promoted	Promoted	転正済み	정식 등록됨
+wx_nearby_filter_empty	Nobody matches the filters	条件に合う人はいません	조건에 맞는 사람이 없습니다
+wx_nearby_profile_hint	Tap a card for the full profile	カードをタップしてプロフィール表示	카드를 눌러 전체 프로필 보기
+wx_nearby_menu_view	View profile	プロフィールを見る	프로필 보기
+wx_nearby_stats_plain	%1$d people nearby	近くに %1$d 人	근처 %1$d명
+wx_person_worldbook_profile	World book profile	世界観設定アーカイブ	세계관 설정 프로필
+wx_coming_soon	This feature is not available yet	この機能はまだ利用できません	이 기능은 아직 사용할 수 없습니다
+wx_settings_map_nearby	Map & People Nearby	マップと近くの人	지도 & 근처 사람
+wx_nearby_gender_setting	People nearby gender	近くの人の性別	근처 사람 성별
+wx_nearby_gender_female_only	Female only	女性のみ	여성만
+wx_nearby_gender_female_lean	Mostly female	女性多め	여성 위주
+wx_nearby_gender_any	Any	指定なし	제한 없음
+wx_nearby_gender_hint	Applies to batch generation gender & age requirements and knock candidates (men never knock in female-only mode); world book characters are unaffected	一括生成の性別・年齢指定と訪問候補に適用されます（女性のみでは男性は訪ねてきません）。世界書のキャラクターは影響を受けません	일괄 생성 성별·연령 요구와 방문 후보에 적용됩니다(여성만 모드에서는 남성이 먼저 인사하지 않음). 세계서 캐릭터는 영향받지 않습니다
+wx_nearby_gender_male_lean	Mostly male	男性多め	남성 위주
+wx_nearby_age_setting	Age range	年齢範囲	연령 범위
+wx_nearby_age_min	Minimum age	最小年齢	최소 연령
+wx_nearby_age_max	Maximum age	最大年齢	최대 연령
+wx_nearby_age_unlimited	Unlimited	無制限	제한 없음
+wx_nearby_change_prefix	This refresh:	本次刷新：	이번 새로고침:
+wx_nearby_change_part_mood	%1$d people changed mood	%1$d 人の気分が変化	기분이 바뀐 %1$d명
+wx_nearby_change_part_move	%1$d people moved	%1$d 人が場所を移動	장소를 옮긴 %1$d명
+wx_nearby_change_part_posts	%1$d new moments	新着投稿 %1$d 件	새 게시물 %1$d개
+wx_nearby_refresh_notice_title	People nearby updated	近くの人に更新があります	근처 사람 소식 업데이트
+wx_nearby_new_moments	New moments +%1$d	新着投稿 +%1$d	새 게시물 +%1$d
+wx_nearby_new_moments_entry	Moments (%1$d new posts)	朋友圈を見る（新着 %1$d 件）	친구 소식 보기(새 게시물 %1$d개)
+wx_ctx_character	Character card background	キャラカード背景	캐릭터 카드 배경
+wx_ctx_world_book	World book	世界書	세계서
+wx_ctx_story	Story text	本文プロット	본문 스토리
+wx_ctx_chats	WeChat chat history	WeChat チャット履歴	WeChat 채팅 기록
+wx_ctx_contacts	Contact profiles	連絡先プロフィール	연락처 프로필
+wx_ctx_nearby	Interacted people nearby	交流した近くの人	교류한 근처 사람
+wx_ctx_feed	Local feed	ローカルフィード	로컬 피드
+wx_ctx_me	My identity	私の身分	내 신분
+wx_ctx_story_floors	Story floors	本文の層数	본문 층수
+wx_ctx_chat_limit	Recent messages per chat	各チャットの最新件数	채팅당 최근 건수
+wx_ctx_chat_days	Only recent days	最近の日数のみ	최근 며칠만
+wx_ctx_feed_limit	Recent posts to include	取得する最新件数	가져올 최근 건수
+wx_nearby_blocklist_setting	Blocklist	ブロックリスト	차단 목록
+wx_nearby_blocklist_hint	Names only: AI-generated people with the same name are dropped	名前のみを記録：同名の生成結果は破棄されます	이름만 기록: 같은 이름의 생성물은 바로 버려집니다
+wx_nearby_blocklist_empty	Blocklist is empty	ブロックリストは空です	차단 목록이 비어 있습니다
+wx_nearby_blocklist_remove	Remove	解除	해제
+wx_module_fallback_notice	The jailbreak-preset path returned no valid result; retried in normal mode	強力解除パスから有効な結果が得られず、通常モードで再試行しました	강력 해제 경로에서 유효한 결과가 없어 일반 모드로 재시도했습니다
+wx_module_empty_hint	; You can enable jailbreak-preset mode and retry	；強力解除モードを有効にして再試行できます	；강력 해제 모드를 켜고 다시 시도할 수 있습니다
+wx_map_menu_plan_count	Plan new places (%1$d)	新しい地点を計画（%1$d）	새 장소 계획(%1$d)
+wx_map_menu_plan	Plan new places	新しい地点を計画	새 장소 계획
+wx_map_regen_confirm_text	The map will be re-planned from the world book, story and WeChat content; people nearby you have not interacted with will be replaced. Names you renamed are kept	マップは世界書・本文・WeChat の内容から再計画されます。交流していない近くの人は入れ替わります。改名した地点名は保持されます	지도는 세계서·본문·WeChat 내용을 바탕으로 다시 계획됩니다. 교류한 적 없는 근처 사람은 교체됩니다. 내가 바꾼 이름은 유지됩니다
+wx_map_regen_confirm_ok	Regenerate	再生成	다시 생성
+wx_map_inc_done	Map updated: %1$s	マップを更新しました：%1$s	지도가 업데이트되었습니다: %1$s
+wx_map_full_done	Map re-planned	マップを再計画しました	지도를 다시 계획했습니다
+wx_map_planned_tag	Unplanned	未計画	미계획
+wx_map_menu_remove	Delete place	地点を削除	장소 삭제
+wx_map_remove_confirm_text	Someone lives at or frequents "%1$s". Delete anyway?	「%1$s」には住んでいる / よく行く人がいます。それでも削除しますか？	"%1$s"에는 거주하거나 자주 가는 사람이 있습니다. 그래도 삭제할까요?
+wx_map_remove_confirm_ok	Delete	削除	삭제
+wx_person_field_signature	Signature	署名	서명
+wx_person_field_age	Age	年齢	나이
+wx_person_age_value	%1$d years old	%1$d歳	%1$d세
+wx_person_field_age_band	Age range	年齢層	연령대
+wx_person_hidden_title	Hidden layer (what they won't tell strangers)	隠し層（他人には知られたくないこと）	숨겨진 층(낯선 사람에게 알려주고 싶지 않은 것)
+wx_person_field_job_real	Real occupation	本当の職業	실제 직업
+wx_person_field_economy	Financial situation	経済状況	경제 상황
+wx_person_field_hobbies	Hobbies	趣味	취미
+wx_person_field_love_status	Relationship status	恋愛状況	연애 상태
+wx_person_field_schedule	Daily rhythm	生活リズム	생활 리듬
+wx_person_field_social_class	Social class	社会階層	사회 계층
+wx_person_field_intent	Intent	来意	내의
+wx_person_field_secret	Secret	秘密	비밀
+wx_person_field_weakness	Weakness	弱点	약점
+wx_person_field_catchphrase	Catchphrase	口ぐせ	입버릇
+wx_person_field_addressing	How they address you	あなたへの呼び方	호칭 습관
+wx_person_field_reply_rhythm	Reply rhythm	返信ペース	답장 리듬
+wx_person_field_text_habit	Texting habits	メッセージのくせ	메시지 습관
+wx_profile_hidden_expand	Show	表示	펼치기
+wx_profile_hidden_collapse	Hide	閉じる	접기
+wx_person_field_knock_reason	Why they reached out to you	TA があなたに接触した理由	상대가 먼저 다가온 이유
+wx_person_moments_entry	View their Moments	TA のモーメントを見る	상대의 모먼트 보기
+wx_intent_chat	Bored and looking for someone to chat with	暇つぶしに話し相手を探している	심심해서 대화 상대를 찾는 중
+wx_intent_dating	Wants to meet someone / looking for a date	人と知り合いたい・恋愛対象を探している	누군가와 알고 지내고 싶음 / 연애 목적
+wx_intent_sales	Selling / soliciting customers	宣伝・客引き	판매 / 홍보
+wx_intent_recruit	Recruiting people or members	人を募集・勧誘している	사람 모집·회원 유치
+wx_intent_seek_help	Looking for help	助けを求めている	도움을 구하는 중
+wx_intent_network	Expanding their network	人脈を広げたい	인맥 확장
+wx_intent_curiosity	Just browsing around	なんとなく見て回っている	그냥 구경 중
+wx_nearby_menu_moments	View Moments	モーメントを見る	모먼트 보기
+wx_nearby_menu_tag	Add tag	タグを付ける	태그 달기
+wx_nearby_menu_block	Block	ブロック	차단
+wx_nearby_tag_dialog_title	Tag %1$s	%1$s にタグを付ける	%1$s에게 태그 달기
+wx_nearby_tag_hint	New tag	新しいタグ	새 태그
+wx_nearby_tag_add	Add	追加	추가
+wx_nearby_block_title	Block	ブロック	차단
+wx_nearby_block_text	Blocking removes %1$s from People Nearby (along with the chat history); no one with this name will be generated again.	ブロックすると %1$s は「近くの人」から削除され（チャット履歴も一緒）、同名の人は今後生成されません。	차단하면 %1$s(이)가 근처의 사람에서 삭제되고(채팅 기록 포함) 같은 이름의 사람은 다시 생성되지 않습니다.
+wx_nearby_block_confirm	Block	ブロック	차단
+wx_nearby_refresh_confirm_title	Refresh batch	一括更新	새로고침
+wx_nearby_refresh_drop_header	Will remove (%1$d)	削除対象（%1$d）	삭제할 사람(%1$d)
+wx_nearby_refresh_keep_header	Keep (%1$d)	保持（%1$d）	유지(%1$d)
+wx_nearby_refresh_keep_all	Keep all	すべて保持	모두 유지
+wx_nearby_refresh_keep_summary	Keeping %1$d of %2$d	%1$d / %2$d 人を保持	%2$d명 중 %1$d명 유지
+wx_nearby_refresh_no_candidates	No random strangers to refresh; confirming only creates new people	更新できるランダムな人はいません。確定すると新しい人だけ生成します	새로고침할 랜덤 낯선 사람이 없습니다. 확인하면 새 사람만 생성됩니다
+wx_nearby_refresh_confirm	Confirm refresh	更新を確認	새로고침 확정
+wx_nearby_never_chatted	Never chatted	未チャット	대화 없음
+wx_nearby_chatted_lines	%1$d messages	%1$d 件のやり取り	%1$d개 대화
+wx_person_moments_title	Their Moments	TA のモーメント	상대의 모먼트
+wx_person_moments_count	%1$d posts	%1$d 件の投稿	게시물 %1$d개
+wx_nearby_tag_stranger	Stranger	他人	낯선 사람
+wx_profile_entry_moments	Their Moments	TA のモーメント	상대의 모먼트
+wx_menu_chat_topic_cards	AI reply suggestions	AIに返信候補を考えさせる	AI가 답장 추천을 만들기
+wx_hi_friend_notice_title	Friend request	友達申請	친구 신청
+wx_hi_reject_notice	They declined your friend request: %1$s	相手はあなたの友達申請を断りました：%1$s	상대가 친구 신청을 거절했습니다: %1$s
+wx_hi_reject_notice_no_reason	They declined your friend request.	相手はあなたの友達申請を断りました。	상대가 친구 신청을 거절했습니다.
+wx_hi_incoming_title	%1$s wants to add you as a friend	%1$s が友達になりたがっています	%1$s 님이 친구가 되고 싶어 합니다
+wx_hi_incoming_text_no_reason	They enjoyed the chat and want to add you as a friend.	話が合ったようで、友達になりたいそうです。	대화가 즐거웠는지 친구가 되고 싶어 합니다.
+wx_hi_incoming_accept	Accept	同意	수락
+wx_hi_incoming_decline	Decline	婉拒	정중히 거절
+wx_hi_incoming_declined_note	You declined their friend request.	相手の友達申請を断りました。	상대의 친구 신청을 거절했습니다.
+wx_nearby_elapsed_label	Elapsed time	経過時間	경과 시간
+wx_nearby_refresh_moods	Status only	ステータスのみ更新	상태만 새로고침
+wx_nearby_refresh_moods_too	同时刷新附近人状态	近くの人の状態も一緒に更新	근처 사람 상태도 함께 새로고침
+wx_nearby_elapsed_value	%1$d h %2$d min	%1$d時間%2$d分	%1$d시간 %2$d분
+wx_nearby_worldbook_text	Scan the world book view for characters that have not appeared yet, and refresh everyone's mood and status. Pick how much time passed to fast-forward the world.	ワールドブックの視野からまだ登場していないキャラクターをスキャンし、全員の気分と近況を更新します。「経過時間」を選ぶと世界がその分だけ早送りされます。	월드북 시야에서 아직 등장하지 않은 캐릭터를 스캔하고 모두의 기분과 근황을 새로 고칩니다. '경과 시간'을 선택하면 세계가 그만큼 빨리 감깁니다.
+wx_nearby_refresh_random_text	Refresh from the random-passersby pool: anyone not marked Keep is replaced, the kept ones stay, and blank newcomers get a Keep tag automatically. Elapsed time fast-forwards the world.	ランダムな通行人プールから更新します。「保留」にチェックした人は残り、チェックのない人は入れ替わります。空の新規は自動で「保留」タグが付きます。「経過時間」で世界を早送りできます。	무작위 행인 풀에서 새로고침합니다. '보관'하지 않은 사람은 교체되고, 보관한 사람은 남습니다. 비어 있는 신규는 자동으로 '보관' 태그가 붙습니다. '경과 시간'으로 세계를 빨리 감을 수 있습니다.
+wx_nearby_refresh_moods_text	Re-roll the status of people already nearby; no new people are generated. Covers: new mood & reason, status text; current place & daily routine; moments (~20% post something new, more often from people you've interacted with; promoted contacts go to the main feed); knocks (old faces may greet you again). Time 0 = no fast-forward, refresh at the current time.	今いる近くの人のステータスだけを更新します。新しい人は生成しません。対象：新しい気分と理由・近況文／現在地と生活リズム／モーメンツ（約2割が新規投稿、やり取りした人ほど投稿しやすく、まだ交流のない人は少なめ。昇格相手は本編モーメンツへ）／ノック（既存の顔が改めて挨拶してくることも）。時間 0 = 早送りなし、現在の時刻で更新します。	지금 있는 근처 사람의 상태만 다시 새로고침합니다. 새 사람은 생성하지 않습니다. 대상: 새 기분과 이유·근황 문구 / 현재 위치와 생활 리듬 / 모먼트(약 20%가 새 게시물, 상호작용한 사람일수록 게시 가능성이 높고 교류가 없는 사람은 낮음; 승급 상대는 본편 모먼트로) / 노크(기존 얼굴이 다시 인사할 수도 있음). 시간 0 = 빨리 감기 없음, 현재 시각으로 새로고침.
+wx_nearby_worldbook_confirm	Start refresh	更新を開始	새로고침 시작
+wx_map_menu_context	Map context injection	マップコンテキスト注入	지도 컨텍스트 주입
+wx_map_ctx_title	Map context injection	マップコンテキスト注入	지도 컨텍스트 주입
+wx_map_ctx_hint	These materials are sent to the AI with map initialization, full regeneration and incremental edits; turning one off hides it from the map. Story floor count follows the story context settings, chat history is off by default, and contact Moments are no longer injected (their locations leak contact whereabouts)	これらの素材はマップ初期化・全量再生成・差分修正の際に AI へ送られます。オフにするとマップはその内容を見ません。本文の階数はストーリーコンテキスト設定に従い、チャット履歴は既定でオフ、連絡先のモーメンツは注入されません（位置が行動範囲を漏らします）	이 자료들은 지도 초기화, 전체 재생성, 증분 수정 시 AI에게 전달됩니다. 항목을 끄면 지도가 해당 내용을 보지 못합니다. 본문 층 수는 스토리 컨텍스트 설정을 따르며, 채팅 기록은 기본적으로 꺼져 있고, 연락처 모먼트는 더 이상 주입되지 않습니다(위치가 연락처 행적을 노출합니다)
+wx_inject_contact_chars	Contact line truncation	連絡人行の切り詰め	연락처 줄 자르기
+wx_inject_contact_chars_hint	Contacts injected into the story are truncated at this length per line; 0 = no limit. Default 200 fits the compressed profile	本文へ注入する連絡先行はこの文字数で切り詰め。0 = 無制限。既定 200 で圧縮プロフィールが収まる	스토리에 주입되는 연락처 줄은 이 글자 수에서 잘립니다. 0 = 제한 없음. 기본 200이면 압축 프로필이 들어갑니다
+wx_ctx_inject_chars	Line truncation length	行の切り詰め文字数	줄 자르기 글자 수
+wx_ctx_chat_days_unlimited	Enter -1 for no limit	-1 で期限なし	-1은 기간 제한 없음
+wx_ctx_desc_character	The character card worldview and persona, sent with each request	キャラカードの世界観と人設をリクエストに添付	캐릭터 카드의 세계관과 인설을 요청에 포함
+wx_ctx_desc_chats	Recent messages of each chat (private and group), at most 12 chats	各チャット（1対1とグループ）の最近メッセージ、最大12チャット	각 채팅(개인 및 그룹)의 최근 메시지, 최대 12개 채팅
+wx_ctx_desc_contacts	Contacts as slim lines: identity, relation, intent, routine and home	連絡先のスリム行：身分・関係・来意・作息・住処	연락처 슬림 줄: 신분, 관계, 의도, 생활 리듬, 거처
+wx_ctx_desc_feed	Recent posts of local strangers; exactly what stranger generation needs	同城の陌生人の最近投稿。陌生人生成に最適	동성의 낯선 사람들의 최근 동향. 낯선 사람 생성에 적합
+wx_ctx_desc_me	Who I am; without a description the AI infers it from the story	「私」が誰か。説明がなければ本文から推論	「나」가 누구인지; 설명이 없으면 본문에서 추론
+wx_ctx_desc_nearby	Interacted but not yet promoted people: usual place, intent and mood	交流済み未昇格の人：いつもの場所・来意・気分	교류했지만 승격되지 않은 사람: 단골 장소, 의도, 기분
+wx_ctx_desc_story	Recent story floors; count and filter follow the story context settings	最近の本文フロア。層数とフィルタはストーリーコンテキスト設定に従う	최근 본문 층; 층수와 필터는 스토리 컨텍스트 설정을 따름
+wx_ctx_desc_world_book	Which books and full vs. keyword mode follow the WeChat world book settings	どの本を全量/キーワードにするかは微信世界書設定に従う	어떤 책을 전체/키워드로 할지는 위챗 세계서 설정을 따름
+wx_ctx_inject_hint	0 = no truncation; shared by contacts and nearby lines	0 で無制限。連絡先と近くの人で共用	0은 자르기 없음; 연락처와 근처 사람 공용
+wx_ctx_number_title	Set value	数値を設定	값 설정
+wx_nearby_menu_ctx_gen	Materials for generating new people	新人生成の素材	새 사람 생성 자료
+wx_nearby_menu_ctx_refresh	Materials for mood refresh	気分更新の素材	기분 새로고침 자료
+wx_nearby_ctx_gen_title	New-people context injection	新人生成コンテキスト注入	새 사람 컨텍스트 주입
+wx_nearby_ctx_gen_hint	These materials are sent with the refresh-batch requests; turning one off hides it from the AI. The world book scan (world book characters) does not use these switches: it always uses entries + character card + story text + my identity, and entry loading follows the WeChat world book character budget	これらの素材は「一括更新」のリクエストに添付されます。オフにすると AI はその内容を見ません。世界書スキャン（世界書キャラクター）はこれらのスイッチを使わず、常に 条目＋キャラカード＋本文＋私の身分 を使い、条目の読み込みは微信世界書の文字数予算に従います	이 자료들은 「일괄 갱신」 요청에 전달됩니다. 항목을 끄면 AI가 해당 내용을 보지 못합니다. 세계서 스캔(세계서 캐릭터)은 이 스위치를 쓰지 않고 항상 조목+캐릭터 카드+본문+내 신분을 사용하며, 조목 적재는 위챗 세계서 글자 수 예산을 따릅니다
+wx_nearby_ctx_refresh_title	Mood-refresh context injection	気分更新コンテキスト注入	기분 새로고침 컨텍스트 주입
+wx_nearby_ctx_refresh_hint	Mood refresh covers promoted contacts too - their moods follow the WeChat chats, so chat history is on by default; the world book is off by default (the refreshed profiles already carry the worldview). The contact roster is not injected as background: promoted contacts already carry slim profiles in the refresh list	気分更新は昇格済み連絡先も対象です。気分は微信のチャットに追従するためチャット履歴は既定でオン、世界書は既定でオフ（更新対象のプロフィールに既に世界観が反映）。連絡先一覧は背景として注入しません：昇格済みは更新リストにスリムなプロフィール付き	기분 새로고침은 승격된 연락처도 대상입니다. 기분은 위챗 채팅을 따라가므로 채팅 기록은 기본 켜짐, 세계서는 기본 꺼짐(대상 프로필에 이미 세계관이 반영). 연락처 명단은 배경으로 주입하지 않습니다: 승격된 연락처는 갱신 목록에 슬림 프로필로 들어 있습니다
+wx_map_menu_copy	Copy map & people info	地図と人物情報をコピー	지도·인물 정보 복사
+wx_person_knock_fallback	Local fallback	ローカル補完	로컬 보완
+wx_nearby_menu_serial	Serial refresh (create first, then moods)	直列更新（先に生成、その後気分）	순차 갱신(먼저 생성 후 기분)
+wx_nearby_menu_ctx_feed	Feed context injection	動的コンテキスト注入	동적 컨텍스트 주입
+wx_nearby_menu_ctx_activity	Activity group context injection	活動グループのコンテキスト注入	활동 그룹 컨텍스트 주입
+wx_nearby_ctx_feed_title	Feed context injection	動的コンテキスト注入	동적 컨텍스트 주입
+wx_nearby_ctx_feed_hint	Feed refresh, activity recruit and comment-reply requests all carry the sections turned on here; turning one off hides that content from the AI. Chat history defaults to off — the feed is a public wall and private chats should not leak into it. The poster roster (nearby people + contacts), place dictionary, local events, your location and time of day are always injected and not controlled here	動的更新・活動召集・コメント返信のリクエストは、ここで有効にした材料をすべて使います。オフにすると AI はその内容を見ません。チャット履歴は既定でオフ——動的な壁は公開の場なので、私聊の内容を勝手に晒しません。投稿者のリスト（近くの人＋連絡先）、場所辞書、同城イベント、現在地と時間帯は常に注入され、ここでは制御できません	동적 새로고침, 활동 모집, 댓글 답변 요청은 여기에서 켠 자료를 모두 사용합니다. 끄면 AI가 해당 내용을 보지 못합니다. 채팅 기록은 기본 꺼짐 — 동적 피드는 공개 벽이므로 개인 채팅 내용을 흘리지 않습니다. 게시자 명단(근처 사람 + 연락처), 장소 사전, 동네 이벤트, 현재 위치와 시간대는 항상 주입되며 여기서 제어하지 않습니다
+wx_nearby_ctx_activity_title	Activity group context injection	活動グループのコンテキスト注入	활동 그룹 컨텍스트 주입
+wx_nearby_ctx_activity_hint	Group opening and on-site requests carry the sections turned on here; normal and preset modes are cut by the same switches. Opening requests always carry activity title / description / place / current time slot and member profiles; start time / organizer / participants / status are only injected into later activity-group chat replies. Member chats and the local feed default on, my identity defaults off — member profiles already carry the essentials	グループ開場と現地到着のリクエストは、ここで有効にした材料を使います。通常モードとプリセットモードで同じスイッチで切り取ります。開場リクエストには活動タイトル／説明／場所／現在の時間帯・メンバープロフィールが常に入ります。開始時刻／主催者／参加者／状態は、その後の活動グループのチャット返信にのみ注入されます。メンチャットと同動態は既定オン、自分の身分は既定オフ——メンバーのプロフィールに必要な情報は既に含まれます	그룹 오프닝과 현장 도착 요청은 여기에서 켠 자료를 사용합니다. 일반 모드와 프리셋 모드가 같은 스위치로 잘립니다. 개장 요청에는 활동 제목/설명/장소/현재 시간대와 멤버 프로필이 항상 들어갑니다. 시작 시간/주최자/참가자/상태는 이후 활동 그룹 채팅 답장에만 주입됩니다. 멤버 채팅과 동네 피드는 기본 켜짐, 내 신원은 기본 꺼짐 — 멤버 프로필에 필요한 정보가 이미 있습니다
+wx_time_behind_title	Story time is behind WeChat	本文の時刻がWeChatより遅れています	본문 시간이 위챗보다 늦습니다
+wx_time_behind_text	The story's latest floor is dated %1$s, while WeChat's current time is %2$s. Change the story time to WeChat time?	本文の最新フロアの時刻は %1$s、WeChatの現在時刻は %2$s です。本文の時刻をWeChatの時刻に変更しますか？	본문 최신 화의 시간은 %1$s, 위챗 현재 시간은 %2$s입니다. 본문 시간을 위챗 시간으로 바꿀까요?
+wx_time_behind_fix	Use WeChat time	WeChatの時刻に合わせる	위챗 시간으로
+wx_settings_data	Data	データ	데이터
+wx_data_clear_title	Clear this conversation's WeChat data	この会話のWeChatデータを消去	이 대화의 WeChat 데이터 지우기
+wx_data_clear_desc	Removes contacts, chats, Moments, the map and People Nearby. Your profile and WeChat settings are kept.	連絡先・チャット・モーメンツ・地図・近くの人はすべて消去されます。「私」のプロフィールとWeChat設定は残ります。	연락처, 채팅, 모멘트, 지도, 근처 사람이 모두 삭제됩니다. '나' 프로필과 WeChat 설정은 유지됩니다.
+wx_clear_data_title	Clear WeChat data	WeChatデータを消去	WeChat 데이터 지우기
+wx_clear_data_text	Permanently deletes this conversation's WeChat content: contacts, chats, Moments, People Nearby, the map, local feed, wallet and analyses. This cannot be undone. WeChat content already written in the story will be imported again on the next sync.	この会話のWeChat内容（連絡先・チャット・モーメンツ・近くの人・地図・ローカルフィード・財布・分析など）を完全に削除します。元に戻せません。ストーリー内のWeChat内容は次回の同期時に再インポートされます。	이 대화의 WeChat 콘텐츠(연락처, 채팅, 모멘트, 근처 사람, 지도, 로컬 피드, 지갑, 분석 등)를 영구 삭제합니다. 되돌릴 수 없습니다. 스토리에 이미 있는 WeChat 내용은 다음 동기화 때 다시 가져옵니다.
+wx_clear_data_media	Also delete this conversation's media files (chat images, call frames, Moments pictures, contact and nearby avatars)	この会話のメディアファイルも削除（チャット画像・通話フレーム・モーメンツ画像・連絡先と近くの人のアバター）	이 대화의 미디어 파일도 삭제(채팅 이미지, 통화 프레임, 모멘트 사진, 연락처 및 근처 사람 아바타)
+wx_clear_data_confirm	Clear	消去	지우기
+wx_clear_data_done	WeChat data cleared	WeChatデータを消去しました	WeChat 데이터를 지웠습니다
+wx_clear_data_failed	Failed to clear, try again later	消去に失敗しました。後でもう一度お試しください	지우기에 실패했습니다. 잠시 후 다시 시도해 주세요
+wx_branch_entry_menu	Start story branch	ストーリーブランチを開始	스토리 브랜치 시작
+wx_branch_list_title	Story branches	ストーリーブランチ	스토리 브랜치
+wx_branch_list_empty	No story branches yet. Open the "⋯" menu in a one-on-one, group, or stranger chat and tap "Start story branch" to create one.	まだストーリーブランチはありません。1対1、グループ、または見知らぬ人とのチャットの「⋯」メニューから「ストーリーブランチを開始」で作成できます。	아직 스토리 브랜치가 없습니다. 1:1, 그룹 또는 낯선 사람 채팅의 "⋯" 메뉴에서 "스토리 브랜치 시작"을 눌러 만드세요.
+wx_branch_entry_list_desc	Write a separate story with a character or group chat, then settle it into the main story	キャラクターやグループチャットと独立したストーリーを書き、後で本編にまとめられます	캐릭터 또는 그룹 채팅과 별도의 스토리를 쓰고 나중에 본편에 합칠 수 있습니다
+wx_branch_create_title	New story branch	ストーリーブランチ · 作成	스토리 브랜치 · 만들기
+wx_branch_create_base	Main story session	本編セッション	본편 세션
+wx_branch_create_anchor	Anchor floor	アンカー階層	기준 층
+wx_branch_create_anchor_fmt	Floor %1$d / %2$d	第 %1$d 階 / 全 %2$d 階	%1$d번 층 / 총 %2$d층
+wx_branch_create_anchor_empty	This session has no floors yet	このセッションにはまだ階層がありません	이 세션에는 아직 층이 없습니다
+wx_branch_create_prefix	Main story prefix: %1$d floors	本編の前置き：%1$d 階	본편 접두사: %1$d층
+wx_branch_create_filter	Filter prefix by story-context settings	ストーリーコンテキスト設定で前置きを絞る	스토리 컨텍스트 설정으로 접두사 거르기
+wx_branch_create_filter_hint	Uses the floor count and tag filter from WeChat "Story settings" (adjust under Me → Story settings)	WeChatの「ストーリー設定」の階層数とタグフィルターを使います（我→ストーリー設定で調整）	WeChat "스토리 설정"의 층 수와 태그 필터를 사용합니다 (나 → 스토리 설정에서 조정)
+wx_branch_create_filter_floors	Latest %1$d floors	直近 %1$d 階	최근 %1$d층
+wx_branch_create_materials	Materials to include	取り込む材料	가져올 자료
+wx_branch_create_profile	Character profile: %1$s	キャラクター設定：%1$s	캐릭터 프로필: %1$s
+wx_branch_create_profile_empty	Character profile: none	キャラクター設定：なし	캐릭터 프로필: 없음
+wx_branch_create_chats	WeChat chat history: %1$d messages (last %2$d days)	WeChatチャット履歴：%1$d件（直近%2$d日）	WeChat 채팅 기록: %1$d개 (최근 %2$d일)
+wx_branch_create_chats_off	WeChat chat history: none	WeChatチャット履歴：取り込まない	WeChat 채팅 기록: 가져오지 않음
+wx_branch_create_start	Create and start	作成して開始	만들고 시작
+wx_branch_create_location_hint	A branch is a separate storyline — best opened for someone unrelated to the main plot (e.g. a nearby stranger). Locations in a branch update the map directly; if you open one for a main-line character, their position and time may clash with the main line, so double-check before merging back.	ブランチは別のストーリーラインです。メインの筋と無関係な人物（近所の見知らぬ人など）に開くのがお勧め。ブランチ内の位置は直接マップに反映されます。メインラインの人物で開くと、その位置や時間がメインと衝突する場合があるので、統合前にご確認ください。	브랜치는 별도의 스토리 라인입니다. 본선 줄거리와 무관한 인물(예: 근처의 낯선 사람)에게 여는 것을 권장합니다. 브랜치 안의 위치는 지도에 바로 반영됩니다. 본선 인물로 열면 위치와 시간이 본선과 충돌할 수 있으니 병합 전에 확인하세요.
+wx_branch_create_failed	Failed to create branch: %1$s	ブランチの作成に失敗：%1$s	브랜치 생성 실패: %1$s
+wx_branch_ctx_entry	Context settings	コンテキスト設定	컨텍스트 설정
+wx_branch_ctx_title	Branch context injection	ブランチのコンテキスト注入	브랜치 컨텍스트 주입
+wx_branch_ctx_hint	This controls the WeChat chat history frozen into a new branch (days / limit). The fixed materials below are not controlled here: world books come from the main-story pipeline's book sources, profile and chats are snapshots frozen at creation, preset / regex follow the story session, and the user identity is the WeChat one.	ここで制御するのはブランチ作成時に凍結するWeChatチャット履歴（日数／件数）です。下の固定材料はここでは制御されません：世界書は本編パイプラインの書籍ソースから、プロフィールとチャットは作成時のスナップショット、プリセット／正規表現は本編セッション、ユーザーの身元はWeChat側のものに従います。	여기서 제어하는 것은 브랜치 생성 시 고정되는 WeChat 채팅 기록(일수/개수)입니다. 아래의 고정 자료는 여기서 제어되지 않습니다: 세계관 책은 본편 파이프라인의 책 소스를 따르고, 프로필과 채팅은 생성 시 스냅샷, 프리셋/정규식은 본편 세션, 사용자 신원은 WeChat 신원을 따릅니다.
+wx_branch_ctx_fixed_prefix	Main-story prefix floors	本編プレフィックス階層	본편 프리픽스 층
+wx_branch_ctx_fixed_prefix_desc	Frozen at branch creation (the anchor floor and everything before it); whether to filter and the floor count are chosen on the create page (defaulting to the setting), while the keep / drop tag mode follows the story context settings.	ブランチ作成時に凍結（アンカー階層とその以前）。フィルタの有無と階層数は作成ページで選び（既定は設定値）、残す／除くタグモードはストーリーコンテキスト設定に従います。	브랜치 생성 시 고정(앵커 층과 그 이전). 필터 여부와 층수는 생성 페이지에서 선택(기본값은 설정값)하고, 남길/제외할 태그 모드는 스토리 컨텍스트 설정을 따릅니다.
+wx_branch_ctx_fixed_profile	Target profile snapshot	相手プロフィールのスナップショット	상대 프로필 스냅샷
+wx_branch_ctx_fixed_profile_desc	Frozen at creation (hidden layers included): contacts / strangers get their own profile, groups get the group name, activity info and member profiles (blocked members excluded); always injected, cannot be turned off here.	作成時に凍結（隠し層込み）：連絡先・見知り人は本人のプロフィール、グループはグループ名＋活動情報＋メンバーのプロフィール（ブロック済みを除く）。常に注入され、ここではオフにできません。	생성 시 고정(숨겨진 층 포함): 연락처/낯선 사람은 본인 프로필, 그룹은 그룹명+활동 정보+멤버 프로필(차단 제외). 항상 주입되며 여기서는 끌 수 없습니다.
+wx_branch_ctx_fixed_worldbook	Main & supporting world books	本編・サポート世界書	본편·서포트 세계관 책
+wx_branch_ctx_fixed_worldbook_desc	Globally enabled world books + character / supporting-cast bound books + the one recorded in the branch session metadata, activated by the same engine as the main story (constant / keyword rules). Books unchecked at session level in the main story chat still ride along (only a global disable stops them); the WeChat world book settings do not participate in branches.	グローバルで有効な世界書＋キャラ／サポートのバインド書＋ブランチセッションメタデータの書を、本編と同じエンジンで（常駐／キーワード規則で）活性化します。本編チャットでセッション単位にチェックを外した書もブランチには乗り（グローバル無効化だけが止められ）、WeChat世界書設定はブランチに関与しません。	전역으로 활성화된 세계관 책+캐릭터/서포트 바인딩 책+브랜치 세션 메타데이터의 책을 본편과 같은 엔진이(상시/키워드 규칙으로) 활성화합니다. 본편 채팅에서 세션 단위로 체크를 해제한 책도 브랜치에는 포함되며(전역 비활성화만 막을 수 있음), WeChat 세계관 설정은 브랜치에 관여하지 않습니다.
+wx_branch_ctx_fixed_preset	Character card · Persona · Preset · Regex	キャラカード・ペルソナ・プリセット・正規表現	캐릭터 카드·페르소나·프리셋·정규식
+wx_branch_ctx_fixed_preset_desc	Branch replies use the same pipeline as the main story: character card / preset / regex come from the story session and global selection; the user identity is the WeChat nickname and description (not the main-story persona). Not controlled here.	ブランチ返信は本編と同じパイプライン：キャラカード／プリセット／正規表現は本編セッションと全体選択から、ユーザーの身元はWeChatのニックネームと説明（本編ペルソナではありません）。ここでは制御されません。	브랜치 응답은 본편과 같은 파이프라인: 캐릭터 카드/프리셋/정규식은 본편 세션과 전역 선택에서 오고, 사용자 신원은 WeChat 닉네임과 설명(본편 페르소나가 아님)입니다. 여기서는 제어되지 않습니다.
+wx_branch_ctx_go_setting	Open settings	設定を開く	설정 열기
+wx_branch_ctx_fixed_badge	Always on	必須	필수
+wx_branch_ctx_desc_chats	Only the target's own chat is included: contacts use their main chat, strangers the temp chat; group branches also include each member's private chat with you (limit and time window follow the group chat settings). Off = none of these.	相手本人のチャットだけを渡します：連絡先はメインチャット、見知り人は臨時チャット。グループのブランチでは各メンバーのあなたとの個別チャットも含まれます（件数と期間はグループチャット設定に従います）。オフ＝いずれも渡しません。	상대 본인의 대화만 포함합니다: 연락처는 메인 대화, 낯선 사람은 임시 대화. 그룹 브랜치는 멤버 각자와의 개인 대화도 포함(개수/기간은 그룹 채팅 설정을 따름). 끄면 모두 제외됩니다.
+wx_branch_ctx_floor_user	User	ユーザー	사용자
+wx_branch_ctx_floor_ai	AI	AI	AI
+wx_branch_ctx_floor_fmt	Floor %1$d (%2$s): %3$s	%1$d階層（%2$s）：%3$s	%1$d층(%2$s): %3$s
+wx_branch_ctx_expand	Expand	展開	펼치기
+wx_branch_ctx_collapse	Collapse	折りたたむ	접기
+wx_branch_ctx_preview_empty	(This branch currently has none of this material)	（このブランチには現在この材料がありません）	(이 브랜치에 현재 이 자료가 없습니다)
+wx_branch_window_title	Story branch · %1$s	ストーリーブランチ · %1$s	스토리 브랜치 · %1$s
+wx_branch_status_unmerged	Not merged	未統合	미병합
+wx_branch_status_merged	Merged up to floor %1$d	第 %1$d 階まで統合済み	%1$d층까지 병합됨
+wx_branch_status_ended	Ended · read-only	終了済み · 閲覧のみ	종료됨 · 읽기 전용
+wx_branch_end_action	End branch	ブランチを終了	분기 종료
+wx_branch_end_title	End this branch?	このブランチを終了しますか？	이 분기를 종료할까요?
+wx_branch_end_message	After ending, this branch for %1$s can no longer be chatted in or summarized — it becomes view-only, and their WeChat chats become visible to the main story again.	終了後、「%1$s」のこのブランチではチャットや要約ができず、記録の閲覧のみ可能になります。このキャラクターのWeChatチャットはメインストーリーから再び見えるようになります。	종료 후 '%1$s'의 이 분기에서는 채팅이나 요약을 할 수 없고 기록 보기만 가능합니다. 이 캐릭터의 WeChat 채팅은 메인 스토리에 다시 표시됩니다.
+wx_branch_end_confirm	End	終了	종료
+wx_branch_ended_footer	Branch ended — view only	ブランチは終了しました（閲覧のみ）	분기가 종료되었습니다(보기 전용)
+wx_branch_merge_tag_hint	Will be wrapped in the preset's summary tag: %1$s	プリセットの要約タグで包みます：%1$s	프리셋의 요약 태그로 감쌉니다: %1$s
+wx_branch_prefix_divider	── Branch starts here (main story floor %1$d) ──	── ブランチはここから（本編 %1$d 階）──	── 브랜치는 여기서 시작 (본편 %1$d층) ──
+wx_branch_prefix_readonly	Prefix snapshot is read-only	前置きスナップショットは読み取り専用	접두사 스냅샷은 읽기 전용
+wx_branch_merge_entry	Merge into story	本編に統合	본편에 병합
+wx_branch_merge_title	Merge into story	本編に統合	본편에 병합
+wx_branch_merge_range	Summary range: floors %1$d–%2$d	要約範囲：第 %1$d 階～第 %2$d 階	요약 범위: %1$d층 ~ %2$d층
+wx_branch_merge_generate	Generate summary	要約を生成	요약 생성
+wx_branch_merge_regenerate	Regenerate summary	要約を再生成	요약 다시 생성
+wx_branch_merge_write	Write to story	本編に書き込む	본편에 쓰기
+wx_branch_merge_working	Summarizing...	要約中…	요약 중…
+wx_branch_merge_failed	Summary failed: %1$s	要約に失敗：%1$s	요약 실패: %1$s
+wx_branch_merge_done	Merged into story · floor %1$d	本編に統合しました · 第 %1$d 階	본편에 병합됨 · %1$d층
+wx_branch_merge_done_generic	Merged into story	本編に統合しました	본편에 병합됨
+wx_branch_merge_recap_label	Recap text (editable)	回想本文（編集可）	요약 본문(편집 가능)
+wx_branch_merge_points_label	Key points	要点	핵심 요점
+wx_branch_merge_write_failed	Failed to write to story: %1$s	本編への書き込みに失敗：%1$s	본편 쓰기 실패: %1$s
+wx_branch_merge_main_busy	The main story is generating; try again later	本編を生成中です。後でもう一度お試しください	본편을 생성 중입니다. 나중에 다시 시도하세요
+wx_branch_merge_no_floors	No new branch floors to merge	統合できる新しい階層がありません	병합할 새 층이 없습니다
+wx_branch_merge_recap_empty	Recap cannot be empty	回想本文は空にできません	요약 본문은 비울 수 없습니다
+wx_branch_undo	Undo merge	統合を元に戻す	병합 취소
+wx_branch_undo_title	Undo last merge	最後の統合を元に戻す	마지막 병합 취소
+wx_branch_undo_confirm	This deletes the matching narrator floor from the main story and rolls the branch merge progress back one step.	本編末尾の対応するナレーション階層を削除し、ブランチの統合進捗を1つ前に戻します。	본편 끝의 해당 나레이션 층을 삭제하고 브랜치 병합 진행을 한 단계 뒤로 돌립니다.
+wx_branch_undo_done	Last merge undone	最後の統合を元に戻しました	마지막 병합을 취소했습니다
+wx_branch_undo_failed	Undo failed: %1$s	元に戻すのに失敗：%1$s	취소 실패: %1$s
+wx_branch_delete_title	Delete story branch	ストーリーブランチを削除	스토리 브랜치 삭제
+wx_branch_delete_message	Delete this story branch for "%1$s"? Narrator floors already merged into the main story are not removed.	「%1$s」のこのストーリーブランチを削除しますか？本編に統合済みのナレーション階層は削除されません。	"%1$s"의 이 스토리 브랜치를 삭제할까요? 본편에 이미 병합된 나레이션 층은 삭제되지 않습니다.
+wx_branch_list_desc_unmerged	%1$s · Not merged	%1$s · 未統合	%1$s · 미병합
+wx_branch_list_desc_merged	%1$s · Merged up to floor %2$d	%1$s · 第 %2$d 階まで統合済み	%1$s · %2$d층까지 병합됨
+wx_branch_list_desc_ended	%1$s · Ended	%1$s · 終了済み	%1$s · 종료됨
+wx_prompt_story_branch_summary_label	Story branch summary prompt	ストーリーブランチ要約プロンプト	스토리 브랜치 요약 프롬프트
+wx_branch_loading_failed	Failed to load the branch: %1$s	ブランチの読み込みに失敗：%1$s	브랜치 읽기 실패: %1$s
+wx_branch_delete	Delete	削除	삭제
+wx_branch_activity_thinking	Thinking…	思考中…	생각 중…
+wx_branch_activity_streaming	Streaming…	ストリーミング中	스트리밍 중
+wx_branch_activity_ready	New floor ready	最新の階層が生成されました	새 최신 층 생성됨
+wx_branch_activity_failed	Generation failed	生成に失敗しました	생성 실패
+wx_branch_create_group_profile	Group profile: %1$s	グループ設定：%1$s	그룹 프로필: %1$s
+wx_branch_create_group_profile_empty	Group profile: none	グループ設定：なし	그룹 프로필: 없음
+wx_worlds_strip_scripts_warn	Note: when jailbreak content lives inside entry scripts, turning this on may weaken the jailbreak	注意：破限の内容がエントリのスクリプト内にある場合、オンにすると破限が弱まる可能性があります	주의: 해제 내용이 항목 스크립트 안에 있으면 켜면 해제 효과가 약해질 수 있습니다
+wx_worlds_reset_entries	Reset to the world book's defaults	ワールドブックの既定状態に戻す	월드북 기본 상태로 초기화
+wx_nearby_avatar_regen	Also regenerate avatars	同時にアバターを再生成	아바타도 다시 생성
+wx_nearby_avatar_regen_hint	Pick whose avatars to regenerate (from their existing avatar prompts; the old avatar stays until the new image succeeds)	アバターを作り直す人を選びます（既存のアバタープロンプトで再生成。新しい画像が成功するまで旧アバターは残ります）	아바타를 다시 만들 사람을 고르세요(기존 아바타 프롬프트로 재생성, 새 이미지가 성공할 때까지 기존 아바타 유지)
+wx_nearby_avatar_regen_empty	No one can have their avatar regenerated	アバターを再生成できる人がいません	아바타를 다시 생성할 수 있는 사람이 없습니다
+wx_nearby_avatar_regen_count	%1$d selected	%1$d 人を選択中	%1$d명 선택
+wx_nearby_worldbook_unchanged_title	The world book has not changed	ワールドブックの内容は変わっていません	월드북 내용이 변하지 않았습니다
+wx_nearby_worldbook_unchanged_body	The world book has not changed, so rescanning will most likely not surface new characters. Continue anyway?	ワールドブックの内容が変わっていないため、再スキャンで新しいキャラクターが見つかる可能性は低いです。続けますか？	월드북 내용이 변하지 않아 다시 스캔해도 새 캐릭터가 나올 가능성이 낮습니다. 계속할까요?
+wx_nearby_worldbook_unchanged_confirm	Continue	続ける	계속
+wx_nearby_scan_no_new	No new characters this time: everyone in the world book is already in Nearby	今回新しいキャラクターはいません：ワールドブックのキャラクターはすでに近くの人にいます	이번엔 새 캐릭터가 없습니다: 월드북 캐릭터는 이미 근처 사람에 있습니다
+wx_map_ctx_fixed_inputs	Map task input	マップタスク入力	지도 작업 입력
+wx_map_ctx_fixed_inputs_desc	Init has no extra local input; a full rebuild carries the existing place names (★ = renamed by the user, must be kept); an incremental edit carries the user's feedback and the existing place table (★/○ marks). Fixed, not controlled by this page.	初期化には追加のローカル入力はありません。全量再生成では既存の地名（★＝ユーザーが改名した名前は必ず維持）を、増分修改ではユーザーのフィードバック原文と既存地点表（★/○ 付き）を固定で注入します。このページのスイッチでは制御できません。	초기화에는 추가 로컬 입력이 없습니다. 전체 재생성은 기존 지명(★=사용자가 바꾼 이름은 반드시 유지)을, 증분 수정은 사용자 피드백 원문과 기존 장소 표(★/○ 표기)를 고정으로 주입합니다. 이 페이지의 스위치로는 제어되지 않습니다.
+wx_map_ctx_fixed_protocol	Map protocol and naming rules	マップ出力プロトコルと地名規則	지도 출력 프로토콜과 지명 규칙
+wx_map_ctx_fixed_protocol_desc	Place types, size, coordinates, roads, districts, housing pyramid, detached-house count and the JSON shape with unique place names are hard-coded in the prompt.	地点タイプ、規模、座標、道路、片区、住宅ピラミッド、戸建数の規則、地名一意の JSON 構造はすべてプロンプトに固定されています。	장소 유형, 규모, 좌표, 도로, 구역, 주거 피라미드, 단독주택 수 규칙, 지명 고유 규칙과 JSON 구조가 모두 프롬프트에 고정되어 있습니다.
+wx_map_ctx_fixed_sources	Where world books and story come from	世界書と本編の出所	세계관 책과 본편 출처
+wx_map_ctx_fixed_sources_desc	Which books and entries plus the character budget are set in Me → World books; story floors and filter in Me → Story context. The switches here only decide whether the section is carried.	どの書籍・条目をどの字数上限で使うかは「我 → 世界書」、本編の階数とフィルターは「我 → 本編コンテキスト」で設定します。ここでのスイッチはその段落を載せるかどうかだけを決めます。	어떤 책/항목을 어떤 글자 수 한도로 쓸지는 '나 → 세계관 책', 본편 층수와 필터는 '나 → 본편 컨텍스트'에서 설정합니다. 여기의 스위치는 해당 구간을 싣는지 여부만 결정합니다.
+wx_nearby_ctx_fixed_place	Place dictionary and residents	地点辞書と居住者	장소 사전과 거주자
+wx_nearby_ctx_fixed_place_desc	The map's place dictionary (with type notes), who is already at each place, and who lives where (detached full or not) are injected as fixed.	マップの地点辞書（タイプ注記付き）、各地点に既にいる人、どこに誰が住むか（戸建は満室か）を固定で注入します。	지도의 장소 사전(유형 주석 포함), 각 장소에 이미 있는 사람, 어디에 누가 사는지(단독주택 만실 여부)를 고정으로 주입합니다.
+wx_nearby_ctx_fixed_me	Current place	現在地	현재 위치
+wx_nearby_ctx_fixed_me_desc	Your current place is always injected; your WeChat nickname and description are controlled by the My identity switch above (while following a character the character library's identity is used, not Me → Profile).	現在地は常に注入されます。WeChat のニックネームと説明は上の「自分の身元」スイッチで制御されます（キャラ追従中はキャラライブラリの身元を使い、「我 → 資料」ではありません）。	현재 위치는 항상 주입됩니다. WeChat 닉네임과 설명은 위의 '나의 신원' 스위치로 제어됩니다(캐릭터 팔로우 중에는 캐릭터 라이브러리의 신원을 사용하며 '나 → 프로필'이 아닙니다).
+wx_nearby_ctx_fixed_constraints	Generation constraints	生成制約	생성 제약
+wx_nearby_ctx_fixed_constraints_desc	Gender, age range, this time slot's headcount make-up and name dedupe (including the blocklist) are injected. Set them in Me → Map & Nearby.	性別・年齢・この時間帯の人数構成・重複名の回避（ブラックリストを含む）を注入します。設定は「我 → 地図と近くの人」にあります。	성별, 연령대, 이 시간대의 인원 구성, 중복 이름 회피(블랙리스트 포함)를 주입합니다. 설정은 '나 → 지도와 주변 사람'에 있습니다.
+wx_nearby_ctx_fixed_verdict	Friend request verdict shares this group	友だち申請の判定はこの組を共用	친구 요청 판정이 이 그룹 공유
+wx_nearby_ctx_fixed_verdict_desc	The accept/decline verdict reads this same switch group but only consumes the Me section. It has no separate settings page.	承認/拒否の判定は同じスイッチ群を読みますが、消費するのは「自分の身元」の節だけです。専用の設定ページはありません。	수락/거절 판정은 같은 스위치 그룹을 읽지만 '나의 신원' 섹션만 소비합니다. 전용 설정 페이지는 없습니다.
+wx_nearby_ctx_fixed_scan	World-book scan does not use this page	世界書スキャンはこのページ不使用	세계관 책 스캔은 이 페이지 미사용
+wx_nearby_ctx_fixed_scan_desc	It always carries the character card, recent story, my identity and the picked book's entries. Entry point: nearby page → scan world books.	キャラカード、本編の最近、自分の身元、選んだ書籍の条目を常に注入します。入口は「近くの人」→「世界書をスキャン」です。	캐릭터 카드, 최근 본편, 나의 신원, 선택한 책의 항목을 항상 주입합니다. 입구: 주변 사람 → 세계관 책 스캔.
+wx_nearby_ctx_refresh_fixed_list	People to refresh this round	今回更新する人	이번에 새로고침할 사람
+wx_nearby_ctx_refresh_fixed_list_desc	Everyone whose mood/status expired, promoted contacts included, with their profile, current place and schedule.	気分/状態が期限切れの人（昇格済みの連絡先を含む）と、そのプロフィール・現在地・生活リズム。	기분/상태가 만료된 사람(승격된 연락처 포함)과 그들의 프로필, 현재 장소, 생활 리듬.
+wx_nearby_ctx_refresh_fixed_place	Place dictionary and residents	地点辞書と居住者	장소 사전과 거주자
+wx_nearby_ctx_refresh_fixed_place_desc	The map's place dictionary and who lives where; used to fill schedules and split detached houses.	マップの地点辞書と居住者。生活リズムの補完と戸建の分割に使います。	지도 장소 사전과 거주자. 생활 리듬 보완과 단독주택 분리에 사용합니다.
+wx_nearby_ctx_refresh_fixed_anchor	Time and my recent actions	時刻と自分の最近の行動	시간과 나의 최근 행동
+wx_nearby_ctx_refresh_fixed_anchor_desc	Current WeChat time anchor and your recent actions (likes/posts). Local events and proactive knocks are produced in this same call.	現在の WeChat 時刻アンカーと、自分の最近の行動（いいね/投稿）。同城イベントと主動的な声かけも同じ呼び出しで生成されます。	현재 WeChat 시간 앵커와 나의 최근 행동(좋아요/게시물). 같은 호출에서 동네 이벤트와 먼저 말 거는 사람도 생성됩니다.
+wx_nearby_ctx_feed_fixed_people	Who can post	投稿できる人	글을 쓸 수 있는 사람
+wx_nearby_ctx_feed_fixed_people_desc	Local nearby people plus contacts (name is the ID). Not affected by the Contacts / Nearby switches on this page.	ローカルの近くの人＋連絡先（名前が ID）。このページの連絡先／近くの人スイッチの影響を受けません。	로컬 주변 사람 + 연락처(이름이 ID). 이 페이지의 연락처/주변 사람 스위치와 무관합니다.
+wx_nearby_ctx_feed_fixed_place	Place and time slot	場所と時間帯	장소와 시간대
+wx_nearby_ctx_feed_fixed_place_desc	The map's place dictionary, this slot's local events, your current place and the time slot.	マップの地点辞書、この時間帯の同城イベント、自分の現在地と時間帯。	지도 장소 사전, 이 시간대의 동네 이벤트, 나의 현재 위치와 시간대.
+wx_nearby_ctx_feed_fixed_protocol	Post protocol	投稿プロトコル	게시물 프로토콜
+wx_nearby_ctx_feed_fixed_protocol_desc	Each post may carry a location; image/video fields follow the content version — the text version never emits media fields.	各投稿は location を持てます。画像/動画フィールドはコンテンツ版に従い、文字版には出ません。	각 게시물은 location을 가질 수 있습니다. 이미지/영상 필드는 콘텐츠 버전을 따르며 텍스트 버전에는 나오지 않습니다.
+wx_nearby_ctx_activity_fixed_info	Activity info	イベント情報	활동 정보
+wx_nearby_ctx_activity_fixed_info_desc	Group opening / on-site requests always carry the title, description, place, current time slot and member profiles; start time, host, sign-ups and status are only injected into later activity-group chat replies.	グループ開場／現地到着のリクエストにはタイトル・説明・場所・現在の時間帯・メンバープロフィールが固定で入ります。開始時刻・主催者・参加者・状態は、その後の活動グループのチャット返信にのみ注入されます。	그룹 개장/현장 도착 요청에는 제목, 설명, 장소, 현재 시간대, 멤버 프로필이 항상 들어갑니다. 시작 시간, 주최자, 참가자, 상태는 이후 활동 그룹 채팅 답장에만 주입됩니다.
+wx_nearby_ctx_activity_fixed_members	Group member profiles	グループメンバーのプロフィール	그룹 멤버 프로필
+wx_nearby_ctx_activity_fixed_members_desc	Everyone's profile except blocked people; opening and arrival messages are written from these.	ブロックした人を除く全員のプロフィール。開始・到着メッセージはこれをもとに書きます。	차단한 사람을 제외한 전원의 프로필. 개장/도착 메시지는 이를 바탕으로 씁니다.
+wx_nearby_ctx_activity_fixed_scene	Opening rules	開始ルール	개장 규칙
+wx_nearby_ctx_activity_fixed_scene_desc	Opening and arrival output name: content lines, not JSON; the activity info is also injected into the group chat afterward.	開始・到着は JSON ではなく「名前: 内容」行で出力します。イベント情報は以降のグループチャットにも注入されます。	개장/도착은 JSON이 아니라 '이름: 내용' 줄로 출력합니다. 활동 정보는 이후 그룹 채팅에도 주입됩니다.
+wx_ctxinfo_entry	Context notes	コンテキスト説明	컨텍스트 설명
+wx_ctxinfo_hint	These are the materials this kind of request carries; each line says whether it is carried, why, and where to adjust it.	この種のリクエストが持つ材料です。各行に載るかどうか・理由・調整場所を書いています。	이 종류의 요청이 싣는 재료입니다. 각 줄에 포함 여부, 이유, 조정 위치를 적었습니다.
+wx_ctxinfo_title_chat	Chat context	チャットのコンテキスト	채팅 컨텍스트
+wx_ctxinfo_title_call	Video call context	ビデオ通話のコンテキスト	영상 통화 컨텍스트
+wx_ctxinfo_title_moments	Moments context	モーメンツのコンテキスト	모멘츠 컨텍스트
+wx_ctxinfo_on	Carried	あり	포함
+wx_ctxinfo_off	Not carried	なし	미포함
+wx_ctxinfo_chat_history_title	Chat window history	チャット履歴	채팅 기록
+wx_ctxinfo_chat_history_desc	Latest %1$d messages (text and media prompts); %2$s. Change in Me → WeChat context.	最新 %1$d 件のメッセージ（本文とメディアのプロンプト）。%2$s。「我 → WeChatコンテキスト」で変更。	최근 %1$d개 메시지(텍스트 및 미디어 프롬프트). %2$s. '나 → WeChat 컨텍스트'에서 변경.
+wx_ctxinfo_media_full	the latest %1$d image/video prompts keep their full text	画像/動画プロンプトは最新 %1$d 件を全文保持	이미지/영상 프롬프트는 최근 %1$d개만 전문 유지
+wx_ctxinfo_media_all	all image/video prompts keep their full text	画像/動画プロンプトはすべて全文保持	이미지/영상 프롬프트 전부 전문 유지
+wx_ctxinfo_peer_title	Groups from the other side (private chats)	相手が参加するグループ（個人チャット）	상대가 참여한 그룹(1:1 채팅)
+wx_ctxinfo_peer_desc	%1$s. Change in Me → WeChat context → Groups from the other side.	%1$s。「我 → WeChatコンテキスト → 相手のグループ」で変更。	%1$s. '나 → WeChat 컨텍스트 → 상대의 그룹'에서 변경.
+wx_ctxinfo_peer_summary	up to %1$d per group, latest %2$d groups, window %3$s, %4$d-character budget	各グループ最大 %1$d 件、直近 %2$d グループ、期間 %3$s、合計 %4$d 字	그룹당 최대 %1$d개, 최근 %2$d개 그룹, 기간 %3$s, 총 %4$d자
+wx_ctxinfo_member_title	Members' private chats (group chats)	メンバーとの個人チャット（グループ）	멤버와의 1:1 채팅(그룹)
+wx_ctxinfo_member_desc	%1$s. Change in Me → WeChat context → Members' private chats.	%1$s。「我 → WeChatコンテキスト → メンバーの個人チャット」で変更。	%1$s. '나 → WeChat 컨텍스트 → 멤버 1:1 채팅'에서 변경.
+wx_ctxinfo_member_off_desc	Not carried (activity-group context turned members' private chats off); %1$s. Change in Me → WeChat context → Members' private chats.	なし（活動グループのコンテキストでメンバーの個人チャットがオフ）。%1$s。「我 → WeChatコンテキスト → メンバーの個人チャット」で変更。	미포함(활동 그룹 컨텍스트에서 멤버 1:1 채팅 꺼짐). %1$s. '나 → WeChat 컨텍스트 → 멤버 1:1 채팅'에서 변경.
+wx_ctxinfo_member_summary	up to %1$d per member, window %2$s	各人最大 %1$d 件、期間 %2$s	1인당 최대 %1$d개, 기간 %2$s
+wx_ctxinfo_nearby_title	Stranger frame (nearby chats)	ストレンジャーフレーム（近くの人チャット）	낯선 사람 프레임(주변인 채팅)
+wx_ctxinfo_nearby_desc	The stranger's full profile, current place, knock reason and history are fixed; counts follow the private-chat window. Nearby chats carry no story and, in normal mode, no phone world books.	ストレンジャーの完全プロフィール、現在地、声かけ理由、履歴を固定で組み込みます。件数は個人チャットの上限に従います。近くの人とのチャットは本編も、通常モードではスマホの世界書も持ちません。	낯선 사람의 전체 프로필, 현재 장소, 먼저 말 건 이유, 기록을 고정으로 넣습니다. 개수는 1:1 채팅 한도를 따릅니다. 주변인 채팅은 본편을 싣지 않으며, 일반 모드에서는 휴대폰 세계관 책도 싣지 않습니다.
+wx_ctxinfo_nearby_me_title	My identity (inside the stranger frame)	自分の身元（ストレンジャーフレーム内）	나의 신원(낯선 사람 프레임 내)
+wx_ctxinfo_nearby_me_desc	The stranger frame carries your WeChat nickname and description (not the story persona). Change in Me → Profile.	ストレンジャーフレームに WeChat のニックネームと説明（本編の身元ではありません）が入ります。「我 → 資料」で変更。	낯선 사람 프레임에 WeChat 닉네임과 설명(본편 페르소나 아님)이 들어갑니다. '나 → 프로필'에서 변경.
+wx_ctxinfo_story_title	Recent story	本編の最近	최근 본편
+wx_ctxinfo_story_desc	%1$s; %2$d floors; filter: %3$s. Change in Me → Story context.	%1$s。%2$d 階。フィルター：%3$s。「我 → 本編コンテキスト」で変更。	%1$s. %2$d개 층. 필터: %3$s. '나 → 본편 컨텍스트'에서 변경.
+wx_ctxinfo_story_off_default	Not carried	なし	미포함
+wx_ctxinfo_story_off_activity	Not carried (activity-group context turned story off)	なし（活動グループのコンテキストで本編オフ）	미포함(활동 그룹 컨텍스트에서 본편 꺼짐)
+wx_ctxinfo_worldbook_title	World books	世界書	세계관 책
+wx_ctxinfo_worldbook_desc	%1$d book(s) attached to this conversation; %2$s; budget %3$d chars (0 = unlimited); scripts %4$s. Change in Me → World books.	この会話に %1$d 冊。%2$s。字数上限 %3$d（0 = 無制限）。スクリプトは%4$s。「我 → 世界書」で変更。	이 대화에 %1$d권. %2$s. 글자 수 한도 %3$d(0 = 무제한). 스크립트는 %4$s. '나 → 세계관 책'에서 변경.
+wx_ctxinfo_worldbook_off_desc	Not carried (%1$s); %2$d book(s) attached to this conversation; %3$s; budget %4$d chars (0 = unlimited); scripts %5$s. Change in Me → World books.	なし（%1$s）。この会話に %2$d 冊。%3$s。字数上限 %4$d（0 = 無制限）。スクリプトは%5$s。「我 → 世界書」で変更。	미포함(%1$s). 이 대화에 %2$d권. %3$s. 글자 수 한도 %4$d(0 = 무제한). 스크립트는 %5$s. '나 → 세계관 책'에서 변경.
+wx_ctxinfo_worldbook_off_activity	activity-group context turned world books off	活動グループのコンテキストで世界書オフ	활동 그룹 컨텍스트에서 세계관 책 꺼짐
+wx_ctxinfo_worldbook_off_not_preset	normal mode does not read world books; they are injected only when strong jailbreak mode is on	通常モードは世界書を読みません（強力破限モードのみ注入）	일반 모드에서는 세계관 책을 읽지 않습니다(강력 제한 해제 모드에서만 주입)
+wx_ctxinfo_wb_all	all checked entries are injected	チェックした条目を全量注入	체크한 항목을 전량 주입
+wx_ctxinfo_wb_keyed	constant entries + keyword hits only	常駐 + キーワード一致のみ	상시 항목 + 키워드 일치만
+wx_ctxinfo_wb_strip	stripped before sending	送信前に除去	전송 전 제거
+wx_ctxinfo_wb_keep	sent as-is	原文のまま送信	원문 그대로 전송
+wx_ctxinfo_profile_title	Character profiles	人物プロフィール	인물 프로필
+wx_ctxinfo_profile_desc	Unified profiles of contacts / group members; nearby chats carry strangers' full profiles. Fixed, blocked people excluded.	連絡先/グループメンバーの統合プロフィール。近くの人とのチャットはストレンジャーの完全プロフィール。固定で、ブロックした人は除外。	연락처/그룹 멤버의 통합 프로필. 주변인 채팅은 낯선 사람의 전체 프로필. 고정이며 차단한 사람은 제외.
+wx_ctxinfo_background_title	Story background	本編背景	본편 배경
+wx_ctxinfo_background_desc	The character card's background and scenario are injected into chat requests. Fixed (not carried when an activity group turns the character card off).	キャラカードの背景とシーンはチャットリクエストに注入されます。固定（活動グループでキャラカードをオフにすると載りません）。	캐릭터 카드의 배경과 장면은 채팅 요청에 주입됩니다. 고정(활동 그룹에서 캐릭터 카드를 끄면 실리지 않음).
+wx_ctxinfo_background_off_activity	Not carried (activity-group context turned the character card off).	なし（活動グループのコンテキストでキャラカードオフ）。	미포함(활동 그룹 컨텍스트에서 캐릭터 카드 꺼짐).
+wx_ctxinfo_interaction_title	Interactions	交流の事実	상호작용 사실
+wx_ctxinfo_interaction_desc	Injected only when you and the chat partner (group members in groups) have really interacted on the feed / Moments; not carried without interactions. Fixed.	あなたと相手（グループはメンバー）が同城動態／モーメンツで実際に交流した事実がある時だけ注入します。交流がなければ載りません。固定。	당신과 상대(그룹은 멤버)가 동네 피드/모멘츠에서 실제로 상호작용한 사실이 있을 때만 주입합니다. 상호작용이 없으면 실리지 않습니다. 고정.
+wx_ctxinfo_me_title	My identity	自分の身元	나의 신원
+wx_ctxinfo_me_desc	WeChat nickname and description (not the story persona). Change in Me → Profile.	WeChat のニックネームと説明（本編の身元ではありません）。「我 → 資料」で変更。	WeChat 닉네임과 설명(본편 페르소나 아님). '나 → 프로필'에서 변경.
+wx_ctxinfo_prompts_title	Prompts	プロンプト	프롬프트
+wx_ctxinfo_prompts_desc	Private / group slot texts, the jailbreak slot and content version. Change in Me → Prompts.	個人／グループのスロット文、破限スロット、コンテンツ版。「我 → プロンプト」で変更。	1:1/그룹 슬롯 텍스트, 제한 해제 슬롯, 콘텐츠 버전. '나 → 프롬프트'에서 변경.
+wx_ctxinfo_nearby_prompts_desc	Private slot, stranger slot and content version; strong jailbreak mode: %1$s. Change in Me → Prompts.	個人スロット、ストレンジャースロット、コンテンツ版。強力破限モード：%1$s。「我 → プロンプト」で変更。	1:1 슬롯, 낯선 사람 슬롯, 콘텐츠 버전. 강력 제한 해제 모드: %1$s. '나 → 프롬프트'에서 변경.
+wx_ctxinfo_jailbreak_title	Strong jailbreak mode	強力破限モード	강력 제한 해제 모드
+wx_ctxinfo_jailbreak_on	On; preset: %1$s	オン。プリセット：%1$s	켜짐. 프리셋: %1$s
+wx_ctxinfo_jailbreak_off	Off (WeChat replies use plain assembly)	オフ（WeChat 返信は通常組み立て）	꺼짐(WeChat 답장은 일반 조립)
+wx_ctxinfo_jailbreak_off_plain	Off (plain assembly)	オフ（通常組み立て）	꺼짐(일반 조립)
+wx_ctxinfo_jailbreak_desc	%1$s. Change in Me → Prompts.	%1$s。「我 → プロンプト」で変更。	%1$s. '나 → 프롬프트'에서 변경.
+wx_ctxinfo_location_title	Location statement	位置の宣言	위치 선언
+wx_ctxinfo_location_desc	Both sides' current places and the WeChat time slot, fixed at the end of the request; omitted when there is no map.	双方の現在地と WeChat の時間帯をリクエスト末尾に固定で追加。マップがない場合は省略。	양측의 현재 위치와 WeChat 시간대를 요청 끝에 고정으로 추가. 지도가 없으면 생략.
+wx_ctxinfo_activity_title	Activity info (activity groups only)	イベント情報（イベントグループのみ）	활동 정보(활동 그룹 전용)
+wx_ctxinfo_activity_desc	Activity title, description, place, start time, host, sign-ups and status are fixed input; the local feed / my identity are appended per the activity-group context switches.	タイトル、説明、場所、開始時刻、主催者、参加者、状態を固定注入。同城動態／自分の身元は活動グループのコンテキストスイッチに従って追加されます。	제목, 설명, 장소, 시작 시간, 주최자, 참가자, 상태를 고정 주입. 동네 피드/나의 신원은 활동 그룹 컨텍스트 스위치에 따라 추가됩니다.
+wx_ctxinfo_call_history_title	Chat history	チャット履歴	채팅 기록
+wx_ctxinfo_call_history_desc	Shares the private-chat window limit (latest %1$d). Call lines, action lines and declared frame lines all enter the next round (frames occupy a history slot). Change in Me → WeChat context.	個人チャットと同じ上限（最新 %1$d 件）。通話の台詞・動作行・宣言済みの画面フレーム行はすべて次ターンに入ります（フレームは履歴枠を消費）。「我 → WeChatコンテキスト」で変更。	1:1 채팅과 같은 한도(최근 %1$d개). 통화 대사, 동작 줄, 선언된 화면 프레임 줄이 모두 다음 턴에 들어갑니다(프레임은 기록 칸을 차지). '나 → WeChat 컨텍스트'에서 변경.
+wx_ctxinfo_call_context_title	Call trigger context	通話のトリガー文脈	통화 트리거 컨텍스트
+wx_ctxinfo_call_context_desc	Each round appends the elapsed call time, call scene and call rules; cannot be turned off.	毎ターン、通話経過時間・シーン・通話ルールを追記します。オフにできません。	매 턴 통화 경과 시간, 통화 장면, 통화 규칙을 덧붙입니다. 끌 수 없습니다.
+wx_ctxinfo_call_frames_title	Frames and x-ray	画面と透視	화면과 투시
+wx_ctxinfo_call_frames_desc	Frame prompts follow the content version; the x-ray switch is in the call ⋯ menu (eye); turning it off disables x-ray; x-ray frames are written by the AI as [image_xray] after a frame line.	画面プロンプトはコンテンツ版に従います。透視スイッチは通話の ⋯ メニュー（目）にあり、オフにすると透視不可。透視図は AI が画面行の後に [image_xray] を書いた時に生成されます。	화면 프롬프트는 콘텐츠 버전을 따릅니다. 투시 스위치는 통화 ⋯ 메뉴(눈)에 있으며, 끄면 투시가 비활성화됩니다. 투시 화면은 AI가 화면 줄 뒤에 [image_xray]를 쓸 때 생성됩니다.
+wx_ctxinfo_moments_feed_title	Current Moments feed	モーメンツの現状	모멘츠 현황
+wx_ctxinfo_moments_feed_desc	Latest %1$d posts and comments (fixed cap), with media prompt summaries.	最新 %1$d 件の投稿とコメント（上限固定）。メディアプロンプトの要約付き。	최근 %1$d개 게시물과 댓글(상한 고정). 미디어 프롬프트 요약 포함.
+wx_ctxinfo_moments_chat_title	Chat history	チャット履歴	채팅 기록
+wx_ctxinfo_moments_chat_desc	Window %1$s, up to %2$d per conversation. Change in Me → WeChat context → Moments.	期間 %1$s、各会話最大 %2$d 件。「我 → WeChatコンテキスト → モーメンツ」で変更。	기간 %1$s, 대화당 최대 %2$d개. '나 → WeChat 컨텍스트 → 모멘츠'에서 변경.
+wx_ctxinfo_moments_contacts_title	Contact profiles	連絡先プロフィール	연락처 프로필
+wx_ctxinfo_moments_contacts_desc	Full profiles of every unblocked contact. Fixed.	ブロックしていない全連絡先の完全プロフィール。固定。	차단하지 않은 모든 연락처의 전체 프로필. 고정.
+wx_ctxinfo_moments_background_title	Story background	本編背景	본편 배경
+wx_ctxinfo_moments_background_desc	The character card background of the story session. Fixed.	本編セッションのキャラカード背景。固定。	본편 세션의 캐릭터 카드 배경. 고정.
+wx_ctxinfo_moments_prompts_title	Moments prompts	モーメンツプロンプト	모멘츠 프롬프트
+wx_ctxinfo_moments_prompts_desc	Moments slot, jailbreak slot and content version. Change in Me → Prompts.	モーメンツスロット、破限スロット、コンテンツ版。「我 → プロンプト」で変更。	모멘츠 슬롯, 제한 해제 슬롯, 콘텐츠 버전. '나 → 프롬프트'에서 변경.
+wx_ctxinfo_moments_pending_title	Pending interactions summary	保留中のやり取りの要約	대기 상호작용 요약
+wx_ctxinfo_moments_pending_desc	Generating interactions also carries a summary of your posts/comments that still owe replies. Fixed.	やり取り生成時は、返信待ちの自分の投稿／コメント要約も追加されます。固定。	대기 상호작용 생성 시 아직 답장이 필요한 내 게시물/댓글 요약도 추가됩니다. 고정.
+wx_inject_scope_single	Applies to private replies, video calls, nearby chats and AI compose; module tasks use the counts on their own context pages.	個人チャットの返信、ビデオ通話、近くの人とのチャット、AI 代筆に適用。モジュールタスクは各コンテキストページの件数を使います。	1:1 답장, 영상 통화, 주변인 채팅, AI 대필에 적용. 모듈 작업은 각 컨텍스트 페이지의 개수를 사용합니다.
+wx_inject_scope_peer	Applies to private replies, video calls and AI compose; group chats and module tasks do not carry it.	個人チャットの返信、ビデオ通話、AI 代筆に適用。グループとモジュールタスクには載りません。	1:1 답장, 영상 통화, AI 대필에 적용. 그룹 채팅과 모듈 작업에는 실리지 않습니다.
+wx_inject_scope_member	Applies to group replies, AI compose and the group story-branch snapshot.	グループ返信、AI 代筆、グループの本編ブランチのスナップショットに適用。	그룹 답장, AI 대필, 그룹 본편 브랜치 스냅샷에 적용.
+wx_inject_scope_group	Applies to group replies and AI auto-send.	グループ返信と AI 代筆に適用。	그룹 답장과 AI 대필에 적용.
+wx_inject_scope_moments	Applies to Moments refresh / interactions only; chat replies are unaffected.	モーメンツの更新／交流のみ。チャット返信には影響しません。	모멘츠 새로고침/상호작용 전용. 채팅 답장에는 영향 없음.
+wx_inject_scope_story	Applies to WeChat content in story requests ({{wx...}}); does not change WeChat-side replies.	本編リクエスト内の WeChat 内容（{{wx...}}）に適用。WeChat 側の返信は変わりません。	본편 요청 속 WeChat 내용({{wx...}})에 적용. WeChat 쪽 답장은 바뀌지 않습니다.
+wx_inject_scope_media	Applies to image/video prompts in chat, Moments and module tasks; module tasks also follow this switch and count.	チャット、モーメンツ、モジュールタスクの画像/動画プロンプトに適用。モジュールタスクもここのスイッチと件数に従います。	채팅, 모멘츠, 모듈 작업의 이미지/영상 프롬프트에 적용. 모듈 작업도 여기의 스위치와 개수를 따릅니다.
+wx_activity_building_group	Creating group…	グループ作成中…	그룹 만드는 중…
+wx_activity_gender_label	Gender requirement	性別条件	성별 요건
+wx_activity_gender_any	Any	指定なし	제한 없음
+wx_activity_gender_male	Men only	男性のみ	남성만
+wx_activity_gender_female	Women only	女性のみ	여성만
+wx_activity_gender_ratio	By ratio	比率指定	비율 지정
+wx_activity_gender_ratio_fmt	Men %1$d : Women %2$d	男 %1$d : 女 %2$d	남 %1$d : 여 %2$d
+wx_activity_full_tag	Full	満員	정원 마감
+wx_activity_members_title	Participants	参加メンバー	참가 멤버
+wx_activity_role_host	Host	主催	주최
+wx_activity_role_me	Me	自分	나
+wx_activity_role_joined	Joined	参加済み	참가
+wx_branch_banner_msg	%1$s's chats are not injected into the main story (story branch unmerged)	%1$s のチャットは本編に注入されません（ストーリーブランチ未統合）	%1$s의 채팅은 본편에 주입되지 않습니다(스토리 브랜치 미병합)
+wx_branch_banner_view	View	表示	보기
+wx_branch_hint_bar	Story branch: fork this chat into a parallel storyline from where it stands — the main story stays untouched.	ストーリーブランチ：このチャットを現在の進行から分岐させて並行の物語に。本編には影響しません。	스토리 분기: 이 대화를 지금 시점에서 평행 스토리 라인으로 갈라놓을 수 있습니다. 본선 스토리는 영향을 받지 않습니다.
+wx_branch_banner_create	Create	作成	만들기
+wx_branch_entry_short	Branch	分岐	분기
+wx_branch_banner_dialog_title	Story branch status	ストーリーブランチの状態	스토리 브랜치 상태
+wx_branch_banner_hint	While a branch is unmerged, that character's private/group chats created after the branch started are not injected into the main story; once merged back they resume under the normal count/days rules.	未統合の間、そのキャラクターの私聊・グループチャットのうちブランチ開始以降の新着メッセージは本編に注入されません。本編に統合されると通常の件数・日数ルールで再開します。	미병합 동안 해당 캐릭터의 개인/그룹 채팅 중 브랜치 시작 이후의 새 메시지는 본편에 주입되지 않습니다. 본편에 병합되면 일반 개수/일수 규칙으로 다시 주입됩니다.
+wx_branch_banner_item_unmerged	Not merged · %1$d floors to merge	未統合 · %1$d 階が未統合	미병합 · %1$d층 병합 대기
+wx_branch_banner_item_empty	No new floors yet	まだ新しい階層はありません	아직 새 층이 없습니다
+wx_branch_menu_in_progress	Story branch in progress · unmerged	ストーリーブランチ進行中 · 未統合	스토리 브랜치 진행 중 · 미병합
+wx_branch_hint_close_title	Close the story branch reminder?	ストーリーブランチのリマインダーを閉じますか？	스토리 브랜치 알림을 닫을까요?
+wx_branch_hint_close_text	"Close permanently": this chat stops showing the reminder; to start a branch later, tap "Start story branch" in the ⋯ menu at the top right. "Close temporarily": hidden for this app session; it comes back after a restart.	「完全に閉じる」：このチャットには今後表示されません。後でブランチを始めたいときは、右上の ⋯ メニューの「ストーリーブランチを開始」からどうぞ。「一時的に閉じる」：今回のアプリ起動中は表示されず、再起動後に戻ります。	"완전히 닫기": 이 대화에서는 더 이상 알림이 표시되지 않습니다. 나중에 브랜치를 시작하려면 오른쪽 위 ⋯ 메뉴의 "스토리 브랜치 시작"을 누르세요. "일시적으로 닫기": 이번 앱 실행 중에는 표시되지 않으며 재시작 후 다시 나타납니다.
+wx_branch_banner_close_title	Close the "story branch in progress" banner?	「ストーリーブランチ進行中」バナーを閉じますか？	"스토리 브랜치 진행 중" 배너를 닫을까요?
+wx_branch_banner_close_text	"Close permanently": this branch's banner stays hidden; "Story branch in progress" in the ⋯ menu still opens it. "Close temporarily": hidden for this app session.	「完全に閉じる」：このブランチのバナーは表示されなくなります。右上の ⋯ メニューの「ストーリーブランチ進行中」からは引き続き開けます。「一時的に閉じる」：今回のアプリ起動中は表示されません。	"완전히 닫기": 이 브랜치의 배너가 더 이상 표시되지 않습니다. 오른쪽 위 ⋯ 메뉴의 "스토리 브랜치 진행 중"에서 계속 들어갈 수 있습니다. "일시적으로 닫기": 이번 앱 실행 중에는 표시되지 않습니다.
+wx_branch_close_forever	Close permanently	完全に閉じる	완전히 닫기
+wx_branch_close_temp	Close temporarily	一時的に閉じる	일시적으로 닫기
+wx_nearby_cat_chatted	Chatted	会話済み	대화함
+wx_nearby_cat_new_greeting	New greetings	新しい挨拶	새 인사
+wx_nearby_tag_new_greetings	%1$d new greetings	新着挨拶 %1$d件	새 인사 %1$d개
+wx_map_go	Go to Map	地図へ	지도로
+wx_nearby_tag_new_replies	%1$d new replies	新着返信 %1$d件	새 답장 %1$d개
+wx_person_dynamic_title	Current status	近況	현재 근황
+wx_location_notice_new	The story mentions a new place: %1$s — see Map ⋯ → Plan new places	本文に新しい場所が登場：%1$s — マップ ⋯ メニューの「新しい地点を計画」	본문에 새로운 장소 등장: %1$s — 지도 ⋯ 메뉴의 '새 장소 계획'
+wx_location_notice_unresolved	Story location lines not matched to anyone: %1$s (map not updated)	本文の位置宣言で一致しない名前：%1$s（マップ未更新）	본문 위치 선언에서 매칭되지 않은 이름: %1$s (지도 미갱신)
 runlog_pending	Sending…	リクエスト中…	요청 중…
 runlog_cancelled	Canceled	キャンセル済み	취소됨
 wx_redpacket_claim_amount	%1$s yuan	%1$s元	%1$s위안

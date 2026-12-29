@@ -125,7 +125,8 @@ object WechatMediaLibrary {
             }
         }
 
-        for (chat in data.chats) {
+// 媒体库默认收全部会话（含陌生人临时会话）；名字 / 头像由 UI 按 peer 解析（§5）。
+        for (chat in data.mediaChats) {
             for (message in chat.messages) {
                 if (message.type != WX_MSG_IMAGE && message.type != WX_MSG_VIDEO) continue
                 if (message.mediaStatus != WX_MEDIA_DONE || message.mediaPath.isBlank()) continue
@@ -309,7 +310,7 @@ object WechatMediaLibrary {
         return ascending.sortedByDescending { it.startMillis }
     }
 
-    /** Replacing a generated avatar keeps the old pair available until explicit library removal. */
+/** Replacing a generated avatar keeps the old pair available until explicit library removal. */
     fun withGeneratedAvatar(
         data: WechatData,
         contactId: String,
@@ -326,7 +327,6 @@ object WechatMediaLibrary {
         ) data.savedAvatars + previous else data.savedAvatars
         return data.copy(contacts = data.contacts.map { if (it.id == contactId) updated else it }, savedAvatars = archive)
     }
-
     /**
      * 一份手机文档里的头像条目：联系人当前头像 + AI 原图 + 「我」的头像。
      * 内置头像（`builtin:...`）不是文件，跳过。同一路径如果既是头像又是原图，
@@ -372,7 +372,7 @@ object WechatMediaLibrary {
                 )
             }
         }
-        for (old in data.savedAvatars) {
+for (old in data.savedAvatars) {
             val entry = WxMediaEntry(
                 path = old.path, source = SRC_AVATAR, sessionId = sessionId, sessionTitle = sessionTitle,
                 contactId = old.contactId, prompt = old.prompt, ownerName = old.ownerName,
@@ -431,7 +431,7 @@ object WechatMediaLibrary {
                 )
             },
             videoCalls = data.videoCalls.map { call ->
-                // Keep each unselected companion image addressable in the library.
+// Keep each unselected companion image addressable in the library.
                 // Removing one side must not shift every subsequent pair by one.
                 val remaining = mutableListOf<String>()
                 val xray = mutableListOf<String>()
@@ -470,10 +470,18 @@ object WechatMediaLibrary {
                 if (avatar == contact.avatarPath && original == contact.avatarOriginalPath) contact
                 else contact.copy(avatarPath = avatar, avatarOriginalPath = original)
             },
-            savedAvatars = data.savedAvatars.mapNotNull { old ->
+savedAvatars = data.savedAvatars.mapNotNull { old ->
                 val path = old.path.takeUnless { it in paths }.orEmpty()
                 val original = old.originalPath.takeUnless { it in paths }.orEmpty()
                 if (path.isBlank() && original.isBlank()) null else old.copy(path = path, originalPath = original)
+            },
+            // 附近人可能和联系人共用同一份头像/原图（转正、同名关联、借用）：删文件时
+            // 同步清掉它们的引用，否则会留下指向已删文件的路径。
+            nearbyPeople = data.nearbyPeople.map { person ->
+                val avatar = if (person.avatarPath in paths) null else person.avatarPath
+                val original = if (person.avatarOriginalPath in paths) "" else person.avatarOriginalPath
+                if (avatar == person.avatarPath && original == person.avatarOriginalPath) person
+                else person.copy(avatarPath = avatar, avatarOriginalPath = original)
             },
             userInfo = if (data.userInfo.avatarPath in paths) {
                 data.userInfo.copy(avatarPath = "")
@@ -487,8 +495,9 @@ object WechatMediaLibrary {
     fun references(data: WechatData, path: String): Boolean {
         if (path.isBlank()) return false
         if (data.userInfo.avatarPath == path) return true
-        if (data.savedAvatars.any { it.path == path || it.originalPath == path }) return true
+if (data.savedAvatars.any { it.path == path || it.originalPath == path }) return true
         if (data.contacts.any { it.avatarPath == path || it.avatarOriginalPath == path || it.callBackgroundPath == path }) return true
+        if (data.nearbyPeople.any { it.avatarPath == path || it.avatarOriginalPath == path }) return true
         if (data.chats.any { chat -> chat.messages.any { it.mediaPath == path || it.posterPath == path } }) return true
         if (data.videoCalls.any { path in it.framePaths || path in it.xrayFramePaths || it.lastFramePath == path }) return true
         if (data.moments.any { post -> post.images.any { it.path == path || it.posterPath == path } }) return true

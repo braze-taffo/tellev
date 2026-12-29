@@ -4,7 +4,8 @@ import app.tellev.core.wechat.*
 
 /** Same check for a new record and for a partial edit. Do not invalidate unrelated legacy data. */
 internal fun validatePhoneEdit(previous: WechatData, next: WechatData) {
-    if (next.nowMillis < 0 || next.momentsUnread < 0) invalid("phone")
+    // fork 口径：未同步时间是 WX_TIME_UNSYNCED（Long.MIN_VALUE），合法；只有「已同步但为负」才算坏数据。
+    if ((wxTimeKnown(next.nowMillis) && next.nowMillis < 0) || next.momentsUnread < 0) invalid("phone")
     if (previous.wallet != next.wallet) next.wallet?.let { wallet ->
         if (wallet.sinceMillis < 0 || wallet.initializedAtMillis < 0 ||
             wallet.openingCents !in -MAX_CENTS..MAX_CENTS || listOf(wallet.debtCents, wallet.totalAssetsCents, wallet.cashAtInitCents)

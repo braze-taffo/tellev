@@ -418,11 +418,15 @@ internal class ChatGenerationCoordinator(
                 )
 
                 // The phone's time-tag reminder is for the story reply only, never for a
-                // script's background request (summaries and the like).
+                // script's background request (summaries and the like). The tail context
+                // (the WeChat records under the tail-inject switch) rides with it.
                 val promptResult = ChatPromptBuilder.buildPromptWithSessionScope(promptRequest, promptSession, promptEngine)
                     .let { result ->
-                        runtime.activeWorldBooks.firstNotNullOfOrNull { it.tailPrompt }
-                            ?.let { result.copy(tailPrompt = it) } ?: result
+                        val books = runtime.activeWorldBooks
+                        result.copy(
+                            tailPrompt = books.firstNotNullOfOrNull { it.tailPrompt } ?: result.tailPrompt,
+                            tailContextPrompt = books.firstNotNullOfOrNull { it.tailContextPrompt },
+                        )
                     }
                 ChatPromptBuilder.persistPromptTemplateVariableUpdates(
                     updates = promptResult.promptTemplateVariableUpdates,

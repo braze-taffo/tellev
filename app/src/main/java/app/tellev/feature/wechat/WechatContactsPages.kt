@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ import androidx.compose.ui.window.Dialog
 import app.tellev.R
 import app.tellev.core.wechat.WX_CHAT_GROUP
 import app.tellev.core.wechat.WechatData
+import app.tellev.core.wechat.WechatGreetingOps
 import app.tellev.core.wechat.WX_CHAT_SINGLE
 import app.tellev.core.wechat.WechatRelationshipOps
 import app.tellev.core.wechat.overall
@@ -160,7 +162,7 @@ internal fun WechatContactsPage(
                         val setProfile = stringResource(R.string.wx_contact_set_profile)
                         ContactListRow(
                             title = contact.displayName(),
-                            desc = contact.relation.ifBlank { null },
+desc = WechatGreetingOps.contactRelationText(data, contact).ifBlank { null },
                             avatar = { WxContactAvatar(data = data, contactId = contact.id, size = 40.dp) },
                             trailing = when {
                                 contact.blocked -> {
@@ -526,33 +528,103 @@ internal fun AvatarCropDialog(
 // Group dialogs (new / edit share the member picker)
 // ----------------------------------------------------------------------
 
-/** 成员选择列表：头像 + 名字 + 行尾勾选，选中的行名字变绿。 */
+/**
+ * 成员选择列表：头像 + 名字 + 行尾勾选，选中的行名字变绿。
+ * 两节（拍板 #9 群成员支持附近的人）：联系人一节 + 本地未转正的附近的人一节
+ * （雾团 / 已转正的不列——转正者就是联系人，是同一个人）。
+ */
 @Composable
-private fun WxMemberPicker(data: WechatData, selected: Set<String>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
-    if (data.contacts.isEmpty()) {
+private fun WxMemberPicker(
+    data: WechatData,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** 可选成员总数上限（活动群 = 活动人数 - 1，用户占一席）；null = 普通群不限制。 */
+    maxSelected: Int? = null,
+) {
+    val nearbyCandidates = data.nearbyPeople.filter { it.region.isBlank() && it.promotedContactId == null }
+    if (data.contacts.isEmpty() && nearbyCandidates.isEmpty()) {
         Text(stringResource(R.string.wx_empty_contacts), fontSize = 13.sp, color = Wx.fg1, modifier = modifier)
         return
     }
+    // 已勾选的人排各自分段最前（2026-12-26 用户要求）；满员后未勾选的不可再点。
+    val contactsSorted = data.contacts.sortedByDescending { if (it.id in selected) 1 else 0 }
+    val nearbySorted = nearbyCandidates.sortedByDescending { if (it.id in selected) 1 else 0 }
+    val atCap = maxSelected != null && selected.size >= maxSelected
     LazyColumn(modifier = modifier.height(264.dp)) {
-        items(data.contacts, key = { it.id }) { c ->
-            val picked = c.id in selected
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle(c.id) }
-                    .padding(horizontal = 4.dp, vertical = 7.dp),
-            ) {
-                WxContactAvatar(data = data, contactId = c.id, size = 36.dp)
-                Spacer(Modifier.width(12.dp))
+        if (contactsSorted.isNotEmpty()) {
+            item(key = "header-contacts") {
                 Text(
-                    c.displayName(),
-                    fontSize = 15.sp,
-                    color = if (picked) Wx.brand else Wx.fg0,
-                    fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f),
+                    stringResource(R.string.wx_tab_contacts),
+                    fontSize = 12.sp, color = Wx.fg1,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
-                Checkbox(checked = picked, onCheckedChange = null)
+            }
+            items(contactsSorted, key = { "c-${it.id}" }) { c ->
+                val picked = c.id in selected
+                val blocked = !picked && atCap
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !blocked) { onToggle(c.id) }
+                        .padding(horizontal = 4.dp, vertical = 7.dp),
+                ) {
+                    WxContactAvatar(data = data, contactId = c.id, size = 36.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        c.displayName(),
+                        fontSize = 15.sp,
+                        color = when {
+                            picked -> Wx.brand
+                            blocked -> Wx.fg2
+                            else -> Wx.fg0
+                        },
+                        fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Checkbox(checked = picked, onCheckedChange = null, enabled = !blocked)
+                }
+            }
+        }
+        if (nearbySorted.isNotEmpty()) {
+            item(key = "header-nearby") {
+                Text(
+                    stringResource(R.string.wx_nearby_title),
+                    fontSize = 12.sp, color = Wx.fg1,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
+            items(nearbySorted, key = { "n-${it.id}" }) { p ->
+                val picked = p.id in selected
+                val blocked = !picked && atCap
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !blocked) { onToggle(p.id) }
+                        .padding(horizontal = 4.dp, vertical = 7.dp),
+                ) {
+                    // 附近成员头像走档案投影（与联系人同一套回退）。
+                    WxAvatar(
+                        file = rememberWxAvatarFile(data.groupMember(p.id)),
+                        name = p.name,
+                        size = 36.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        p.name,
+                        fontSize = 15.sp,
+                        color = when {
+                            picked -> Wx.brand
+                            blocked -> Wx.fg2
+                            else -> Wx.fg0
+                        },
+                        fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Checkbox(checked = picked, onCheckedChange = null, enabled = !blocked)
+                }
             }
         }
     }
@@ -571,6 +643,9 @@ internal fun GroupEditDialog(
     var name by remember { mutableStateOf(initial.groupName) }
     val selected = remember { mutableStateOf(initial.memberIds.toSet()) }
     val canSave = name.isNotBlank()
+    // 活动群（该群对应某活动）锁人数：群成员上限 = 活动人数 - 1（用户占一席）；普通群不限制。
+    val activity = data.activities.firstOrNull { it.groupId == initial.id }
+    val maxMembers = activity?.let { (it.maxPeople - 1).coerceAtLeast(0) }
     WxDialog(
         onDismiss = onDismiss,
         title = stringResource(R.string.wx_group_info),
@@ -582,7 +657,11 @@ internal fun GroupEditDialog(
                     singleLine = true,
                 )
                 Text(
-                    stringResource(R.string.wx_group_members_count, selected.value.size),
+                    if (maxMembers != null) {
+                        stringResource(R.string.wx_group_members_count_cap, selected.value.size, maxMembers)
+                    } else {
+                        stringResource(R.string.wx_group_members_count, selected.value.size)
+                    },
                     fontSize = 12.sp,
                     color = Wx.fg1,
                     modifier = Modifier.padding(top = 6.dp),
@@ -592,6 +671,7 @@ internal fun GroupEditDialog(
                     selected = selected.value,
                     onToggle = { id -> selected.value = if (id in selected.value) selected.value - id else selected.value + id },
                     modifier = Modifier.padding(top = 6.dp),
+                    maxSelected = maxMembers,
                 )
             }
         },

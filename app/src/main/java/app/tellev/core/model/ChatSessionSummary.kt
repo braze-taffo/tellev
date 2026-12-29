@@ -3,6 +3,13 @@ package app.tellev.core.model
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+/** 会话级私有标记：来源（正文列表据此过滤微信剧情分支）。 */
+const val TELLEV_ORIGIN_KEY = "tellev_origin"
+const val TELLEV_ORIGIN_WECHAT_BRANCH = "wechat_branch"
+
+/** 分支会话元数据键（见 core/wechat/WechatStoryBranch.kt）。 */
+const val TELLEV_BRANCH_META_KEY = "tellev_branch"
+
 /** Navigation data only; never retain other sessions' messages in UI state. */
 data class ChatSessionSummary(
     val id: String,
@@ -18,6 +25,8 @@ data class ChatSessionSummary(
     val characterName: String = "",
     /** 会话文件的最后修改时间；0 = 未知 */
     val modifiedAtMillis: Long = 0L,
+    /** header `chat_metadata.tellev_origin`；空 = 普通正文会话。 */
+    val tellevOrigin: String = "",
 ) {
     /** 列表展示名：直接用角色卡名称，title 只在没有角色名时兜底。 */
     val displayTitle: String get() = characterName.ifBlank { title }
@@ -37,4 +46,5 @@ fun ChatSession.toSummary() = ChatSessionSummary(
     messageCount = messages.size,
     characterName = headerCharacterName(rawHeader, metadata),
     modifiedAtMillis = messages.lastOrNull()?.createdAtMillis ?: 0L,
+    tellevOrigin = (metadata[TELLEV_ORIGIN_KEY] as? JsonPrimitive)?.content.orEmpty(),
 )

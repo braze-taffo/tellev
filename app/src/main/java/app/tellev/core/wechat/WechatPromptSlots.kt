@@ -43,6 +43,10 @@ enum class WechatPromptSlot(val id: String) {
     SINGLE("single"),
     /** Output rules of a video call turn (appended after the regular chat reminder). */
     CALL("call"),
+    /** How a nearby stranger behaves (attitude / persona rules; shared by greeting chats and calls). */
+    NEARBY("nearby"),
+    /** How a stranger weighs a friend request (verdict framing; the verdict protocol stays app-side). */
+    FRIEND_REQUEST("friendRequest"),
     /** Output rules of a group window. */
     GROUP("group"),
     /** The rules the story chat gets for the WeChat inside it (injected as a world book entry). */
@@ -60,7 +64,9 @@ enum class WechatPromptSlot(val id: String) {
      * must carry a `<CurrentDateTime>` time tag. See [WechatStoryBridge.TIME_TAG_REMINDER]
      * for why it rides the tail instead of a depth entry.
      */
-    TIME_TAG("timeTag");
+    TIME_TAG("timeTag"),
+    /** 剧情分支结算式融入的总结任务（独立调用，不走正文预设；输出契约 app 侧固定）。 */
+    STORY_BRANCH_SUMMARY("storyBranchSummary");
 
     /**
      * Whether the built-in text asks for pictures / videos at all. These slots come in one text
@@ -75,7 +81,7 @@ enum class WechatPromptSlot(val id: String) {
     /** The content tiers this slot's built-in text comes in ([WX_TIERS], or [WX_CALL_TIERS] for CALL). */
     val tierChoices: List<String>
         get() = when (this) {
-            SINGLE, GROUP, STORY, MOMENTS -> WX_TIERS
+            SINGLE, GROUP, STORY, MOMENTS, NEARBY -> WX_TIERS
             CALL -> WX_CALL_TIERS
             else -> emptyList()
         }
@@ -93,6 +99,8 @@ enum class WechatPromptSlot(val id: String) {
         JAILBREAK -> WechatPromptKit.INITIAL_JAILBREAK_PROMPT
         SINGLE -> WechatPromptKit.initialSingleChatPrompt(normalizeTier(tier), worldBookImageRules)
         CALL -> WechatPromptKit.initialCallPrompt(normalizeTier(tier))
+        NEARBY -> WechatPromptKit.initialNearbyPrompt(normalizeTier(tier), worldBookImageRules)
+        FRIEND_REQUEST -> WechatPromptKit.initialFriendRequestPrompt()
         GROUP -> WechatPromptKit.initialGroupChatPrompt(normalizeTier(tier), worldBookImageRules)
         STORY -> WechatPromptKit.initialStoryWechatPrompt(normalizeTier(tier), worldBookImageRules)
         AI_CONTACTS -> WechatPromptKit.initialContactPrompt()
@@ -100,6 +108,7 @@ enum class WechatPromptSlot(val id: String) {
         PROXY_SEND -> WechatPromptKit.initialProxySendPrompt()
         MOMENTS -> WechatPromptKit.initialMomentsPrompt(normalizeTier(tier), worldBookImageRules)
         TIME_TAG -> WechatStoryBridge.TIME_TAG_REMINDER
+        STORY_BRANCH_SUMMARY -> WechatPromptKit.initialStoryBranchSummaryPrompt()
     }
 
     /** The built-in text of the text tier. */

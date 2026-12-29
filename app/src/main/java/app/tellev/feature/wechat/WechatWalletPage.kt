@@ -112,7 +112,7 @@ internal fun WechatWalletPage(viewModel: WechatViewModel, data: WechatData, onBa
                     if (wallet != null) {
                         Spacer(Modifier.height(16.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            WalletFieldColumn(
+WalletFieldColumn(
                                 label = stringResource(R.string.wx_wallet_total_assets),
                                 // 推导值：非现金部分 + 当前零钱，随每笔收付联动（手改总额在
                                 // editWallet 里重锚定）。推导不出时退回静态存储值。
@@ -124,7 +124,7 @@ internal fun WechatWalletPage(viewModel: WechatViewModel, data: WechatData, onBa
                                     editAmount = ""
                                 },
                             )
-                            WalletFieldColumn(
+WalletFieldColumn(
                                 label = stringResource(R.string.wx_wallet_debt),
                                 value = WechatWalletOps.format(wallet.debtCents),
                                 onClick = {
@@ -377,7 +377,7 @@ private fun WxLedgerRow(row: WalletLedgerRow, showDivider: Boolean) {
                     },
                 )
                 Text(
-                    if (row.timeMillis > 0L) formatPhoneClock(row.timeMillis) else UiStrings.get(S.wx_wallet_no_time),
+if (row.timeMillis != 0L) formatPhoneClock(row.timeMillis) else UiStrings.get(S.wx_wallet_no_time),
                     fontSize = 11.sp,
                     color = Wx.fg2,
                 )

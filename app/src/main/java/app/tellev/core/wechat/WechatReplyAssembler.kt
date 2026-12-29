@@ -4,6 +4,7 @@ import app.tellev.core.media.DEFAULT_MEDIA_TAG_REGEX
 import app.tellev.core.media.DEFAULT_MEDIA_VIDEO_TAG_REGEX
 import app.tellev.core.media.MediaTagScanner
 import app.tellev.core.model.ChatMessage
+import app.tellev.core.model.MessageReasoning
 import app.tellev.core.model.MessageRole
 import java.util.UUID
 
@@ -25,6 +26,22 @@ object WechatReplyAssembler {
         val contactId: String = "",
         val contactName: String = "",
     )
+
+    /** 回复行里的名字 → 身份：只用于寻名，不落盘（不是虚拟联系人）。 */
+    private data class MemberRef(val id: String, val displayName: String, val nickname: String)
+
+    /**
+     * 寻名名册：联系人 / 群成员走 [WechatPromptKit.chatMembers] + contacts；传入 [peerName]
+     * （附近人的显示名）时给单聊补一条同名条目。陌生人的 id 不在 contacts 里，不补的话
+     * 发送人名、引用名与动作归属名都会空。正式联系人传 null，名册与原来完全一致。
+     */
+    private fun memberRefs(data: WechatData, chat: WxChat, peerName: String?): List<MemberRef> {
+        val members = WechatPromptKit.chatMembers(chat).mapNotNull { data.groupMember(it) }
+            .map { MemberRef(it.id, it.displayName(), it.nickname) }
+        if (chat.type == WX_CHAT_GROUP || peerName.isNullOrBlank()) return members
+        if (chat.contactId.isBlank() || members.any { it.id == chat.contactId }) return members
+        return members + MemberRef(chat.contactId, peerName, peerName)
+    }
 
     /**
      * Parsed lines as stored messages of [chat]. Stamped times resolve against [clock] and never
@@ -52,8 +69,13 @@ object WechatReplyAssembler {
          * legitimately carry `{{wxMe}}` lines, so they leave this false.
          */
         aiReply: Boolean = false,
+        /**
+         * 单聊对端是附近人时的显示名（person.name）：它的 id 不在 contacts 里，不注入的话
+         * 发送人 / 引用 / 动作归属的名字都会空。正式联系人传 null（默认，行为不变）。
+         */
+        peerName: String? = null,
     ): List<WxMessage> {
-        val members = WechatPromptKit.chatMembers(chat).mapNotNull { data.contact(it) }
+        val members = memberRefs(data, chat, peerName)
         val myName = data.userInfo.nickname.ifBlank { "User" }
         val now = clock
         val newMessages = mutableListOf<WxMessage>()
@@ -62,7 +84,7 @@ object WechatReplyAssembler {
         // story blocks dated by their own floor (clampToWindow = false) only stay monotonic
         // within the block — the floor's time is the truth, even when the window ran later.
         var prevTime = if (clampToWindow) {
-            chat.messages.lastOrNull()?.createdAtMillis?.takeIf { it > 0L } ?: earliest
+            chat.messages.lastOrNull()?.createdAtMillis?.takeIf { it != 0L } ?: earliest
         } else {
             0L
         }
@@ -76,9 +98,9 @@ object WechatReplyAssembler {
         // chat — the peer. An unknown name in a group stays a raw label.
         fun senderOf(name: String?): Pair<String, String> {
             if (name != null && name == myName) return WX_ME to myName
-            val member = members.firstOrNull { name != null && (it.displayName() == name || it.nickname == name) }
-            if (member != null) return member.id to member.displayName()
-            if (chat.type != WX_CHAT_GROUP) return chat.contactId to ""
+            val member = members.firstOrNull { name != null && (it.displayName == name || it.nickname == name) }
+            if (member != null) return member.id to member.displayName
+            if (chat.type != WX_CHAT_GROUP) return chat.contactId to peerName.orEmpty()
             return "" to name.orEmpty()
         }
 
@@ -92,8 +114,10 @@ object WechatReplyAssembler {
             } ?: return null
             return when {
                 hit.senderId == WX_ME -> WX_ME to myName
-                hit.senderId.isNotBlank() ->
-                    hit.senderId to (data.contact(hit.senderId)?.displayName() ?: hit.senderName)
+                hit.senderId.isNotBlank() -> hit.senderId to (
+                    data.contact(hit.senderId)?.displayName()
+                        ?: hit.senderName.ifBlank { if (hit.senderId == chat.contactId) peerName.orEmpty() else "" }
+                    )
                 else -> "" to hit.senderName
             }
         }
@@ -105,7 +129,7 @@ object WechatReplyAssembler {
             // it to the peer instead of rendering it as the user's own message.
             val inverted = aiReply && chat.type != WX_CHAT_GROUP && rawSenderId == WX_ME
             val (senderId, senderName) = if (inverted) {
-                chat.contactId to data.contact(chat.contactId)?.displayName().orEmpty()
+                chat.contactId to (data.contact(chat.contactId)?.displayName() ?: peerName.orEmpty())
             } else {
                 rawSenderId to rawSenderName
             }
@@ -247,7 +271,13 @@ object WechatReplyAssembler {
                 chat
             }
         }
-        return if (changed) data.copy(chats = chats) else data
+        var result = if (changed) data.copy(chats = chats) else data
+        // 时钟哨兵迁移（2026-12-27 古代世界观）：旧档用 0 表示「未同步 / 正文无时间标签」。
+        // 现在负数也是合法时间（公元 698 这类 1970 年前的世界观），0 只剩「1970 年」一种
+        // 事实语义；把旧档里的 0 迁到专用哨兵，免得被当成一个已同步的 1970 年。
+        if (result.nowMillis == 0L) result = result.copy(nowMillis = WX_TIME_UNSYNCED)
+        if (result.storyTimeMillis == 0L) result = result.copy(storyTimeMillis = WX_TIME_UNSYNCED)
+        return result
     }
 
     /**
@@ -291,6 +321,10 @@ object WechatReplyAssembler {
         val skippedMoments: List<WechatMomentsOps.SkippedLine> = emptyList(),
         /** 正文某块写了一行 `[视频来电]`：要落到 [WechatData.pendingVideoCall] 的待处理来电。 */
         val pendingVideoCall: WxPendingCall? = null,
+        /** 本次同步里 `<location>` 真正新增的生地名（待规划提示用，2026-12-28）。 */
+        val locationAddedPlaces: List<String> = emptyList(),
+        /** `<location>` 里格式完整却没对上任何联系人或附近人的角色名（未识别提示用）。 */
+        val locationUnresolved: List<String> = emptyList(),
     )
 
     /**
@@ -322,16 +356,18 @@ object WechatReplyAssembler {
         chat: WxChat,
         data: WechatData,
         lines: List<WechatReplyParser.ParsedLine>,
+        /** 同 [messagesFromLines]：单聊对端是附近人时的显示名；正式联系人传 null。 */
+        peerName: String? = null,
     ): List<ResolvedAction> {
         if (lines.none { it.action.isNotEmpty() }) return emptyList()
-        val members = WechatPromptKit.chatMembers(chat).mapNotNull { data.contact(it) }
-        fun contactOf(name: String): WxContact? =
-            members.firstOrNull { it.displayName() == name || it.nickname == name }
+        val members = memberRefs(data, chat, peerName)
+        fun contactOf(name: String): MemberRef? =
+            members.firstOrNull { it.displayName == name || it.nickname == name }
         fun resolve(name: String?): Pair<String, String> {
             val clean = name?.trim().orEmpty()
             if (clean.isEmpty()) return "" to ""
             val contact = contactOf(clean)
-            return (contact?.id ?: "") to (contact?.displayName() ?: clean)
+            return (contact?.id ?: "") to (contact?.displayName ?: clean)
         }
         // 本回复内已认领目标的 id：领取与转账各一个池，按新到旧依次消费；群红包记已排队的
         // 名单（多行动作行加起来不能超过份额，同一成员也不重复领）。
@@ -388,7 +424,7 @@ object WechatReplyAssembler {
                             out += ResolvedAction(WX_ACTION_CLAIMED, target.id, id, shown)
                         }
                     } else {
-                        val shown = data.contact(chat.contactId)?.displayName().orEmpty()
+                        val shown = (data.contact(chat.contactId)?.displayName() ?: peerName.orEmpty())
                             .ifBlank { resolve(line.text.ifBlank { null }).second }
                         out += ResolvedAction(WX_ACTION_CLAIMED, target.id, chat.contactId, shown)
                     }
@@ -501,25 +537,46 @@ object WechatReplyAssembler {
         })
     }
 
+    /**
+     * 楼层正文的内容指纹（§4.3 2026-12-25）：去掉思考块、全部时间标签、全部 `<location>`
+     * 块，折叠空白后的 hashCode。只改时间标签 / 位置块 / 排版的编辑指纹不变；正文真改了才变。
+     */
+    fun storyFloorBodyHash(content: String): Int {
+        val stripped = WechatLocationOps.stripLocationBlocks(
+            WechatReplyParser.removeAllTimeTags(MessageReasoning.block.replace(content, " ")),
+        )
+        return stripped.replace(WHITESPACE_RUN, " ").trim().hashCode()
+    }
+
     fun mergeStory(data: WechatData, messages: List<ChatMessage>, mediaTier: String? = null): StoryMerge {
         val scan = scanStoryTime(messages)
-        val storyTime = scan.latestTag ?: 0L
+        val storyTime = scan.latestTag ?: WX_TIME_UNSYNCED
         val byId = messages.associateBy { it.id }
         // 1. Floors read earlier whose TIME changed, or that are gone, lose what they had
         // produced. Content-only edits leave both the phone's data and the record alone
         // (方案 a：只有时间变才动); the user's WeChat-side edits on that floor survive them.
-        val valid = data.storyImports.filter { imp ->
-            if (!byId.containsKey(imp.storyMessageId)) return@filter false
+        // 2026-12-25 §4.3：时间变了但正文指纹没变（微信回写只改了时间标签 / 位置块）→ 记录保留，
+        // 只把 floorTime 刷成当前值，不撤回不重导；老记录 bodyHash=0 仍按现状重导一次。
+        val stale = data.storyImports.filter { imp ->
+            if (!byId.containsKey(imp.storyMessageId)) return@filter true
             val current = scan.floorTimes[imp.storyMessageId]
             when {
                 // 楼层还在但已无时间（标签被删）：时间变了 → 撤回；重读循环里无时间
                 // 楼层整层跳过，所以只撤不重导。
-                current == null -> imp.storyMessageId !in scan.untagged
-                // 扫描窗口内可比对：只有时间相同才算未变（内容改了不算）。
-                else -> current == imp.floorTime
+                current == null -> imp.storyMessageId in scan.untagged
+                // 扫描窗口内可比对：时间相同算未变（内容改了不算）。
+                current == imp.floorTime -> false
+                // 时间变了但正文指纹相同：保留记录（仅刷新 floorTime）。
+                imp.bodyHash != 0 && imp.bodyHash == storyFloorBodyHash(byId.getValue(imp.storyMessageId).content) -> false
+                else -> true
             }
         }
-        val stale = data.storyImports.filterNot { it in valid }
+        val valid = data.storyImports
+            .filterNot { imp -> stale.any { it.storyMessageId == imp.storyMessageId } }
+            .map { imp ->
+                val current = scan.floorTimes[imp.storyMessageId]
+                if (current != null && current != imp.floorTime) imp.copy(floorTime = current) else imp
+            }
         var chats = data.chats
         var moments = data.moments
         if (stale.isNotEmpty()) {
@@ -585,7 +642,8 @@ object WechatReplyAssembler {
             val created = mutableListOf<String>()
             var momentApply: WechatMomentsOps.MomentApply? = null
             for (block in WechatReplyParser.extractReplyBlocks(floor.content)) {
-                val routed = routeBlock(data, chats, block)
+                // 正文只路由到联系人 / 群聊；陌生人的临时会话即使 id 撞上也不接正文块（§5）。
+                val routed = routeBlock(data, chats.filter { it.nearbyPersonId.isBlank() }, block)
                 if (routed == null) {
                     unrouted++
                     continue
@@ -686,22 +744,27 @@ object WechatReplyAssembler {
                 momentPostIds = momentApply?.createdPosts?.map { it.id } ?: emptyList(),
                 momentCommentIds = momentApply?.createdComments?.map { "${it.first}:${it.second.id}" } ?: emptyList(),
                 momentLikes = momentApply?.createdLikes?.map { "${it.first}:${it.second}" } ?: emptyList(),
+                bodyHash = storyFloorBodyHash(floor.content),
             )
         }
-        // The clock rules: migrate once, then follow the story's time whenever it moves —
-        // including backwards and including to "none" — and keep the phone's own time otherwise.
+        // The clock rules (M6 2026-12-25): migrate once to the story's time; then the clock only
+        // moves forward with the story, or to 0 when the story carries no time at all. A story
+        // time that falls behind the phone clock never drags it back — the lag is left to the
+        // 「正文时间落后」 confirmation, and storyTimeMillis still records where the story stands.
         var nowMillis = data.nowMillis
         var clockMigrated = data.clockMigrated
         if (!clockMigrated) {
             nowMillis = storyTime
             clockMigrated = true
-        } else if (storyTime != data.storyTimeMillis) {
+        } else if (storyTime == WX_TIME_UNSYNCED) {
+            nowMillis = WX_TIME_UNSYNCED
+        } else if (storyTime > nowMillis) {
             nowMillis = storyTime
         }
         // Whatever the floors built up to stands; the intermediate states fed the next floor only.
         val finalMoments = feedMoments
         val momentsUnread = data.momentsUnread + addedMomentPosts
-        val changed = stale.isNotEmpty() || addedPerChat.isNotEmpty() || actionsApplied || imports.size != data.storyImports.size ||
+        val changed = stale.isNotEmpty() || addedPerChat.isNotEmpty() || actionsApplied || imports != data.storyImports ||
             nowMillis != data.nowMillis || clockMigrated != data.clockMigrated || storyTime != data.storyTimeMillis ||
             finalMoments != data.moments || momentsUnread != data.momentsUnread || incomingCall != null
         val merged = data.copy(
@@ -942,6 +1005,21 @@ object WechatReplyAssembler {
 
     /** 语音条时长（秒）：每 4 字 1 秒，夹在 1~60 秒。联系人与「我」的语音同一口径。 */
     fun voiceDurationSec(text: String): Int = (text.length / 4).coerceIn(1, 60)
+
+    /**
+     * 「我」发出的位置消息（＋面板「位置」→ 已规划地点列表，2026-12-29）：落 [定位] 消息
+     * （targetName = 地点名，note = 地点描述），与 AI 的 [定位] 行同类型——气泡可点回微信
+     * 地图（wxLocationBubbleJump），拼进模型历史也是同一行格式（[定位] 地点|描述）。
+     */
+    fun userLocationMessage(id: String, placeName: String, note: String, createdAtMillis: Long): WxMessage =
+        WxMessage(
+            id = id,
+            senderId = WX_ME,
+            type = WX_MSG_LOCATION,
+            targetName = placeName.trim(),
+            note = note.trim(),
+            createdAtMillis = createdAtMillis,
+        )
 
     /**
      * The phone with the message [messageId] of the window [chatId] saying [text] instead.

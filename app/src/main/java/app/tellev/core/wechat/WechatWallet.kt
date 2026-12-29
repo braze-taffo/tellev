@@ -1,8 +1,9 @@
 package app.tellev.core.wechat
 
-import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 import java.text.SimpleDateFormat
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.util.Date
 import java.util.Locale
 
@@ -40,8 +41,10 @@ object WechatWalletOps {
      */
     fun centsOf(raw: String): Long? {
         val text = raw.trim().removePrefix("¥").removePrefix("￥").trim().removeSuffix("元").trim()
-        if (!AMOUNT.matches(text)) return null
-        val value = text.replace(",", "").toBigDecimalOrNull() ?: return null
+        if (text.isEmpty()) return null
+        val value = text.toBigDecimalOrNull()
+            ?: AMOUNT.find(text)?.value?.replace(",", "")?.toBigDecimalOrNull()
+            ?: return null
         if (value <= BigDecimal.ZERO || value.scale() > 2) return null
         return runCatching { value.movePointRight(2).toBigInteger().longValueExact() }
             .getOrNull()
@@ -177,7 +180,7 @@ object WechatWalletOps {
         }
     }
 
-    /** 手机时间在同一轮内不一定前进。记录建账时已经纳入期初余额的同一时刻的消息。 */
+/** 手机时间在同一轮内不一定前进。记录建账时已经纳入期初余额的同一时刻的消息。 */
     fun openingMessageIds(data: WechatData, clock: Long): Set<String> =
         data.chats.asSequence().flatMap { it.messages.asSequence() }
             .filter { it.createdAtMillis == clock && (it.type == WX_MSG_REDPACKET || it.type == WX_MSG_TRANSFER) }
@@ -190,7 +193,11 @@ object WechatWalletOps {
             if (!entry.booked || !afterOpening) 0L else if (entry.incoming) entry.cents else -entry.cents
         }
 
-    /** 零钱由期初余额和已入账的收付推导，删除消息、楼层改时间都会自然反映在这里。 */
+    /**
+     * 零钱：初始基数 + 记账起点（[WxWallet.sinceMillis]）之后已计账的收付。之前的消息
+     * 已含在基数里，不再重复扣加；删除消息、楼层改时间都会自然反映在这里。
+     * null = 钱包未初始化。
+     */
     fun balanceCents(data: WechatData): Long? {
         val wallet = data.wallet ?: return null
         return wallet.openingCents + balanceDelta(data, wallet)
@@ -208,7 +215,7 @@ object WechatWalletOps {
 
     /** 【微信里的收付款】：全部窗口的红包 / 转账行（已领 / 已收 / 已退的状态标在后头），时间正序，最多 [MONEY_LINE_LIMIT] 行。 */
     fun moneyLines(data: WechatData): String {
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val stamp = { millis: Long -> WechatTimeFormat.fmt(millis, "u-MM-dd HH:mm", Locale.US) }
         val lines = mutableListOf<String>()
         for (chat in data.chats) {
             val head = if (chat.type == WX_CHAT_GROUP) "【群聊：${chat.groupName}】" else ""
@@ -237,20 +244,21 @@ object WechatWalletOps {
                     msg.actionState == WX_ACTION_RETURNED -> "（已退还）"
                     else -> ""
                 }
-                val time = if (msg.createdAtMillis > 0L) "[${stamp.format(Date(msg.createdAtMillis))}] " else ""
+                val time = if (msg.createdAtMillis != 0L) "[${stamp(msg.createdAtMillis)}] " else ""
                 lines += "$head$time$tag$name: $amount${if (note.isBlank()) "" else "|$note"}$state"
             }
         }
         return lines.takeLast(MONEY_LINE_LIMIT).joinToString("\n")
     }
 
-    /** 联系人名单段：昵称 + 关系，让历史明细里出现真实的人。 */
+/** 联系人名单段：昵称 + 关系，让历史明细里出现真实的人（备注是展示项，不进请求）。 */
     fun contactsText(data: WechatData): String = data.contacts
         .filter { !it.blocked }
         .joinToString("\n") { contact ->
             buildString {
-                append("- ").append(contact.displayName())
-                if (contact.relation.isNotBlank()) append("（${contact.relation}）")
+                append("- ").append(contactPromptName(contact))
+                val relation = WechatGreetingOps.contactRelationText(data, contact)
+                if (relation.isNotBlank()) append("（${relation}）")
             }
         }
 
@@ -267,30 +275,12 @@ object WechatWalletOps {
         val history: List<WxWalletHistory>,
     )
 
-    /** 模型的输出形状：金额写的是元（数字或字符串），落盘换成分。 */
-    @Serializable
-    private data class Dto(
-        val balance: String = "",
-        val totalAssets: String = "",
-        val debt: String = "",
-        val summary: String = "",
-        val history: List<HistoryDto> = emptyList(),
-    )
-
-    @Serializable
-    private data class HistoryDto(
-        val title: String = "",
-        val counterparty: String = "",
-        val direction: String = "",
-        val amount: String = "",
-        val time: String = "",
-    )
-
-    /**
-     * 解析模型的 JSON 输出：剥 think 块后取第一个 `{` 到最后一个 `}` 宽松解析。balance
-     * 解不出返回 null（没有零钱就没法建账）；totalAssets 解不出按 balance 兜底；debt
-     * 解不出按 0。坏的历史条目丢弃，截 [HISTORY_LIMIT] 条。totalAssets 低于 balance
-     * 时抬到 balance（口径自洽）。
+/**
+     * 解析模型的 JSON 输出：剥 think 块后取第一个 `{` 到最后一个 `}` 宽松解析。
+     * **逐字段宽容读取**（[WechatJson]）：金额是数字 / "1286.5" / "¥1286.5" 都收；
+     * 坏的历史条目只丢那一条（2026-12-25；此前整块 DTO 解码，一个坏条目会连累整个钱包）。
+     * balance 解不出返回 null（没有零钱就没法建账）；totalAssets 解不出按 balance 兜底；
+     * debt 解不出按 0。历史截 [HISTORY_LIMIT] 条。totalAssets 低于 balance 时抬到 balance。
      */
     fun parse(reply: String): ParsedWallet? {
         val cleaned = WechatReplyParser.THINK_BLOCK.replace(reply, " ")
@@ -298,28 +288,33 @@ object WechatWalletOps {
         if (start < 0) return null
         val end = cleaned.lastIndexOf('}')
         if (end <= start) return null
-        val dto = runCatching { json.decodeFromString(Dto.serializer(), cleaned.substring(start, end + 1)) }
+        val obj = runCatching { json.parseToJsonElement(cleaned.substring(start, end + 1)).jsonObject }
             .getOrNull() ?: return null
-        val balance = centsOf(dto.balance) ?: return null
-        val total = (centsOf(dto.totalAssets) ?: balance).coerceAtLeast(balance).coerceAtMost(CENTS_LIMIT)
-        val debt = (centsOf(dto.debt) ?: 0L).coerceAtMost(CENTS_LIMIT)
-        val history = dto.history.mapNotNull { h ->
-            val cents = centsOf(h.amount) ?: return@mapNotNull null
-            val title = h.title.trim().take(24)
+        val balance = centsOf(obj.text("balance")) ?: return null
+        val total = (centsOf(obj.text("totalAssets")) ?: balance).coerceAtLeast(balance).coerceAtMost(CENTS_LIMIT)
+        val debt = (centsOf(obj.text("debt")) ?: 0L).coerceAtMost(CENTS_LIMIT)
+        val history = obj.elements("history").mapNotNull { element ->
+            val entry = element as? JsonObject ?: return@mapNotNull null
+            val cents = centsOf(entry.text("amount")) ?: return@mapNotNull null
+            val title = entry.text("title").trim().take(24)
             if (title.isEmpty()) return@mapNotNull null
             WxWalletHistory(
                 title = title,
-                counterparty = h.counterparty.trim().take(24),
-                direction = if (h.direction.trim().equals("out", ignoreCase = true)) WX_WALLET_OUT else WX_WALLET_IN,
+                counterparty = entry.text("counterparty").trim().take(24),
+                direction = if (entry.text("direction").trim().equals("out", ignoreCase = true)) {
+                    WX_WALLET_OUT
+                } else {
+                    WX_WALLET_IN
+                },
                 cents = cents,
-                timeMillis = WechatRelationshipOps.parseMilestoneTime(h.time),
+                timeMillis = WechatRelationshipOps.parseMilestoneTime(entry.text("time")),
             )
         }.take(HISTORY_LIMIT)
         return ParsedWallet(
             balanceCents = balance,
             totalAssetsCents = total,
             debtCents = debt,
-            summary = dto.summary.trim().take(80),
+            summary = obj.text("summary").trim().take(80),
             history = history,
         )
     }
@@ -362,7 +357,7 @@ amount 的单位是元；direction 只有 "in"（收入）和 "out"（支出）�
         val nick = me.nickname.ifBlank { "我" }
         val sb = StringBuilder(RULES.replace("{{me}}", nick))
         sb.append("\n\n【当前时间】\n")
-            .append(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(nowMillis)))
+            .append(WechatTimeFormat.fmt(nowMillis, "u-MM-dd HH:mm", Locale.US))
         sb.append("\n\n【用户描述】\n").append(nick)
         if (me.description.isNotBlank()) sb.append("\n").append(me.description.take(600))
         if (contactsText.isNotBlank()) sb.append("\n\n【联系人】\n").append(contactsText)

@@ -29,6 +29,7 @@ import app.tellev.core.plugin.builtin.OfficialBuiltinPlugins
 import app.tellev.core.plugin.builtin.PluginAwarePromptEngine
 import app.tellev.core.plugin.capabilities.phoneFor
 import kotlinx.serialization.json.JsonObject
+import app.tellev.core.wechat.WechatComms
 import app.tellev.core.wechat.WechatSettingsStore
 import app.tellev.core.wechat.WechatStore
 import app.tellev.core.wechat.WechatStoryBridge
@@ -107,6 +108,20 @@ class TellevGraph private constructor(
     val importedCardSignal = MutableStateFlow(0L)
 
     /**
+     * 剧情分支状态修订号（2026-12-27）：分支创建 / 生成落盘 / 合并 / 撤销 / 删除时递增。
+     * 正文聊天页据此重读分支清单——未合并分支的常驻横幅与「聊天暂不注入正文」提示靠它
+     * 在后台生成完成后也能刷新（不依赖进出微信层）。
+     */
+    val wechatBranchRevision = MutableStateFlow(0L)
+
+    /**
+     * 微信 → 正文的外部输入预填（设计纪要 §6 / §9 偶遇与「去现场」）：微信侧生成完开场
+     * 文本写进来，TellevRoot 关微信覆盖层并切到聊天 tab，ChatScreen 收流写进输入框后
+     * 置 null（用户可改可发）。单值即可——同时只会有一场偶遇。
+     */
+    val wechatEncounterOpening = MutableStateFlow<String?>(null)
+
+    /**
      * Media-gen settings saved from the settings screen (the only emitter — runner-side
      * cursor/preset writes go straight to the store and don't emit). The chat ViewModel
      * collects it to rescan the latest floor when the generation gate flips (master switch
@@ -125,11 +140,32 @@ class TellevGraph private constructor(
         WechatStoryBridge(
             wechatStore,
             wechatSettingsStore,
+            stDataStore = dataStore,
             enabled = {
                 appPreferences.wechatEnabled && app.tellev.core.plugin.capabilities.canShareWechatStory(pluginHub)
             },
         )
     }
+    val wechatComms by lazy {
+        WechatComms(
+            dataStore = dataStore,
+            providerRegistry = providerRegistry,
+            secretStore = secretStore,
+            settingsStore = wechatSettingsStore,
+            store = wechatStore,
+            mediaRunner = MediaGenerationRunner(
+                dataStore,
+                providerRegistry,
+                secretStore,
+                MediaGenSettingsStore(extensionSettingsStore),
+                AndroidMediaPosterExtractor,
+            ),
+            mediaSettingsStore = MediaGenSettingsStore(extensionSettingsStore),
+            promptEngine = promptEngine,
+            enabled = { appPreferences.wechatEnabled },
+        )
+    }
+
     /**
      * TTS 语音（本地 IndexTTS-2.5，OpenAI 兼容音频接口）：设置存储、客户端、落盘缓存与
      * 单例播放器。runtime 第一次被设置页 / 微信语音入口读取时在后台载入设置。
@@ -159,7 +195,8 @@ class TellevGraph private constructor(
     val ttsPlayer by lazy { TtsAudioPlayer() }
 
     /**
-     * 「使用微信」用户设置总开关的运行时镜像：仅由用户在设置页修改 [setWechatEnabled]。
+     * 「使用微信」总开关的运行时镜像（同 themeModeFlow 的模式）：设置页开关写
+     * [setWechatEnabled]，微信 ViewModel 与微信页面收集它即时生效。
      */
     val wechatEnabledFlow = MutableStateFlow(appPreferences.wechatEnabled)
 
@@ -278,8 +315,8 @@ class TellevGraph private constructor(
             // for minutes, and OkHttp's default 10s read timeout kills those
             // streams mid-generation.
             // ProviderCallLog 落盘路径：filesDir/logs/provider-log.txt（512KB 自动截断）；
-            // 最近 50 条脱敏调用摘要持久化到 filesDir/logs/run-log.json，重启后仍可查看。
-            // 全文记录仅在用户开启后保存在内存中，关闭时清空，重启后不可见。
+            // 最近 50 条完整日志持久化到 filesDir/logs/run-log.json，重启后仍可查看。
+            // 偏好只存"记录请求/回复全文"开关；正文随日志存本地，开关关闭时不采集。
             app.tellev.core.provider.ProviderCallLog.install(
                 File(context.filesDir, "logs/provider-log.txt"),
                 context.getSharedPreferences("provider-log", Context.MODE_PRIVATE),

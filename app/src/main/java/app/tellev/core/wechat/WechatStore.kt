@@ -2,6 +2,7 @@ package app.tellev.core.wechat
 
 import app.tellev.core.storage.JournaledFileWriter
 import app.tellev.core.storage.StDirectoryLayout
+import app.tellev.core.wechat.map.WechatMapMigrator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -51,12 +52,19 @@ class WechatStore(private val layout: StDirectoryLayout) {
 
     internal fun sameDocument(a: String, b: String): Boolean = documentKey(a) == documentKey(b)
 
-    suspend fun read(sessionId: String): WechatData = withContext(Dispatchers.IO) {
+    suspend fun read(sessionId: String): WechatData = readChecked(sessionId).first
+
+    /**
+     * [read] with the decode outcome kept: a document that exists but cannot be decoded comes
+     * back as an empty phone with the flag set, so the caller can tell the user the data is
+     * incompatible instead of silently presenting an empty phone. The file is left untouched.
+     */
+    suspend fun readChecked(sessionId: String): Pair<WechatData, Boolean> = withContext(Dispatchers.IO) {
         val file = fileFor(sessionId)
-        if (!file.toFile().isFile) return@withContext WechatData()
+        if (!file.toFile().isFile) return@withContext WechatData() to false
         runCatching {
             decodeDocument(json.decodeFromString(JsonObject.serializer(), file.toFile().readText()))
-        }.getOrDefault(WechatData())
+        }.fold(onSuccess = { it to false }, onFailure = { WechatData() to true })
     }
 
     // Unknown fields may belong to a newer version or another phone UI. Merge only
@@ -89,10 +97,15 @@ class WechatStore(private val layout: StDirectoryLayout) {
         writer.write(file, json.encodeToString(preserve(raw, next)).toByteArray(Charsets.UTF_8))
     }
 
-    /** Decode one stored phone and apply the idempotent legacy repairs (bad AI replies). */
+    /** Decode one stored phone and apply the idempotent legacy repairs (bad AI replies) + map schema migration. */
+    private fun decodeDocument(text: String): WechatData =
+        decodeDocument(json.decodeFromString(JsonObject.serializer(), text))
+
     internal fun decodeDocument(source: JsonObject): WechatData =
         WechatReplyAssembler.normalizeLegacy(
-            WechatMomentsOps.withCommentNos(json.decodeFromJsonElement<WechatData>(source)),
+            WechatMapMigrator.migrate(
+                WechatMomentsOps.withCommentNos(json.decodeFromJsonElement<WechatData>(source)),
+            )
         )
 
     suspend fun write(sessionId: String, data: WechatData) {
@@ -156,6 +169,32 @@ class WechatStore(private val layout: StDirectoryLayout) {
     }
 
     /**
+     * 重置一份手机文档（「清除本对话微信数据」）：同一个锁里读旧文档再写 [transform] 的结果。
+     * 与 [update] 的区别是坏档不中止——清除坏档正是这个方法的用途：解码失败的旧文档按空
+     * 手机 [WechatData] 传给变换，并把 `flag = true` 一并返回，让调用方不敢按旧文档删媒体。
+     *
+     * @return （重置前的文档, 是否因解码失败按空文档处理）
+     */
+    suspend fun reset(sessionId: String, transform: (WechatData) -> WechatData): Pair<WechatData, Boolean> {
+        mutex.withLock {
+            return withContext(Dispatchers.IO) {
+                val file = fileFor(sessionId)
+                var before = WechatData()
+                var incompatible = false
+                if (file.toFile().isFile) {
+                    runCatching { decodeDocument(file.toFile().readText()) }.fold(
+                        onSuccess = { before = it },
+                        onFailure = { incompatible = true },
+                    )
+                }
+                val next = transform(before)
+                save(file, null, next)
+                before to incompatible
+            }
+        }
+    }
+
+    /**
      * Hand the document of the unbound pseudo session ([legacyId], `default`) to [sessionId].
      * Builds before session binding worked kept every phone under `default`; the moment binding
      * does work, that phone must not look lost. Only when [sessionId] has no document yet.
@@ -182,9 +221,8 @@ class WechatStore(private val layout: StDirectoryLayout) {
             withContext(Dispatchers.IO) {
                 val file = fileFor(sessionId)
                 if (file.toFile().isFile) {
-                    val trash = trashFileFor(sessionId)
-                    Files.createDirectories(trash.parent)
-                    Files.move(file, trash, StandardCopyOption.REPLACE_EXISTING)
+                    trashFileFor(sessionId).parent.toFile().mkdirs()
+                    Files.move(file, trashFileFor(sessionId), StandardCopyOption.REPLACE_EXISTING)
                 }
             }
         }
@@ -214,7 +252,7 @@ class WechatStore(private val layout: StDirectoryLayout) {
         dir.listDirectoryEntries("*.json").map { it.nameWithoutExtension.toString() }.sorted()
     }
 
-    /** Scan live and recoverable phones under the update lock. A corrupt
+/** Scan live and recoverable phones under the update lock. A corrupt
      * document aborts cleanup so we never guess which files it still needs. */
     internal suspend fun pruneMedia(candidates: Set<String>) = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -236,6 +274,7 @@ class WechatStore(private val layout: StDirectoryLayout) {
 
     private fun phoneDir(): Path = layout.root.resolve(DIR_NAME).also { it.toFile().mkdirs() }
 
+    /** 回收站里的目标文件路径；目录惰性创建（真要移入/恢复时才 mkdirs），探测/查询不产生副作用。 */
     private fun trashFileFor(sessionId: String): Path =
         phoneDir().resolve(TRASH_DIR_NAME).resolve(fileFor(sessionId).fileName)
 
@@ -246,6 +285,15 @@ class WechatStore(private val layout: StDirectoryLayout) {
         runCatching { json.decodeFromString(JsonObject.serializer(), file.toFile().readText()) }.getOrNull()
     }
 
+/**
+     * 文档原文（不解析）：清除本对话数据后做跨会话媒体引用检查用——坏档解析不出
+     * [JsonObject] 时也能从文本里看到它引用的路径，避免误删别的会话还在用的文件。
+     */
+    suspend fun readRawText(sessionId: String): String? = withContext(Dispatchers.IO) {
+        val file = fileFor(sessionId)
+        if (!file.toFile().isFile) return@withContext null
+        runCatching { file.toFile().readText() }.getOrNull()
+    }
     private companion object {
         const val DIR_NAME = "wechat"
 

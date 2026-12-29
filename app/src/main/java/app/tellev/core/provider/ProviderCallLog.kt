@@ -35,8 +35,36 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * API, image and speech diagnostics. The rolling file, logcat, exported summary and
- * restart history contain metadata only. Opt-in request/response text stays in RAM.
+ * 统一的运行日志：记录模型 API、ComfyUI 与 TTS 的 HTTP 调用。
+ *
+ * 背景：provider 请求失败时，界面只显示服务器响应体（例如中转站返回的
+ * HTML "Page not found"），既没有 HTTP 状态码也没有请求路径，用户无从排查。
+ * 本模块在 OkHttpClient 上挂按类型区分的拦截器，把每次调用记录为
+ * 一条日志（类型 / 时间 / 方法 / URL / 状态码 / 耗时 / 失败时的响应体样本），并
+ * 输出到四个地方：
+ *   1. logcat（tag `tellev-provider`，可用 `adb logcat -s tellev-provider` 查看）
+ *   2. 文件（`filesDir/logs/provider-log.txt`，超过 512KB 自动截断保留后半段，
+ *      可通过设置 → 关于 → 运行日志复制或 adb pull）
+ *   3. 内存环形缓冲（最近 [MAX_ENTRIES] 条，供应用内日志查看页展示）
+ *   4. 本地持久化文件（`filesDir/logs/run-log.json`，最近 [PERSIST_ENTRIES] 条，
+ *      重启后仍可在运行日志页查看）
+ *
+ * 拦截器范围（TellevGraph）：对话/文本模型适配器（OpenAI 兼容、Anthropic、
+ * Gemini、Ollama、Kobold、NAI 文本等）记 [Kind.API]；ComfyUI 适配器记
+ * [Kind.COMFYUI]（只记 POST /prompt 提交；/history 轮询、/view 下载、object_info
+ * 等成功时整条不记，失败才落一条便于排障）；本地 TTS
+ * 客户端（IndexTTS）记 [Kind.TTS]。其他媒体请求（SD、NAI 图、OpenAI 图/语音、
+ * 谷歌翻译）不记录。图片/音频等二进制响应只记录类型与字节数，不抄正文。
+ *
+ * 隐私约定：默认只记录 URL（query 中疑似密钥的参数会被脱敏）、状态码与响应体
+ * 样本；不记录请求头与请求体。用户在查看页打开 [detailEnabled] 后，额外保留
+ * 最近 [MAX_DETAIL_ENTRIES] 次调用的请求体与完整响应体
+ * （各截断到 [DETAIL_LIMIT] 字符），供展开查看和复制；这部分随运行日志一并写入
+ * 本地持久化文件（最近 [PERSIST_ENTRIES] 条），开关打开时才采集。请求头（含密钥）
+ * 任何情况下都不记录。
+ *
+ * JVM 单测环境没有 android.util.Log 与应用文件系统：Log 调用用 runCatching
+ * 兜底，未调用 [install] 时不写文件。
  */
 object ProviderCallLog {
 
@@ -47,11 +75,11 @@ object ProviderCallLog {
         TTS("TTS"),
     }
 
-    /** 内存环形缓冲容量。 */
-    const val MAX_ENTRIES = 300
+    /** 内存环形缓冲容量：保留最近 50 条完整调用记录。 */
+    const val MAX_ENTRIES = 50
 
     /** 保留完整请求/回复文本的调用条数；超出部分的正文被丢弃，只留一行记录。 */
-    const val MAX_DETAIL_ENTRIES = 30
+    const val MAX_DETAIL_ENTRIES = 50
 
     /** 本地持久化的条数：重启后还保留最近 50 条。 */
     const val PERSIST_ENTRIES = 50
@@ -64,9 +92,6 @@ object ProviderCallLog {
 
     /** 日志文件上限，超过后保留后半段。 */
     private const val FILE_MAX_BYTES = 512L * 1024
-
-    /** ComfyUI 轮询判定时最多窥探的响应体字节数。 */
-    private const val COMFY_PEEK_LIMIT = 1024L * 1024
 
     private const val LOG_TAG = "tellev-provider"
     private const val PREFS_DETAIL = "detail_enabled"
@@ -115,7 +140,7 @@ object ProviderCallLog {
 
     /**
      * 一条 HTTP 调用记录。发起请求时就创建并标记 [pending]，收到响应头或失败后
-     * 回填 [code] / [durationMs]；[code] 为 null 且非 pending 表示请求本身抛了异常。
+     * 回填 [code] / [durationMs] / [bodySample]；[code] 为 null 且非 pending 表示请求本身抛了异常。
      */
     data class Entry(
         val timeMs: Long,
@@ -123,6 +148,7 @@ object ProviderCallLog {
         val url: String,
         @Volatile var code: Int?,
         @Volatile var durationMs: Long,
+        @Volatile var bodySample: String,
         val seq: Long = 0,
         /** 仅详细记录开启时非空；被淘汰出 [MAX_DETAIL_ENTRIES] 窗口后会置回 null。 */
         var detail: Detail? = null,
@@ -143,7 +169,11 @@ object ProviderCallLog {
         val url: String,
         val code: Int? = null,
         val durationMs: Long,
+        val bodySample: String = "",
         val kind: String = "API",
+        val request: String? = null,
+        val response: String? = null,
+        val binary: Boolean = false,
         val inputTokens: Long? = null,
         val outputTokens: Long? = null,
         val cachedTokens: Long? = null,
@@ -214,11 +244,10 @@ object ProviderCallLog {
         val detail = if (detailEnabled) Detail().also { it.request = requestBodyText(request) } else null
         val startAt = System.currentTimeMillis()
         val url = sanitizeUrl(request.url.toString())
-        // ComfyUI 的 /history 轮询在响应为空时整条丢弃，不先建占位条目；
-        // 其余请求在发出瞬间就先进缓冲，入参立即可见，响应到达后再回填状态与耗时。
-        val comfyPoll = kind == Kind.COMFYUI && request.method == "GET" &&
-            request.url.encodedPath.contains("/history/")
-        val entry = if (comfyPoll) {
+        // ComfyUI 只记 POST /prompt 提交（含工作流入参），其余 GET（/history、/view、
+        // object_info 等）不建占位条目；它们成功时整条不记，失败才补一条便于排障。
+        val comfyPromptPost = kind == Kind.COMFYUI && request.method == "POST"
+        val entry = if (!comfyPromptPost && kind == Kind.COMFYUI) {
             null
         } else {
             Entry(
@@ -227,6 +256,7 @@ object ProviderCallLog {
                 url = url,
                 code = null,
                 durationMs = 0L,
+                bodySample = "",
                 seq = sequence.incrementAndGet(),
                 detail = detail,
                 kind = kind,
@@ -235,29 +265,33 @@ object ProviderCallLog {
         }
         try {
             val response = chain.proceed(request)
-            // ComfyUI 每 500ms 轮询一次 /history，尚未完成的空响应不记录，避免刷满日志。
-            if (kind == Kind.COMFYUI && isComfyPendingPoll(request, response)) {
+            // ComfyUI 非 /prompt 请求（/history、/view、object_info 等）成功时整条不记，避免刷满日志。
+            if (kind == Kind.COMFYUI && !comfyPromptPost && response.isSuccessful) {
                 detail?.complete = true
                 return@Interceptor response
             }
             val duration = System.currentTimeMillis() - startAt
             val textual = isTextualResponse(response)
+            // 失败时读取响应体样本；peekBody 不消费流，适配器自己的错误分支仍能读到完整 body。
+            val sample = if (response.isSuccessful) "" else peekBodySample(response, textual)
             val target = if (entry != null) {
                 synchronized(this) {
                     entry.code = response.code
                     entry.durationMs = duration
+                    entry.bodySample = sample
                     entry.pending = false
                 }
                 finishEntry(entry, cancelled = false)
                 entry
             } else {
-                // 仅 ComfyUI /history 完成或报错的那一次：此时才落一条记录。
+                // 仅 ComfyUI 非 /prompt 请求失败的那一次：此时才落一条记录。
                 Entry(
                     timeMs = startAt,
                     method = request.method,
                     url = url,
                     code = response.code,
                     durationMs = duration,
+                    bodySample = sample,
                     seq = sequence.incrementAndGet(),
                     detail = detail,
                     kind = kind,
@@ -271,55 +305,38 @@ object ProviderCallLog {
             val cancelled = chain.call().isCanceled() || failure is kotlinx.coroutines.CancellationException
             val duration = System.currentTimeMillis() - startAt
             detail?.complete = true
+            val sample = if (cancelled) "" else "${failure::class.simpleName}: ${failure.message.orEmpty()}".take(BODY_SAMPLE_LIMIT)
             if (entry != null) {
                 synchronized(this) {
                     entry.code = null
                     entry.durationMs = duration
+                    entry.bodySample = sample
                     entry.cancelled = cancelled
                     entry.pending = false
                 }
                 finishEntry(entry, cancelled)
             } else {
-                record(
-                    Entry(
-                        timeMs = startAt,
-                        method = request.method,
-                        url = url,
-                        code = null,
-                        durationMs = duration,
-                        seq = sequence.incrementAndGet(),
-                        detail = detail,
-                        kind = kind,
-                        cancelled = cancelled,
-                    ),
-                    isCancelled = cancelled,
-                )
+                // ComfyUI 非 /prompt 请求的取消不记账（成功也不记，保持日志只有提交与失败）。
+                if (!(kind == Kind.COMFYUI && cancelled)) {
+                    record(
+                        Entry(
+                            timeMs = startAt,
+                            method = request.method,
+                            url = url,
+                            code = null,
+                            durationMs = duration,
+                            bodySample = sample,
+                            seq = sequence.incrementAndGet(),
+                            detail = detail,
+                            kind = kind,
+                            cancelled = cancelled,
+                        ),
+                        isCancelled = cancelled,
+                    )
+                }
             }
             throw failure
         }
-    }
-
-    /**
-     * ComfyUI GET /history/{prompt_id} 在任务未完成时返回空对象或缺少完成状态；
-     * 这类轮询响应不逐条记日志，只在完成、报错或 HTTP 失败时留一条。
-     */
-    private fun isComfyPendingPoll(request: Request, response: Response): Boolean {
-        if (request.method != "GET" || !response.isSuccessful) return false
-        val path = request.url.encodedPath
-        if (!path.contains("/history/")) return false
-        val promptId = path.substringAfterLast('/')
-        if (promptId.isBlank()) return false
-        val raw = runCatching { response.peekBody(COMFY_PEEK_LIMIT).string() }.getOrNull() ?: return false
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty() || trimmed == "{}") return true
-        val root = runCatching { lenientJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull() ?: return false
-        val entry = root[promptId] as? JsonObject ?: return true
-        val status = entry["status"] as? JsonObject
-        val statusStr = (status?.get("status_str") as? JsonPrimitive)?.contentOrNull
-        if (statusStr == "error") return false
-        val outputs = entry["outputs"] as? JsonObject
-        if (!outputs.isNullOrEmpty()) return false
-        return (status?.get("completed") as? JsonPrimitive)?.contentOrNull != "true"
     }
 
     private fun isTextualResponse(response: Response): Boolean =
@@ -333,6 +350,16 @@ object ProviderCallLog {
             subtype == "xml" || subtype.endsWith("+xml") ||
             subtype == "javascript" || subtype == "x-www-form-urlencoded" ||
             subtype == "event-stream" || subtype == "graphql"
+    }
+
+    private fun peekBodySample(response: Response, textual: Boolean): String {
+        if (!textual) {
+            val type = response.body?.contentType()?.toString() ?: "binary"
+            val length = response.body?.contentLength() ?: -1L
+            return if (length >= 0) "[binary $type, $length bytes]" else "[binary $type]"
+        }
+        val raw = runCatching { response.peekBody(BODY_SAMPLE_LIMIT.toLong()).string() }.getOrNull().orEmpty()
+        return readableBody(raw, BODY_SAMPLE_LIMIT)
     }
 
     /**
@@ -632,7 +659,7 @@ object ProviderCallLog {
         } else {
             "$prefix$status ${entry.method} ${entry.url} (${seconds}s)"
         }
-        return head
+        return if (entry.bodySample.isBlank()) head else "$head body: ${entry.bodySample}"
     }
 
     /** 最近一条失败记录（含 HTTP 4xx/5xx 与网络异常），无失败时返回 null。 */
@@ -664,7 +691,7 @@ object ProviderCallLog {
         _changes.value = _changes.value + 1
     }
 
-    // ---------- 本地持久化：最近 PERSIST_ENTRIES 条（仅元数据） ----------
+    // ---------- 本地持久化：最近 PERSIST_ENTRIES 条（含请求/响应全文） ----------
 
     private fun schedulePersist() {
         if (storeFile == null) return
@@ -709,7 +736,11 @@ object ProviderCallLog {
         url = entry.url,
         code = entry.code,
         durationMs = entry.durationMs,
+        bodySample = entry.bodySample,
         kind = entry.kind.name,
+        request = entry.detail?.request,
+        response = entry.detail?.response,
+        binary = entry.detail?.binary ?: false,
         inputTokens = entry.usage?.inputTokens,
         outputTokens = entry.usage?.outputTokens,
         cachedTokens = entry.usage?.cachedTokens,
@@ -740,6 +771,16 @@ object ProviderCallLog {
         synchronized(this) {
             buffer.clear()
             stored.entries.takeLast(MAX_ENTRIES).forEach { saved ->
+                val detail = if (saved.request != null || saved.response != null) {
+                    Detail().also {
+                        it.request = saved.request
+                        it.response = saved.response
+                        it.binary = saved.binary
+                        it.complete = true
+                    }
+                } else {
+                    null
+                }
                 val kind = runCatching { Kind.valueOf(saved.kind) }.getOrDefault(Kind.API)
                 val entry = Entry(
                     timeMs = saved.timeMs,
@@ -747,7 +788,9 @@ object ProviderCallLog {
                     url = sanitizeUrl(saved.url),
                     code = saved.code,
                     durationMs = saved.durationMs,
+                    bodySample = saved.bodySample,
                     seq = sequence.incrementAndGet(),
+                    detail = detail,
                     kind = kind,
                 )
                 if (saved.inputTokens != null || saved.outputTokens != null || saved.cachedTokens != null) {
@@ -821,5 +864,18 @@ object ProviderCallLog {
         return if (readable.isBlank()) "HTTP $code ($method $path)" else "HTTP $code ($method $path): $readable"
     }
 
-    private fun sanitizeUrl(url: String): String = url.toHttpUrlOrNull()?.redact().orEmpty()
+    /** URL 脱敏：query 里疑似密钥的参数值替换为 ***。 */
+    private fun sanitizeUrl(url: String): String {
+        val sensitive = setOf("key", "api_key", "apikey", "api-key", "token", "access_token", "auth", "signature", "sig")
+        return runCatching {
+            val parsed = url.toHttpUrlOrNull() ?: return url
+            val builder = parsed.newBuilder()
+            for (name in parsed.queryParameterNames) {
+                if (name != null && name.lowercase() in sensitive) {
+                    builder.setQueryParameter(name, "***")
+                }
+            }
+            builder.build().toString()
+        }.getOrDefault(url)
+    }
 }

@@ -92,6 +92,8 @@ internal fun ChatInputBar(
     onStopImage: () -> Unit = {},
     useDsh: Boolean = false,
     compact: Boolean = false,
+    /** 加号菜单是否含「添加图片」：分支窗口等不支持聊天附件的宿主关掉它，只留媒体预览。 */
+    showImagePicker: Boolean = true,
     onOpenModelSettings: () -> Unit = {},
     onOpenMediaPreview: () -> Unit = {},
     quickReplies: List<app.tellev.core.quickreply.QuickReplyNode> = emptyList(),
@@ -261,17 +263,19 @@ internal fun ChatInputBar(
                     offset = DpOffset(0.dp, (-8).dp),
                     onDismissRequest = { toolsOpen = false },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.chat_add_image)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
-                        },
-                        enabled = !isGenerating,
-                        onClick = {
-                            toolsOpen = false
-                            onPickImage()
-                        },
-                    )
+                    if (showImagePicker) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.chat_add_image)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                            },
+                            enabled = !isGenerating,
+                            onClick = {
+                                toolsOpen = false
+                                onPickImage()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.mediagen_preview)) },
                         leadingIcon = {

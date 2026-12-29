@@ -1,6 +1,8 @@
 package app.tellev.core.wechat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +28,59 @@ class WechatContactMergeTest {
         assertEquals(listOf("wxc-1", "wxa-林芝夏", "wxa-江棠"), merged.contacts.map { it.id })
         assertEquals("zyy", merged.userInfo.nickname)
         assertEquals(current.chats, merged.chats)
+    }
+
+    @Test fun `regenerating refreshes the shade of the same ai contact`() {
+        val old = ai("wxa-江棠", "江棠").copy(shade = WX_SHADE_DARK)
+        val current = WechatData(contacts = listOf(old))
+        val merged = WechatContactMerge.mergeAiContacts(
+            current,
+            listOf(ai("wxa-江棠", "江棠").copy(shade = WX_SHADE_NONE)),
+        )
+        assertEquals(WX_SHADE_NONE, merged.contacts.single().shade)
+    }
+
+    @Test fun `regenerating keeps the linked archive profile and shade on a worldbook linked contact`() {
+        // 统一档案：关联了附近档案（世界书档案）的联系人重生成时，附近档案是权威——
+        // profile 与底色保留关联写回的值，只刷新生成字段；否则关联会再分叉成两份不一致的档案。
+        val archive = WxNearbyProfile(signature = "夜班护士", relationToMe = "旧识", bio = "医院走廊认识")
+        val old = ai("wxa-陈默", "陈默", persona = "旧设定").copy(
+            shade = WX_SHADE_DARK,
+            profile = archive,
+            worldBookRef = WxWorldBookRef(bookId = "book1", entryId = "e1"),
+        )
+        val current = WechatData(contacts = listOf(old))
+        val merged = WechatContactMerge.mergeAiContacts(
+            current,
+            listOf(
+                ai("wxa-陈默", "陈默", persona = "新设定")
+                    .copy(shade = WX_SHADE_NONE, profile = WxNearbyProfile(signature = "AI 新档")),
+            ),
+        )
+        assertEquals("新设定", merged.contacts.single().persona)
+        assertEquals(archive, merged.contacts.single().profile)
+        assertEquals(WX_SHADE_DARK, merged.contacts.single().shade)
+    }
+
+    @Test fun `regenerating keeps the promoted nearby profile without a worldbook ref`() {
+        // 转正（promotedContactId）也是关联：无 worldBookRef 时同样以附近档案为准。
+        val archive = WxNearbyProfile(signature = "画室老板", identity = "自由画家")
+        val old = ai("wxa-江棠", "江棠").copy(shade = WX_SHADE_DARK, profile = archive)
+        val person = WxNearbyPerson(
+            id = "n1", name = "江棠", source = "generated",
+            promotedContactId = "wxa-江棠", profile = archive,
+        )
+        val current = WechatData(contacts = listOf(old), nearbyPeople = listOf(person))
+        val merged = WechatContactMerge.mergeAiContacts(
+            current,
+            listOf(
+                ai("wxa-江棠", "江棠", persona = "新设定")
+                    .copy(shade = WX_SHADE_NONE, profile = WxNearbyProfile(signature = "AI 新档")),
+            ),
+        )
+        assertEquals("新设定", merged.contacts.single().persona)
+        assertEquals(archive, merged.contacts.single().profile)
+        assertEquals(WX_SHADE_DARK, merged.contacts.single().shade)
     }
 
     @Test fun `regenerating refreshes the same ai contact in place and keeps the rest`() {
@@ -103,6 +158,32 @@ class WechatContactMergeTest {
         assertEquals(listOf("c2"), merged.chats.map { it.id })
     }
 
+    @Test fun `generated contacts link matching world book nearby archives`() {
+        val ref = WxWorldBookRef(bookId = "book1", entryId = "e3")
+        val worldBookPerson = WxNearbyPerson(
+            id = "n1",
+            name = "陈默",
+            source = "worldbook",
+            worldBookRef = ref,
+            moments = listOf(WxMomentPost(id = "m1", no = 1, contactId = "", text = "最后一场雨")),
+        )
+        val randomPerson = WxNearbyPerson(id = "n2", name = "周野", source = "generated")
+        val current = WechatData(nearbyPeople = listOf(worldBookPerson, randomPerson))
+        val merged = WechatContactMerge.mergeAiContacts(
+            current,
+            listOf(ai("陈默", "陈默"), ai("周野", "周野")),
+        )
+        val linked = merged.nearbyPeople.first { it.id == "n1" }
+        assertEquals("陈默", linked.promotedContactId)
+        assertTrue(linked.interacted)
+        assertTrue(linked.persisted)
+        assertTrue(linked.moments.isEmpty())
+        assertEquals(listOf("陈默"), merged.moments.map { it.contactId })
+        assertEquals(ref, merged.contacts.first { it.id == "陈默" }.worldBookRef)
+        // 非世界书来源的同名附近记录不自动关联。
+        assertEquals(null, merged.nearbyPeople.first { it.id == "n2" }.promotedContactId)
+    }
+
     @Test fun `append keeps every existing contact untouched and only adds unseen names`() {
         val old = ai("wxa-江棠", "江棠", persona = "旧人设").copy(avatarPath = "user/avatars/jt.png")
         val current = WechatData(contacts = listOf(old, manual("wxc-1", "林芝夏")))
@@ -141,5 +222,143 @@ class WechatContactMergeTest {
         assertEquals(listOf("g1"), replaced.chats.map { it.id })
         assertTrue(replaced.moments.isEmpty())
         assertTrue(replaced.relationships.isEmpty())
+    }
+
+    @Test fun `linking a person copies its profile onto the contact`() {
+        // 统一档案（§2.6）：手动关联时附近档案有内容就写回 contact.profile，
+        // 头像生成 / 关系提示词等直接读 contact.profile 的入口不再拿旧档；档案为空保留原值。
+        val nearbyProfile = WxNearbyProfile(signature = "夜班护士", relationToMe = "旧识", bio = "医院走廊认识")
+        val oldProfile = WxNearbyProfile(signature = "老签名")
+        val person = WxNearbyPerson(
+            id = "n1", name = "陈默", source = "worldbook", profile = nearbyProfile,
+            avatarPath = "user/avatars/av-n1.png", avatarOriginalPath = "user/avatars/avai-n1.png",
+        )
+        val base = WechatData(
+            contacts = listOf(
+                ai("wxa-陈默", "陈默").copy(
+                    profile = oldProfile,
+                    avatarOriginalPath = "user/avatars/avai-old.png",
+                ),
+            ),
+            nearbyPeople = listOf(person),
+        )
+        val linked = WechatContactMerge.linkPersonToContact(base, "n1", "wxa-陈默")
+        assertEquals(nearbyProfile, linked.contacts.single().profile)
+        // 头像原图跟裁剪图一起沿用附近档案的（档案点开看大图用）。
+        assertEquals("user/avatars/avai-n1.png", linked.contacts.single().avatarOriginalPath)
+        // person 档案为空（第 2 类旧档等）：联系人原有 profile 原样保留。
+        val blankPerson = person.copy(profile = WxNearbyProfile(), avatarPath = null, avatarOriginalPath = "")
+        val kept = WechatContactMerge.linkPersonToContact(
+            base.copy(nearbyPeople = listOf(blankPerson)), "n1", "wxa-陈默",
+        )
+        assertEquals(oldProfile, kept.contacts.single().profile)
+        assertEquals("user/avatars/avai-old.png", kept.contacts.single().avatarOriginalPath)
+        // 旧档 person 只有裁剪图、没有原图：不能把联系人上一张头像的原图配过来。
+        val oldPerson = person.copy(avatarPath = "user/avatars/av-oldperson.png", avatarOriginalPath = "")
+        val mismatched = WechatContactMerge.linkPersonToContact(
+            base.copy(nearbyPeople = listOf(oldPerson)), "n1", "wxa-陈默",
+        )
+        assertEquals("user/avatars/av-oldperson.png", mismatched.contacts.single().avatarPath)
+        assertEquals("", mismatched.contacts.single().avatarOriginalPath)
+    }
+
+    @Test fun `auto link copies the nearby profile onto the same-name contact`() {
+        // 同名自动关联（linkWorldBookNearbyArchives）同样把附近档案写回联系人，且幂等。
+        val nearbyProfile = WxNearbyProfile(signature = "画室老板", identity = "自由画家")
+        val person = WxNearbyPerson(
+            id = "n1",
+            name = "陈默",
+            source = "worldbook",
+            worldBookRef = WxWorldBookRef(bookId = "book1", entryId = "e3"),
+            profile = nearbyProfile,
+            avatarPath = "user/avatars/av-n1.png",
+            avatarOriginalPath = "user/avatars/avai-n1.png",
+        )
+        val base = WechatData(nearbyPeople = listOf(person))
+        val merged = WechatContactMerge.appendNewContacts(base, listOf(ai("wxa-陈默", "陈默")))
+        assertEquals(nearbyProfile, merged.contacts.single().profile)
+        assertEquals("user/avatars/av-n1.png", merged.contacts.single().avatarPath)
+        assertEquals("user/avatars/avai-n1.png", merged.contacts.single().avatarOriginalPath)
+        // 幂等：重跑一遍不再变化。
+        assertEquals(merged, WechatContactMerge.linkWorldBookNearbyArchives(merged))
+    }
+
+    // ------------------------------------------------------------------
+    // 2026-12-28：删联系人 → 附近档案解绑、共用头像保留
+    // ------------------------------------------------------------------
+
+    @Test fun `deleting a contact unlinks the nearby archive and keeps a shared avatar`() {
+        val avatar = "user/avatars/a.png"
+        val original = "user/avatars/a-orig.png"
+        val contact = ai("n1", "江棠").copy(avatarPath = avatar, avatarOriginalPath = original)
+        val person = WxNearbyPerson(
+            id = "n1", name = "江棠", source = "generated",
+            avatarPath = avatar, avatarOriginalPath = original,
+            promotedContactId = "n1", greetedMe = true, greetedByMe = true,
+            interacted = true, persisted = true,
+        )
+        val data = WechatData(
+            contacts = listOf(contact),
+            chats = listOf(
+                WxChat(
+                    id = "c1", type = WX_CHAT_SINGLE, contactId = "n1",
+                    messages = listOf(WxMessage(id = "m1", senderId = WX_ME, type = WX_MSG_TEXT, text = "在吗")),
+                ),
+            ),
+            nearbyPeople = listOf(person),
+            map = WxMapData(
+                id = "map-1",
+                places = listOf(WxPlace(id = "p-home", name = "家")),
+                contactDefaults = mapOf("n1" to WxContactPlaces(home = "家")),
+            ),
+        )
+        val removal = WechatContactMerge.removeContact(data, "n1")
+        assertTrue(removal.data.contacts.isEmpty())
+        assertTrue(removal.data.chats.isEmpty())
+        val kept = removal.data.nearbyPeople.single()
+        assertNull(kept.promotedContactId)
+        assertFalse(kept.greetedMe)
+        assertFalse(kept.greetedByMe)
+        assertEquals(avatar, kept.avatarPath)
+        assertEquals(original, kept.avatarOriginalPath)
+        // 共用头像仍被附近档案引用 → 文件不删（否则附近页头像悬空）。
+        assertTrue(removal.avatarPathsToDelete.isEmpty())
+        // 已不存在联系人的 contactDefaults 孤儿条目一起清掉。
+        assertTrue(removal.data.map?.contactDefaults?.isEmpty() == true)
+    }
+
+    @Test fun `deleting a contact deletes only avatars nothing else references`() {
+        val contact = ai("c2", "林夏").copy(avatarPath = "user/avatars/c.png")
+        val person = WxNearbyPerson(id = "n2", name = "路人", avatarPath = "user/avatars/p.png")
+        val removal = WechatContactMerge.removeContact(
+            WechatData(contacts = listOf(contact), nearbyPeople = listOf(person)),
+            "c2",
+        )
+        assertEquals(listOf("user/avatars/c.png"), removal.avatarPathsToDelete)
+        assertEquals("user/avatars/p.png", removal.data.nearbyPeople.single().avatarPath)
+    }
+
+    @Test fun `detach missing contacts heals dangling links only`() {
+        val linked = WxNearbyPerson(id = "n1", name = "A", promotedContactId = "c1")
+        val dangling = WxNearbyPerson(
+            id = "n2", name = "B", promotedContactId = "gone",
+            greetedMe = true, greetedByMe = true,
+        )
+        val data = WechatData(
+            contacts = listOf(manual("c1", "A")),
+            nearbyPeople = listOf(linked, dangling),
+            map = WxMapData(
+                id = "map-1",
+                contactDefaults = mapOf("gone" to WxContactPlaces(home = "家")),
+            ),
+        )
+        val healed = WechatContactMerge.detachMissingContacts(data)
+        assertEquals("c1", healed.nearbyPeople.first().promotedContactId)
+        assertNull(healed.nearbyPeople.last().promotedContactId)
+        assertFalse(healed.nearbyPeople.last().greetedMe)
+        assertFalse(healed.nearbyPeople.last().greetedByMe)
+        assertTrue(healed.map?.contactDefaults?.isEmpty() == true)
+        // 幂等：已治好再跑不再变化。
+        assertEquals(healed, WechatContactMerge.detachMissingContacts(healed))
     }
 }

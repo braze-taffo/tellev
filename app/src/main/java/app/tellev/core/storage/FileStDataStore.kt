@@ -215,6 +215,9 @@ class FileStDataStore(
     override suspend fun saveChatSession(session: ChatSession) =
         chatRepository.saveChatSession(session)
 
+    override suspend fun listWechatBranchSessions(baseSessionId: String?): List<ChatSession> =
+        chatRepository.listWechatBranchSessions(baseSessionId)
+
     override suspend fun deleteChatSession(id: String): Unit =
         chatRepository.deleteChatSession(id)
 

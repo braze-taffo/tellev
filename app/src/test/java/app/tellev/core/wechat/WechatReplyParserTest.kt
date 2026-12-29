@@ -2,6 +2,7 @@ package app.tellev.core.wechat
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,35 @@ class WechatReplyParserTest {
 
     @Test fun `blank reply yields no messages`() {
         assertTrue(WechatReplyParser.parseLines("   \n").isEmpty())
+    }
+
+    @Test fun `json shell is unwrapped back into line protocol`() {
+        // 模型自己把一轮回复打包成对象：reply 是正文，decision / impression 还原成各自的行。
+        val shell = """
+            {"reply": "[21:31] [文本]江棠: 动作还挺快的嘛，这就加过来了？",
+             "decision": "[好友申请]同意：隔壁邻居家看着长大的弟弟。",
+             "impression": "[印象]嘴硬心软、邻家弟弟"}
+        """.trimIndent()
+        val unwrapped = WechatReplyParser.unwrapJsonShell(shell)
+        assertEquals(
+            "[21:31] [文本]江棠: 动作还挺快的嘛，这就加过来了？\n" +
+                "[好友申请]同意：隔壁邻居家看着长大的弟弟。\n" +
+                "[印象]嘴硬心软、邻家弟弟",
+            unwrapped,
+        )
+        // 围栏包着的也认。
+        val fenced = WechatReplyParser.unwrapJsonShell("```json\n{\"reply\": \"[21:31] [文本]江棠: 好\"}\n```")
+        assertEquals("[21:31] [文本]江棠: 好", fenced)
+    }
+
+    @Test fun `non shell text passes through untouched`() {
+        val text = "{不是 JSON}\n[21:31] [文本]江棠: 好"
+        assertEquals(text, WechatReplyParser.unwrapJsonShell(text))
+        val module = """{"people": [], "knocks": []}"""
+        assertEquals(module, WechatReplyParser.unwrapJsonShell(module))
+        val block = "<wechat>\n[21:31] [文本]江棠: 好\n</wechat>"
+        val extracted = WechatReplyParser.extractReplyBlock(block)
+        assertEquals("[21:31] [文本]江棠: 好", extracted.body)
     }
 
     @Test fun `wechat block content is extracted and outside chatter dropped`() {
@@ -306,12 +336,13 @@ class WechatReplyParserTest {
     // parseContacts
     // ----------------------------------------------------------------------
 
-    @Test fun `contact rows parse all five fields`() {
+    @Test fun `contact rows parse all fields and ignore the ai remark`() {
         val rows = WechatReplyParser.parseContacts("林雨|小雨|女|大学同学|安静内敛，喜欢画画")
         assertEquals(1, rows.size)
         val c = rows[0]
         assertEquals("林雨", c.nickname)
-        assertEquals("小雨", c.remark)
+        // AI 不再生成备注：旧行格式的备注列（小雨）被忽略，备注只由用户手填。
+        assertEquals("", c.remark)
         assertEquals(WX_GENDER_FEMALE, c.gender)
         assertEquals("大学同学", c.relation)
         assertEquals("安静内敛，喜欢画画", c.persona)
@@ -321,6 +352,13 @@ class WechatReplyParserTest {
         val rows = WechatReplyParser.parseContacts("陈阳｜｜男｜同事")
         assertEquals(WX_GENDER_MALE, rows[0].gender)
         assertEquals("", rows[0].remark)
+    }
+
+    @Test fun `contact rows without the persona column still parse`() {
+        val rows = WechatReplyParser.parseContacts("王五|小五|男|同事")
+        assertEquals(1, rows.size)
+        assertEquals("王五", rows[0].nickname)
+        assertEquals("", rows[0].persona)
     }
 
     @Test fun `optional markers become blank fields`() {
@@ -340,6 +378,95 @@ class WechatReplyParserTest {
     @Test fun `unknown gender falls back`() {
         val rows = WechatReplyParser.parseContacts("神秘人||其他||")
         assertEquals(WX_GENDER_UNKNOWN, rows[0].gender)
+    }
+
+    @Test fun `json contacts protocol parses structured profile`() {
+        val reply = """
+            好的，以下是本次生成的联系人。
+            ```json
+            {"contacts":[{"name":"林夏","remark":"小夏","gender":"女","shade":"gray","age":26,"signature":"猫奴","identity":"咖啡店店员","relationToMe":"常客与店员","bio":"话不多但记性好","avatarPrompt":"1girl, cafe","hidden":{"secret":"怕黑","weakness":"耳根子软"}}]}
+            ```
+        """.trimIndent()
+        val rows = WechatReplyParser.parseContacts(reply)
+        assertEquals(1, rows.size)
+        val c = rows[0]
+        assertEquals("林夏", c.nickname)
+        // 模型偶尔会自己写 remark：解析时忽略，备注只由用户手填。
+        assertEquals("", c.remark)
+        assertEquals(WX_GENDER_FEMALE, c.gender)
+        assertNotNull(c.profile)
+        assertEquals("咖啡店店员", c.profile?.identity)
+        assertEquals(26, c.profile?.age)
+        assertEquals("怕黑", c.profile?.hidden?.secret)
+        // 2026-12-28：联系人的弱点与附近的人同一字段，解析侧本来就走同一套 draftFromJson。
+        assertEquals("耳根子软", c.profile?.hidden?.weakness)
+        assertEquals("1girl, cafe", c.avatarPrompt)
+        // 2026-12-26：AI 联系人也带人群底色。
+        assertEquals(WX_SHADE_GRAY, c.shade)
+        assertEquals("常客与店员", c.relation)
+        assertEquals("话不多但记性好", c.persona)
+    }
+
+    @Test fun `json contacts protocol tolerates hobbies written as an array`() {
+        // 2026-12-25：联系人生成与附近的人共用 draftFromJson；hobbies 数组曾让整批联系人
+        // 全部解析失败（页面报「联系人解析失败」）。数组拍平成顿号文本落档。
+        val reply = """
+            {"contacts":[{"name":"林夏","gender":"女","age":26,"hobbies":["画画","烘焙","看猫"],
+                          "recentNotes":"刚打完卡","relationToMe":"常客"}]}
+        """.trimIndent()
+        val rows = WechatReplyParser.parseContacts(reply)
+        assertEquals(1, rows.size)
+        assertEquals("林夏", rows[0].nickname)
+        assertEquals("画画、烘焙、看猫", rows[0].profile?.hidden?.hobbies)
+    }
+
+    @Test fun `json contacts protocol also accepts people key`() {
+        val reply = "```json\n{\"people\":[{\"name\":\"林夏\",\"gender\":\"女\",\"identity\":\"咖啡店店员\"}]}\n```"
+        val rows = WechatReplyParser.parseContacts(reply)
+        assertEquals(1, rows.size)
+        assertEquals("林夏", rows[0].nickname)
+        assertEquals("", rows[0].remark)
+        assertEquals(WX_GENDER_FEMALE, rows[0].gender)
+        assertEquals("咖啡店店员", rows[0].profile?.identity)
+    }
+
+    @Test fun `json contacts protocol accepts the nickname alias for the name`() {
+        val reply = "```json\n{\"contacts\":[{\"nickname\":\"江棠\",\"gender\":\"女\",\"identity\":\"投资人\"}]}\n```"
+        val rows = WechatReplyParser.parseContacts(reply)
+        assertEquals(1, rows.size)
+        assertEquals("江棠", rows[0].nickname)
+        assertEquals("投资人", rows[0].profile?.identity)
+    }
+
+    @Test fun `json contacts carrying only remarks are dropped (the name is the identity)`() {
+        // 旧版坏协议（只有 remark、没有 name）的真实输出：拿备注当名字会把 id 变成「妈 / 江姐」，
+        // 与设定里的角色名和正文引用脱钩，因此整份丢弃，由调用方报解析失败让模型重试。
+        val reply = """
+            {"contacts":[
+              {"remark":"妈","gender":"女","age":37,"identity":"公司职员兼家庭主妇","relationToMe":"母亲"},
+              {"remark":"江姐","gender":"女","age":37,"identity":"自由职业兼投资人","relationToMe":"邻居阿姨"}
+            ]}
+        """.trimIndent()
+        assertEquals(0, WechatReplyParser.parseContacts(reply).size)
+    }
+
+    @Test fun `invalid json entries drop or fall back to line format`() {
+        // 缺 name 的条目被丢弃，合法的那条照常出。
+        val mixed = "```json\n{\"contacts\":[{\"remark\":\"无名\",\"gender\":\"女\"},{\"name\":\"陈默\",\"gender\":\"男\",\"identity\":\"程序员\"}]}\n```"
+        val rows = WechatReplyParser.parseContacts(mixed)
+        assertEquals(1, rows.size)
+        assertEquals("陈默", rows[0].nickname)
+        assertNotNull(rows[0].profile)
+        assertEquals(WX_GENDER_MALE, rows[0].gender)
+
+        // 全部非法 → 回落旧 5 列行格式解析。
+        val fallback = "```json\n{\"contacts\":[{\"remark\":\"无名\"}]}\n```\n林雨|小雨|女|大学同学|安静内敛"
+        val lines = WechatReplyParser.parseContacts(fallback)
+        assertEquals(1, lines.size)
+        assertEquals("林雨", lines[0].nickname)
+        assertEquals(WX_GENDER_FEMALE, lines[0].gender)
+        assertNull(lines[0].profile)
+        assertEquals("大学同学", lines[0].relation)
     }
 
     // ----------------------------------------------------------------------
@@ -1016,14 +1143,15 @@ class WechatReplyParserTest {
         assertEquals(listOf("想问几点了", "那家店什么时候去", "你别笑"), WechatReplyParser.extractTopicCards(reply))
     }
 
-    @Test fun `no topics block extracts nothing and over-three truncates`() {
+    @Test fun `no topics block extracts nothing and over-four truncates`() {
         assertEquals(emptyList<String>(), WechatReplyParser.extractTopicCards("[21:08] [视频通话]江棠: 嗯哼"))
         assertEquals(
             emptyList<String>(),
             WechatReplyParser.extractTopicCards("<topics></topics>"),
         )
-        val four = "<topics>\n- 一\n- 二\n- 三\n- 四\n</topics>"
-        assertEquals(listOf("一", "二", "三"), WechatReplyParser.extractTopicCards(four))
+        // 2026-12-27：话题卡规则改成 4 条（接话 / 关心 / 攻略一 / 攻略二），上限同步到 4。
+        val five = "<topics>\n- 一\n- 二\n- 三\n- 四\n- 五\n</topics>"
+        assertEquals(listOf("一", "二", "三", "四"), WechatReplyParser.extractTopicCards(five))
         // 空行忽略、单条截到 40 字。
         val long = "<topics>\n- " + "长".repeat(45) + "\n\n- 短\n</topics>"
         val cards = WechatReplyParser.extractTopicCards(long)
@@ -1098,4 +1226,56 @@ class WechatReplyParserTest {
     assertEquals("[image]主提示词[/image]", line.text)
     assertEquals("透视提示词", line.xrayPrompt)
 }
+
+    // ----------------------------------------------------------------------
+    // 古代世界观的时间标签（2026-12-27）
+    // ----------------------------------------------------------------------
+
+    private fun ancient(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
+        java.time.LocalDateTime.of(year, month, day, hour, minute)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    @Test fun `ancient year tag parses instead of being dropped by the old 2001 floor`() {
+        assertEquals(
+            ancient(698, 3, 7, 16, 0),
+            WechatReplyParser.extractCurrentTime("<CurrentDateTime>0698-03-07 16:00</CurrentDateTime>"),
+        )
+        // 三位年份（模型省掉前导零）同样认。
+        assertEquals(
+            ancient(698, 3, 7, 16, 0),
+            WechatReplyParser.extractCurrentTime("<CurrentDateTime>698-03-07 16:00</CurrentDateTime>"),
+        )
+    }
+
+    @Test fun `BC tag parses as a proleptic negative year`() {
+        assertEquals(
+            ancient(-107, 3, 7, 16, 0),
+            WechatReplyParser.extractCurrentTime("<CurrentDateTime>前108-03-07 16:00</CurrentDateTime>"),
+        )
+        assertEquals(
+            ancient(-107, 3, 7, 16, 0),
+            WechatReplyParser.extractCurrentTime("<CurrentDateTime>公元前108年3月7日 16:00</CurrentDateTime>"),
+        )
+    }
+
+    @Test fun `timeTagText trims leading zeros and round-trips ancient years`() {
+        val tag = WechatReplyParser.timeTagText(ancient(698, 3, 7, 16, 0))
+        assertTrue(tag, tag.contains("698-03-07 16:00"))
+        assertFalse(tag, tag.contains("0698"))
+        assertEquals(ancient(698, 3, 7, 16, 0), WechatReplyParser.extractCurrentTime(tag))
+    }
+
+    @Test fun `latestBlockTime dates an ancient block instead of rejecting it`() {
+        val reply = "<wechat date=\"0698-03-07\" chatType=\"私聊\" chatName=\"某人\">\n[16:00] 你好\n</wechat>"
+        assertNotNull(WechatReplyParser.latestBlockTime(reply))
+        // 三位年份（不补零）的块头同样认。
+        val bare = "<wechat date=\"698-03-07\" chatType=\"私聊\" chatName=\"某人\">\n[16:00] 你好\n</wechat>"
+        assertNotNull(WechatReplyParser.latestBlockTime(bare))
+    }
+
+    @Test fun `resolveMessageTime keeps ancient line times on the proleptic calendar`() {
+        val floor = ancient(698, 3, 7, 16, 0)
+        val line = WechatReplyParser.ParsedTime(year = 698, month = 3, day = 7, hour = 17, minute = 30)
+        assertEquals(ancient(698, 3, 7, 17, 30), WechatReplyParser.resolveMessageTime(line, floor, 0L))
+    }
 }

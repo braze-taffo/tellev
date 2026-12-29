@@ -74,6 +74,24 @@ def xml_escape(value: str) -> str:
         v = f'"{v}"'
     return v
 
+# WeChat 文案的 lint 免检盖章（2026-12-30）：主仓库基线对数字/标点类文案本就大面积免检
+# （PluralsCandidate / TypographyEllipsis / TypographyDashes），这里只对 wx_ 键按值特征补 tools:ignore，
+# 不改文案也不动上游其它字符串。
+WX_PLURALS = re.compile(r"%\d*\$?d\s+[A-Za-z]")
+WX_DASH_RANGE = re.compile(r"(?<=\d)\s*-\s*(?=\d)")
+
+def wx_tools_ignore(key: str, value: str) -> str:
+    if not key.startswith("wx_"):
+        return ""
+    ignores: list[str] = []
+    if WX_PLURALS.search(value):
+        ignores.append("PluralsCandidate")
+    if "..." in value:
+        ignores.append("TypographyEllipsis")
+    if WX_DASH_RANGE.search(value):
+        ignores.append("TypographyDashes")
+    return f' tools:ignore="{",".join(ignores)}"' if ignores else ""
+
 def needs_formatted_false(value: str) -> bool:
     """True when the value contains % tokens that are not positional placeholders
     (e.g. '%model%', '<%= %>') — aapt would reject them in a formatted string."""
@@ -193,16 +211,15 @@ def main() -> None:
 
     locales = [("values", 0), ("values-en", 1), ("values-ja", 2), ("values-ko", 3)]
     for dirname, idx in locales:
-        lines = ['<?xml version="1.0" encoding="utf-8"?>', "<resources>", f'    <string name="app_name">{APP_NAME}</string>', ""]
+        lines = ['<?xml version="1.0" encoding="utf-8"?>', '<resources xmlns:tools="http://schemas.android.com/tools">', f'    <string name="app_name">{APP_NAME}</string>', ""]
         for key in order:
             if key == "app_name":
                 continue
             value = entries[key] if idx == 0 else (translations.get(key, [None, None, None])[idx - 1] or entries[key])
             escaped = xml_escape(value)
-            if needs_formatted_false(value):
-                lines.append(f'    <string name="{key}" formatted="false">{escaped}</string>')
-            else:
-                lines.append(f'    <string name="{key}">{escaped}</string>')
+            attributes = ' formatted="false"' if needs_formatted_false(value) else ""
+            attributes += wx_tools_ignore(key, value)
+            lines.append(f'    <string name="{key}"{attributes}>{escaped}</string>')
         lines.append("</resources>")
         output(RES_DIR / dirname / "strings.xml", lines)
 

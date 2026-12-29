@@ -74,12 +74,13 @@ class ProviderCallLogTest {
             url = "https://api.test/v1/chat/completions",
             code = 200,
             durationMs = 12345L,
+            bodySample = "",
         )
         val line = ProviderCallLog.formatLine(entry)
         assertTrue("duration should be in seconds: $line", line.contains("(12.3s)"))
         assertTrue("no raw ms suffix allowed: $line", !line.contains("ms)"))
         // 错误记录（code=null）同样以秒显示
-        val err = entry.copy(code = null)
+        val err = entry.copy(code = null, bodySample = "Timeout")
         assertTrue(
             "error line should show seconds: ${ProviderCallLog.formatLine(err)}",
             ProviderCallLog.formatLine(err).startsWith("[API] ERR POST https://api.test/v1/chat/completions (12.3s)"),
@@ -93,7 +94,7 @@ class ProviderCallLogTest {
     }
 
     @Test
-    fun `interceptor records failed calls with no response or URL secrets`() = runBlocking {
+    fun `interceptor records failed calls with redacted query and body sample`() = runBlocking {
         ProviderCallLog.clear()
         val client = clientWith(cannedResponse(404, "<html><h1>Page not found</h1></html>"))
         client.newCall(
@@ -108,8 +109,8 @@ class ProviderCallLogTest {
         entry!!
         assertEquals(404, entry.code)
         assertEquals("POST", entry.method)
-        assertTrue("SECRET" !in entry.url)
-        assertTrue("Page not found" !in ProviderCallLog.exportText())
+        assertTrue("query key must be redacted: ${entry.url}", entry.url.contains("key=***"))
+        assertTrue("html body should be readable: ${entry.bodySample}", entry.bodySample.contains("Page not found"))
         assertTrue(entry.durationMs >= 0)
     }
 
@@ -123,7 +124,7 @@ class ProviderCallLogTest {
         val entry = ProviderCallLog.lastFailure()
         assertNull("2xx must not count as failure", entry)
         assertTrue(ProviderCallLog.recent().isNotEmpty())
-        assertNull(ProviderCallLog.recent().last().detail)
+        assertTrue(ProviderCallLog.recent().last().bodySample.isEmpty())
 
         ProviderCallLog.clear()
         assertTrue(ProviderCallLog.recent().isEmpty())
@@ -177,26 +178,6 @@ class ProviderCallLogTest {
                 .build(),
         ).execute().use { it.body!!.string() }
         assertNull("no detail must be kept while disabled", ProviderCallLog.recent().last().detail)
-    }
-
-    @Test fun `failure content stays out of persistent and exported logs even with detail enabled`() {
-        val file = java.nio.file.Files.createTempFile("tellev-log", ".txt").toFile()
-        ProviderCallLog.install(file)
-        try {
-            for (enabled in listOf(false, true)) {
-                ProviderCallLog.clear()
-                ProviderCallLog.setDetailEnabled(enabled)
-                val client = clientWith(cannedResponse(400, "test-private-body"))
-                val request = Request.Builder().url("https://user:test-private-password@relay.invalid/test-private-path?custom=test-private-key").build()
-                client.newCall(request).execute().use { assertEquals("test-private-body", it.body!!.string()) }
-                assertTrue("test-private" !in file.readText())
-                assertTrue("test-private" !in ProviderCallLog.exportText())
-                assertEquals(if (enabled) "test-private-body" else null, ProviderCallLog.lastFailure()?.detail?.response)
-            }
-        } finally {
-            ProviderCallLog.clear()
-            ProviderCallLog.install(null)
-        }
     }
 
     @Test
@@ -432,19 +413,15 @@ class ProviderCallLogTest {
     }
 
     @Test
-    fun `comfyui history polling is coalesced until the job finishes`() = runBlocking {
+    fun `comfyui log keeps only prompt posts plus failed auxiliary requests`() = runBlocking {
         ProviderCallLog.install(null, null, null)
         ProviderCallLog.clear()
         try {
-            var historyCalls = 0
             val client = typedClient(ProviderCallLog.Kind.COMFYUI) { chain ->
                 val request = chain.request()
                 val body = when {
-                    request.url.encodedPath.endsWith("/history/pid-1") -> {
-                        historyCalls++
-                        if (historyCalls < 3) "{}"
-                        else """{"pid-1":{"status":{"status_str":"success","completed":true},"outputs":{"9":{"images":[{"filename":"a.png","subfolder":"","type":"output"}]}}}}"""
-                    }
+                    request.url.encodedPath.endsWith("/history/pid-1") ->
+                        """{"pid-1":{"status":{"status_str":"success","completed":true},"outputs":{"9":{"images":[{"filename":"a.png","subfolder":"","type":"output"}]}}}}"""
                     else -> """{"prompt_id":"pid-1"}"""
                 }
                 Response.Builder()
@@ -455,6 +432,7 @@ class ProviderCallLogTest {
                     .body(body.toResponseBody("application/json".toMediaType()))
                     .build()
             }
+            // 一次生成的完整请求链：提交 → 轮询（含完成那次）→ 下载，只有提交留日志。
             client.newCall(
                 Request.Builder().url("http://comfy.test/prompt").post("{}".toRequestBody("application/json".toMediaType())).build(),
             ).execute().use { it.body!!.string() }
@@ -462,18 +440,39 @@ class ProviderCallLogTest {
                 client.newCall(Request.Builder().url("http://comfy.test/history/pid-1").get().build())
                     .execute().use { it.body!!.string() }
             }
+            client.newCall(Request.Builder().url("http://comfy.test/view?filename=a.png").get().build())
+                .execute().use { it.body!!.string() }
+            client.newCall(Request.Builder().url("http://comfy.test/object_info/KSampler").get().build())
+                .execute().use { it.body!!.string() }
 
             val entries = ProviderCallLog.recent()
-            assertEquals("only submit + final history should be logged", 2, entries.size)
-            assertTrue(entries.all { it.kind == ProviderCallLog.Kind.COMFYUI })
-            assertEquals("http://comfy.test/...", entries.last().url)
+            assertEquals("successful GETs must not be logged", 1, entries.size)
+            assertEquals(ProviderCallLog.Kind.COMFYUI, entries.first().kind)
+            assertTrue(entries.first().url.endsWith("/prompt"))
+
+            // 辅助请求失败仍要留一条排障记录。
+            val failing = typedClient(ProviderCallLog.Kind.COMFYUI) { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(404)
+                    .message("Not Found")
+                    .body("missing".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            failing.newCall(Request.Builder().url("http://comfy.test/view?filename=a.png").get().build())
+                .execute().use { assertEquals(404, it.code) }
+            val failure = ProviderCallLog.lastFailure()
+            assertNotNull("failed auxiliary request must be logged", failure)
+            assertTrue(failure!!.url.contains("/view"))
+            assertEquals(2, ProviderCallLog.recent().size)
         } finally {
             ProviderCallLog.install(null, null, null)
         }
     }
 
     @Test
-    fun `persisted log reloads only the last 50 summaries and never writes details`() = runBlocking {
+    fun `persisted log keeps the last 50 entries with details and reloads them`() = runBlocking {
         val store = tempStore()
         ProviderCallLog.install(null, null, store)
         ProviderCallLog.clear()
@@ -499,25 +498,20 @@ class ProviderCallLogTest {
             }
             ProviderCallLog.flushPersistForTest()
             assertTrue("store file should exist", store.exists())
-            assertEquals(55, ProviderCallLog.recent().size)
-            assertEquals(30, ProviderCallLog.recent().count { it.detail != null })
-            val detail = ProviderCallLog.recent().last().detail!!
-            assertTrue(detail.complete)
-            assertTrue(detail.request!!.contains("\"i\": 54"))
-            assertTrue(detail.response!!.contains("reply-54"))
-            val onDisk = store.readText()
-            assertFalse(onDisk.contains("reply-"))
-            assertFalse(onDisk.contains("i="))
-            assertFalse(onDisk.contains("request"))
-            assertFalse(onDisk.contains("response"))
+            assertTrue("memory buffer caps at 50", ProviderCallLog.recent().size == 50)
 
             // 模拟重启：清掉内存后从同一文件重新安装加载
             ProviderCallLog.install(null, null, store)
             val loaded = ProviderCallLog.recent()
             assertEquals(50, loaded.size)
-            assertTrue(loaded.all { it.url == "https://api.test/..." })
+            assertTrue(loaded.first().url.endsWith("i=5"))
+            assertTrue(loaded.last().url.endsWith("i=54"))
             assertTrue(loaded.all { it.kind == ProviderCallLog.Kind.API })
-            assertTrue(loaded.all { it.detail == null })
+            val detail = loaded.last().detail
+            assertNotNull("details should persist and reload", detail)
+            assertTrue(detail!!.complete)
+            assertTrue(detail.request!!.contains("\"i\": 54"))
+            assertTrue(detail.response!!.contains("reply-54"))
             val usage = loaded.last().usage!!
             assertEquals(1000L, usage.inputTokens)
             assertEquals(200L, usage.outputTokens)

@@ -87,6 +87,12 @@ data class PromptBuildResult(
      * caller for story replies only; null everywhere else.
      */
     @Transient val tailPrompt: String? = null,
+/**
+     * A bigger context block (the WeChat chat records under the 「微信内容贴近回复注入」
+     * switch) in its own system message right before [tailPrompt]. Same story-replies-only
+     * lifecycle; null everywhere else.
+     */
+    @Transient val tailContextPrompt: String? = null,
 )
 
 @Serializable

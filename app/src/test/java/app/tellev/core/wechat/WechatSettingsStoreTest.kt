@@ -27,7 +27,17 @@ class WechatSettingsStoreTest {
     }
 
     @Test fun `missing settings load as the defaults`() = runBlocking {
-        assertEquals(WechatSettings(), WechatSettingsStore(ExtensionSettingsStore(root)).load())
+        val loaded = WechatSettingsStore(ExtensionSettingsStore(root)).load()
+        assertEquals(WechatSettings(), loaded)
+        // 拆分默认（2026-12-25）：刷新心情聊天记录开 / 世界书关；生成新人聊天记录关 / 动态开。
+        assertEquals(true, loaded.refreshContext.chats)
+        assertEquals(false, loaded.refreshContext.worldBook)
+        // 刷新心情每会话默认取最近 100 条（2026-12-28 上调，旧默认 20）。
+        assertEquals(100, loaded.refreshContext.chatLimit)
+        assertEquals(false, loaded.nearbyContext.chats)
+        assertEquals(true, loaded.nearbyContext.feed)
+        // 刷新串行默认开（2026-12-25）：先创建人再刷心情。
+        assertEquals(true, loaded.nearbySerialRefresh)
     }
 
     @Test fun `save then load roundtrips all fields`() = runBlocking {
@@ -218,5 +228,77 @@ class WechatSettingsStoreTest {
         assertEquals("{\"reasoning_effort\":\"low\"}", loaded.customApiProfiles[0].extraBodyJson)
         // 旧存档（写入该字段之前）不带 extraBodyJson，反序列化落默认空串。
         assertEquals("", loaded.customApiProfiles[1].extraBodyJson)
+    }
+
+    @Test fun `nearby context chats true from the all-on era migrates to false once`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        // 首版存档：附近通道材料全开落盘（含 chats=true），没有迁移标记键。
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("nearbyContext", buildJsonObject {
+                    put("chats", JsonPrimitive(true))
+                    put("character", JsonPrimitive(true))
+                })
+            })
+        })
+        val migrated = WechatSettingsStore(base).load()
+        assertEquals(false, migrated.nearbyContext.chats)
+        assertEquals(true, migrated.nearbyCtxDefaultsMigrated)
+        // 新存档（encodeDefaults 把标记键落盘）不再被动：用户自己开的 true 原样保留。
+        WechatSettingsStore(base).save(migrated.copy(nearbyContext = migrated.nearbyContext.copy(chats = true)))
+        assertEquals(true, WechatSettingsStore(base).load().nearbyContext.chats)
+    }
+
+    @Test fun `nearby context defaults migration leaves fresh archives and map context alone`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        val store = WechatSettingsStore(base)
+        // 默认设置 save→load 往返不变（标记键已在盘上，迁移不触发）。
+        store.save(WechatSettings())
+        assertEquals(WechatSettings(), store.load())
+        // 地图通道的 chats=false 从来不是迁移对象；没写 nearbyContext 的旧档也不动。
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("mapContext", buildJsonObject { put("chats", JsonPrimitive(false)) })
+            })
+        })
+        val loaded = WechatSettingsStore(base).load()
+        assertEquals(false, loaded.mapContext.chats)
+        assertEquals(false, loaded.nearbyContext.chats)
+        // 标记没打（本次没东西可纠），下次存档后照样走正常路径。
+        assertEquals(false, loaded.nearbyCtxDefaultsMigrated)
+    }
+
+    @Test fun `legacy refresh chat limit of 20 migrates to 100 once`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        // 旧版存档：refreshContext.chatLimit 停在旧默认 20，没有迁移标记键。
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("refreshContext", buildJsonObject {
+                    put("chats", JsonPrimitive(true))
+                    put("chatLimit", JsonPrimitive(20))
+                })
+            })
+        })
+        val migrated = WechatSettingsStore(base).load()
+        assertEquals(100, migrated.refreshContext.chatLimit)
+        assertTrue(migrated.refreshChatLimitMigrated)
+        // 新存档（encodeDefaults 把标记键落盘）不再被动：用户自己改回 20 原样保留。
+        WechatSettingsStore(base).save(migrated.copy(refreshContext = migrated.refreshContext.copy(chatLimit = 20)))
+        assertEquals(20, WechatSettingsStore(base).load().refreshContext.chatLimit)
+    }
+
+    @Test fun `world book strip scripts switch roundtrips and old archives default to on`() = runBlocking {
+        val base = ExtensionSettingsStore(root)
+        val store = WechatSettingsStore(base)
+        // 往返：开关关掉再读回来还是关。
+        store.save(WechatSettings(worldBookStripScripts = false))
+        assertEquals(false, store.load().worldBookStripScripts)
+        // 旧存档没有这个字段：走数据类默认值（开）。
+        base.saveSettings("wechat", buildJsonObject {
+            put("settings", buildJsonObject {
+                put("worldBookCharLimit", JsonPrimitive(50000))
+            })
+        })
+        assertEquals(true, WechatSettingsStore(base).load().worldBookStripScripts)
     }
 }

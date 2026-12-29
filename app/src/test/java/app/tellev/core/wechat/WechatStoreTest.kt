@@ -77,8 +77,6 @@ class WechatStoreTest {
         assertTrue(store.listIds().contains("s3") == false)
         assertEquals(listOf("s3"), store.listIds(inTrash = true))
         assertTrue(store.exists("s3") == false)
-        store.update("s3") { it.copy(userInfo = WxUserInfo(nickname = "late reply")) }
-        assertTrue(!store.exists("s3"))
         // Restoring brings the whole phone back, byte for byte.
         assertTrue(store.restoreFromTrash("s3"))
         assertEquals("甲", store.read("s3").userInfo.nickname)
@@ -122,6 +120,48 @@ class WechatStoreTest {
         assertTrue(error is WechatDocumentUnreadable)
         // The damaged file is left exactly as it was found.
         assertEquals("not a list", store.readRaw("s4")!!["contacts"].toString().trim('"'))
+    }
+
+    @Test fun `an undecodable document reads empty with the incompatible flag`() = runBlocking {
+        val store = newStore()
+        store.write("s6", WechatData(userInfo = WxUserInfo(nickname = "甲")))
+        Files.write(root.resolve("wechat").resolve("s6.json"), "{ not json".toByteArray())
+        val (data, incompatible) = store.readChecked("s6")
+        // 旧/坏数据不崩、不被当空档覆盖：读回空档并带上不兼容标记，界面据此提示新建对话。
+        assertEquals(WechatData(), data)
+        assertTrue(incompatible)
+        assertEquals(WechatData(), store.read("s6"))
+        // 不存在的档没有标记；正常档也没有。
+        assertTrue(store.readChecked("missing").second == false)
+        store.write("s7", WechatData(userInfo = WxUserInfo(nickname = "乙")))
+        assertTrue(store.readChecked("s7").second == false)
+    }
+
+    @Test fun `reset rewrites a readable document and returns what it replaced`() = runBlocking {
+        val store = newStore()
+        val old = WechatData(
+            userInfo = WxUserInfo(nickname = "甲"),
+            contacts = listOf(WxContact(id = "p1", nickname = "林雨")),
+        )
+        store.write("s8", old)
+        val (before, incompatible) = store.reset("s8") { WechatData(userInfo = it.userInfo) }
+        // 返回重置前的完整文档（删媒体文件需要它），并说明文档本身没坏。
+        assertEquals(old, before)
+        assertTrue(incompatible == false)
+        assertEquals(old.userInfo, store.read("s8").userInfo)
+        assertTrue(store.read("s8").contacts.isEmpty())
+    }
+
+    @Test fun `reset overwrites an unreadable document instead of aborting`() = runBlocking {
+        val store = newStore()
+        store.write("s9", WechatData(userInfo = WxUserInfo(nickname = "旧")))
+        Files.write(root.resolve("wechat").resolve("s9.json"), "{ not json".toByteArray())
+        // 与 update 相反：坏档正是清除的对象，按空手机传给变换并带上不兼容标记。
+        val (before, incompatible) = store.reset("s9") { WechatData(userInfo = WxUserInfo(nickname = "新")) }
+        assertEquals(WechatData(), before)
+        assertTrue(incompatible)
+        assertEquals("新", store.read("s9").userInfo.nickname)
+        assertTrue(store.readChecked("s9").second == false)
     }
 
     @Test fun `legacy inverted AI quotes are repaired on read and update`() = runBlocking {

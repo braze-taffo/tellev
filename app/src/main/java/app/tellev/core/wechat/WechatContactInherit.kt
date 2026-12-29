@@ -20,7 +20,7 @@ object WechatContactInherit {
     /**
      * 给继承来的头像另立副本：头像/原图在数据根下各复制一份新文件（沿用 av-* / avai-*
      * 命名，联系人 id 散列 + 新时间戳），联系人改记新路径。必须复制而不是共用——重新
-     * 这样两会话可以独立管理头像和媒体库。源文件不在或
+     * 生成头像会删旧文件，两会话共用一个文件会让另一边的头像凭空消失。源文件不在或
      * 复制失败就把对应路径置空（ initials 兜底展示），绝不留下指向别会话文件的路。
      */
     suspend fun copyAvatarFiles(root: File, contacts: List<WxContact>): List<WxContact> =
