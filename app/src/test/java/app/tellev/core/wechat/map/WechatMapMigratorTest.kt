@@ -106,6 +106,37 @@ class WechatMapMigratorTest {
         assertFalse(out2.map!!.places.last { it.name == "猫咖啡" }.planned)
     }
 
+    @Test fun `read repair heals district-as-region orphans and promotes remote pending`() {
+        val map = WxMapData(
+            id = "s1",
+            mapSchema = WX_MAP_SCHEMA_CURRENT,
+            places = listOf(
+                // 旧合并造的孤儿：planned=true + region 填了片区名 + 坐标有效 → 还原本地地点。
+                WxPlace(name = "诚信文印旧书店", type = "shop", x = 0.25f, y = 0.68f, region = "栖霞山西麓后山", planned = true),
+                // 同样错填但没有坐标 → 退回待规划（本地）。
+                WxPlace(name = "无名小铺", type = "other", x = -1f, y = -1f, region = "栖霞山西麓后山", planned = true),
+                // 远方待规划（`地点@区域` 旧档）→ 置已规划并补雾团。
+                WxPlace(name = "青云观", type = "other", region = "青云宗", x = -1f, y = -1f, planned = false),
+            ),
+            districts = listOf(WxDistrict(name = "栖霞山西麓后山")),
+        )
+        val out = WechatMapMigrator.migrate(WechatData(map = map))
+        val places = out.map!!.places
+        val healed = places.first { it.name == "诚信文印旧书店" }
+        assertEquals("", healed.region)
+        assertTrue(healed.planned)
+        assertEquals(0.25f, healed.x, 1e-6f)
+        val pending = places.first { it.name == "无名小铺" }
+        assertEquals("", pending.region)
+        assertFalse(pending.planned)
+        val remote = places.first { it.name == "青云观" }
+        assertEquals("青云宗", remote.region)
+        assertTrue(remote.planned)
+        assertEquals(listOf("青云宗"), out.map!!.fogRegions.map { it.name })
+        // 幂等：修过一次后原样。
+        assertEquals(out, WechatMapMigrator.migrate(out))
+    }
+
     @Test fun `migration is idempotent`() {
         val once = WechatMapMigrator.migrate(legacyData())
         val twice = WechatMapMigrator.migrate(once)

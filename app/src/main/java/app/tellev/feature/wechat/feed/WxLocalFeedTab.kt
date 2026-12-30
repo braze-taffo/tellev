@@ -81,6 +81,10 @@ internal fun WxLocalFeedTab(
     onOpenContactProfile: (String) -> Unit = {},
     /** 已创建过分支的 (主角类型, 主角 id) 集合（2026-12-28）：活动卡「分支」按钮的显隐依据。 */
     branchTargets: Set<Pair<String, String>> = emptySet(),
+    /** 临时会话位置气泡点击 → 地图聚焦（2026-12-30）：交给宿主打开/定位地图。 */
+    onOpenLocationInMap: (String, String, String?) -> Unit = { _, _, _ -> },
+    /** 临时会话位置提示弹窗「去地图」→ 宿主裸开地图。 */
+    onOpenChatMap: () -> Unit = {},
 ) {
     val module = viewModel.feedModule
     val data by viewModel.data.collectAsState()
@@ -325,6 +329,8 @@ internal fun WxLocalFeedTab(
                     onBack = { greetingPersonId = null },
                     onOpenStoryBranch = onOpenStoryBranch,
                     onOpenBranchWindow = onOpenBranchWindow,
+                    onOpenLocationInMap = onOpenLocationInMap,
+                    onOpenChatMap = onOpenChatMap,
                 )
             }
         }

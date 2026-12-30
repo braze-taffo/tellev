@@ -4,7 +4,8 @@ package app.tellev.core.wechat
  * 「清除本对话微信数据」的口径（2026-12-25 拍板）。微信的全部业务数据都装在一份
  * [WechatData] 文档里，所以「清空」= 把文档重置成初始值，只保留：
  *  - 「我」的身份 [WechatData.userInfo] 与它的拷贝来源 [WechatData.personaSourceId]
- *    （用户明确：我的身份不要清理）；
+ *    （用户明确：我的身份不要清理）及身份不一致询问的「保持」快照
+ *    [WechatData.personaMismatchDismissal]（跟身份走，清完不重复问）；
  *  - 本对话的微信设置 [WechatData.sessionSettings]（世界书勾选等，属于设置不是业务数据）；
  *  - 微信时钟 [WechatData.nowMillis] / [WechatData.storyTimeMillis] / [WechatData.clockMigrated]
  *    （时钟不是内容：清完手机立刻还能发消息，不用等下一次正文同步）。
@@ -21,6 +22,8 @@ internal object WechatDataCleanup {
     fun cleared(data: WechatData): WechatData = WechatData(
         userInfo = data.userInfo,
         personaSourceId = data.personaSourceId,
+        // 身份保留，对身份的「保持」选择一并保留，清完不会重新问同一件事。
+        personaMismatchDismissal = data.personaMismatchDismissal,
         sessionSettings = data.sessionSettings,
         nowMillis = data.nowMillis,
         storyTimeMillis = data.storyTimeMillis,

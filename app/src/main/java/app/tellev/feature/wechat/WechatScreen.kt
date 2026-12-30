@@ -668,6 +668,16 @@ private fun WechatScreenContent(
                 onOpenMap = { showMap = true },
                 // 活动参与人里的纯好友联系人：资料页是屏幕级推层，盖在附近页上（本层不用收）。
                 onOpenContactProfile = { profileContactId = it },
+                // 附近/临时会话里的位置气泡点击（2026-12-30）：与正式聊天同一套接线——
+                // 已规划地点带聚焦跳本层之上的地图，未生成 / 待规划走裸开地图。
+                onOpenLocationInMap = { placeName, label, personKey ->
+                    chatMapFocusPlace = placeName
+                    chatMapFocusKey = personKey
+                    chatMapFocusLabel = label
+                    chatMapFocusNonce++
+                    showChatMap = true
+                },
+                onOpenChatMap = { showChatMap = true },
             )
         }
         // 地图：叠在附近页之上（同上）。

@@ -85,7 +85,9 @@ import app.tellev.core.wechat.WechatData
 import app.tellev.core.wechat.WechatLocationOps
 import app.tellev.core.wechat.WxPlace
 import app.tellev.core.wechat.personaDiffersFromPhone
+import app.tellev.core.wechat.personaMismatchDismissed
 import app.tellev.core.wechat.withPersonaCopied
+import app.tellev.core.wechat.withPersonaMismatchDismissed
 import app.tellev.core.wechat.withoutEmptyStoryFilter
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
@@ -227,8 +229,8 @@ class WechatViewModel(
 
     /**
      * 正文身份与微信存档不一致时给出询问：值 = 正文当前选中的身份。进「我」页时检查
-     * （[onMePageEntered]）；选择保持后本轮压下（[keepChatPersona]），重新进页或换人
-     * 后若仍不一致会再弹。
+     * （[onMePageEntered]）；选择「保持」会把当时的不一致快照记进微信存档
+     * （[keepChatPersona]），只要快照原样不变，再进页也不再问。
      *
      * 「不一致」不只是换人（id 不同）：正文身份的名称/描述改了（id 不变），存档里
      * 拷贝的那份也就过期了，同样要问；微信里手改过的昵称/描述也视为不一致。
@@ -236,19 +238,16 @@ class WechatViewModel(
     private val _personaMismatch = MutableStateFlow<app.tellev.core.model.Persona?>(null)
     val personaMismatch: StateFlow<app.tellev.core.model.Persona?> = _personaMismatch
 
-    /** 本轮选择「保持」时压下的身份 id；null = 没有压下（进页时清空）。 */
-    private var suppressedPersonaId: String? = null
-
     private fun refreshPersonaMismatch() {
         val persona = _persona.value
+        val phone = _data.value
         _personaMismatch.value =
-            if (persona != null && persona.id != suppressedPersonaId && _data.value.personaDiffersFromPhone(persona)) persona
+            if (persona != null && phone.personaDiffersFromPhone(persona) && !phone.personaMismatchDismissed(persona)) persona
             else null
     }
 
-    /** Called when the 我 page is entered: a previous 「保持」 suppression ends there. */
+    /** Called when the 我 page is entered: re-check against the latest saved phone and persona. */
     fun onMePageEntered() {
-        suppressedPersonaId = null
         refreshPersonaMismatch()
     }
 
@@ -257,16 +256,22 @@ class WechatViewModel(
         val persona = _persona.value ?: return
         phoneScope.launch {
             if (updatePhone { it.withPersonaCopied(persona) }) {
-                suppressedPersonaId = null
                 refreshPersonaMismatch()
             }
         }
     }
 
-    /** 「保持」：本轮不再询问；界面先弹过「不一致可能影响生成」的警告才走到这。 */
+    /**
+     * 「保持」：把这次的不一致快照记进微信存档，之后进页不再重复询问；正文换人/改资料或
+     * 微信里手改昵称/描述后快照失效，会重新询问。界面先弹过「不一致可能影响生成」的警告才走到这。
+     */
     fun keepChatPersona() {
-        suppressedPersonaId = _persona.value?.id
-        refreshPersonaMismatch()
+        val persona = _persona.value ?: return
+        _personaMismatch.value = null
+        phoneScope.launch {
+            updatePhone { it.withPersonaMismatchDismissed(persona) }
+            refreshPersonaMismatch()
+        }
     }
 
     private val _settings = MutableStateFlow(WechatSettings())

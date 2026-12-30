@@ -574,12 +574,13 @@ object WechatReplyParser {
     private val shellJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** JSON 壳里当正文的字段名（按优先级）；都没有就不是壳，原样返回。 */
-    private val SHELL_BODY_KEYS = listOf("reply", "text", "content", "message")
+    private val SHELL_BODY_KEYS = listOf("reply", "response", "text", "content", "message")
 
     /**
      * 剥模型自己套的 JSON 壳（2026-12-25）。同会话的模块任务教过「只输出 JSON」，模型偶尔把
      * 一轮聊天回复也打包成 `{"reply": "[21:31] [文本]江棠: …", "decision": "[好友申请]同意：…",
-     * "impression": "[印象]…"}`——不剥的话 `"reply"` 会被当成发送人名、整行原文进气泡。
+     * "impression": "[印象]…"}`（正文键也见过写成 `response`——2026-12-30 加好友裁决实测）——
+     * 不剥的话 `"reply"` / `"response"` 行会被当成正文、花括号行被当成两条消息进气泡。
      * 正文（可带 ``` 围栏）是 JSON 对象且含字符串 [SHELL_BODY_KEYS] 之一时，还原成行协议：
      * 正文字段排第一，其余字符串字段（decision / impression …）各占一行跟在后面，交给
      * 裁决器 / 印象解析照常消费；不是这种形态一律原样返回。

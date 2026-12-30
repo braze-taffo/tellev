@@ -174,11 +174,17 @@ class WechatLocationOpsTest {
 
     @Test fun `region suffix on an unknown place appends it into the region`() {
         val floor = floor("f1", "<location>林雨=青云观@青云宗</location>")
-        val out = WechatLocationOps.applyStoryLocations(data(), listOf(floor))
+        val tracked = WechatLocationOps.applyStoryLocationsTracked(data(), listOf(floor))
+        val out = tracked.data
         val added = place(out, "青云观") ?: return assertTrue(false)
         assertEquals("青云宗", added.region)
+        // 远方声明区域已确定 → 直接已规划；区域不在 fogRegions → 补雾团（缺雾团没有锚点）。
+        assertTrue(added.planned)
+        assertEquals(listOf("青云宗"), out.map?.fogRegions?.map { it.name })
         assertNull(out.contact("c1")?.placeName)
         assertEquals("青云宗", out.contact("c1")?.placeRegion)
+        // 远方区域已上图，不进「去地图规划新地点」的提醒名单。
+        assertTrue(tracked.addedPlaces.isEmpty())
     }
 
     @Test fun `me with a region goes into the fog region instead of a place`() {
@@ -186,6 +192,8 @@ class WechatLocationOpsTest {
         val out = WechatLocationOps.applyStoryLocations(data(), listOf(floor))
         assertEquals("", out.map?.myPlace)
         assertEquals("江城", out.map?.myFogRegion)
+        // 「我」的远方区域也要有雾团锚点。
+        assertEquals(listOf("江城"), out.map?.fogRegions?.map { it.name })
     }
 
     @Test fun `empty map returns data unchanged`() {

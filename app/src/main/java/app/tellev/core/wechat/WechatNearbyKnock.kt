@@ -83,8 +83,12 @@ internal object WechatNearbyKnock {
         genderMode: String = WX_NEARBY_GENDER_ANY,
         /** 我此刻的地点名（同地点 +1 分）。 */
         myPlaceName: String = "",
+        /** 不进候选的人（并发刷新时本轮要换掉的未保留名单，与心情刷新名单同一份排除）。 */
+        excludePersonIds: Set<String> = emptySet(),
     ): String {
-        val people = WechatGreetingOps.knockCandidates(data, segmentKey, minPerSegment, genderMode, myPlaceName)
+        val people = WechatGreetingOps.knockCandidates(
+            data, segmentKey, minPerSegment, genderMode, myPlaceName, excludePersonIds,
+        )
         if (people.isEmpty()) return ""
         val myName = data.userInfo.nickname.ifBlank { "User" }
         // 2026-12-28 分组：没回过的人 = 第一次搭话（现状写法）；回过的人 = 接着对话发新消息

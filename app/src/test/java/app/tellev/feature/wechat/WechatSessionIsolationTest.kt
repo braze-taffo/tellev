@@ -150,6 +150,54 @@ class WechatSessionIsolationTest {
         }
     }
 
+    @Test fun `keeping the WeChat info silences the persona prompt on the next visit`() = runBlocking {
+        val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        val models = ViewModelStore()
+        Dispatchers.setMain(main)
+        try {
+            disk.bootstrap()
+            disk.saveCharacter(CharacterCard("a", "Alice"))
+            val session = ChatSession("s1", "test", "a", null, listOf(
+                ChatMessage("m1", MessageRole.Character, "Alice", "<CurrentDateTime>2026-12-01 12:00</CurrentDateTime>", 1L),
+            ))
+            disk.saveChatSession(session)
+            store.write("s1", WechatData(
+                userInfo = WxUserInfo(nickname = "微信昵称", description = "微信描述"),
+            ))
+            val persona = Persona(id = "p1", name = "正文身份", description = "正文描述")
+            val vm = withContext(main) {
+                WechatViewModel(disk, comms, settings, store, secrets).also { models.put("wx", it); it.bindTo(session, persona) }
+            }
+            withTimeout(5000) { vm.data.first { it.userInfo.nickname == "微信昵称" } }
+            withContext(main) { vm.onMePageEntered() }
+            assertNotNull(vm.personaMismatch.value)
+
+            withContext(main) { vm.keepChatPersona() }
+            withTimeout(5000) { vm.data.first { it.personaMismatchDismissal?.personaId == "p1" } }
+            assertEquals("p1", store.read("s1").personaMismatchDismissal?.personaId)
+
+            // 再次进入「我」页：同一不一致不再提示。
+            withContext(main) { vm.onMePageEntered() }
+            assertNull(vm.personaMismatch.value)
+
+            // 模拟重新打开页面 / 应用：新 ViewModel 读同一份存档，也不再提示。
+            val fresh = withContext(main) {
+                WechatViewModel(disk, comms, settings, store, secrets).also { models.put("wx2", it); it.bindTo(session, persona) }
+            }
+            withTimeout(5000) { fresh.data.first { it.personaMismatchDismissal?.personaId == "p1" } }
+            withContext(main) { fresh.onMePageEntered() }
+            assertNull(fresh.personaMismatch.value)
+
+            // 正文换人：重新询问。
+            withContext(main) { fresh.bindTo(session, Persona(id = "p2", name = "另一个人", description = "描述")) }
+            assertNotNull(fresh.personaMismatch.value)
+        } finally {
+            withContext(main) { models.clearAndJoin() }
+            Dispatchers.resetMain()
+            main.close()
+        }
+    }
+
     @Test fun `a pending sync cannot change the next phone clock`() = runBlocking {
         val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val models = ViewModelStore()

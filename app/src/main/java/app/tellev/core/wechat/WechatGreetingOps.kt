@@ -382,6 +382,7 @@ internal object WechatGreetingOps {
      * 性别不符设置——仅女性模式下的男性）后按 [knockScore] 降序取**还差的人数**；
      * 这是「每段至少 N 人敲门」的实现：先取分数达标的，人数不够时再按分数往下补，
      * 保证只要池子里还有合格的人就能凑够 N。本段已经够数时返回空列表（提示词整段不进）。
+     * [excludePersonIds] = 不进候选的人（并发刷新时本轮要换掉的未保留名单：刷了也会被删，不白花调用）。
      */
     fun knockCandidates(
         data: WechatData,
@@ -389,11 +390,12 @@ internal object WechatGreetingOps {
         minPerSegment: Int = MIN_KNOCKS_PER_SEGMENT,
         genderMode: String = WX_NEARBY_GENDER_ANY,
         myPlaceName: String = "",
+        excludePersonIds: Set<String> = emptySet(),
     ): List<WxNearbyPerson> {
         val need = (clampKnocksPerSegment(minPerSegment) - knocksThisSegment(data, segmentKey))
             .coerceAtLeast(0)
         if (need == 0) return emptyList()
-        return orderedKnockCandidates(data, segmentKey, genderMode, myPlaceName).take(need)
+        return orderedKnockCandidates(data, segmentKey, genderMode, myPlaceName, excludePersonIds).take(need)
     }
 
     /**
@@ -405,12 +407,14 @@ internal object WechatGreetingOps {
         segmentKey: String,
         genderMode: String,
         myPlaceName: String,
+        excludePersonIds: Set<String> = emptySet(),
     ): List<WxNearbyPerson> {
         val chatOf = NearbyChatStore.views(data).associateBy { it.personId }
         val blocked = data.nearbyBlocklist.map { it.trim() }.toSet()
         val femaleOnly = normalizeNearbyGenderMode(genderMode) == WX_NEARBY_GENDER_FEMALE_ONLY
         val ranked = data.nearbyPeople.asSequence()
             .filter { it.region.isBlank() && it.promotedContactId == null }
+            .filter { it.id !in excludePersonIds }
             .filter { it.name.trim() !in blocked }
             .filter { !(femaleOnly && it.gender == "男") }
             .filter { knockEligible(it, segmentKey, chatOf[it.id]) }

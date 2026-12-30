@@ -148,6 +148,23 @@ class WechatGreetingOpsTest {
         assertTrue(turn.verdict is WechatGreetingOps.FriendVerdict.Agree)
     }
 
+    @Test fun `json shell with response key unwraps into a single message`() {
+        // 2026-12-30 实报：模型输出 {"response", "decision", "impression"}，聊天里变成
+        // `{` / 正文 / `}` 三条气泡。正文键 response 也要认。
+        val shell = """
+            {
+              "response": "[16:13] [文本]林夏: 动作还挺快的嘛。",
+              "decision": "[好友申请]同意：聊得来。",
+              "impression": "[印象]爽快学生"
+            }
+        """.trimIndent()
+        val turn = WechatGreetingOps.parseGreetingTurn(shell, chat(), dataWith(), person.id, now)
+        assertEquals(1, turn.messages.size)
+        assertEquals("动作还挺快的嘛。", turn.messages[0].text)
+        assertEquals(listOf("爽快学生"), turn.impressions)
+        assertTrue(turn.verdict is WechatGreetingOps.FriendVerdict.Agree)
+    }
+
     @Test fun `strict marker strip keeps prose that merely mentions the marker`() {
         // 私聊路径：只有括号包着的标记行才剥，「我看到你的好友申请了」是正文。
         val reply = """
