@@ -353,7 +353,9 @@ internal class WxNearbyModule(private val host: WxModuleHost) {
             var moodResult: Long? = null
             if (refreshMoodsToo) {
                 coroutineScope {
-                    val mood = async { refreshMoods(targetTime = targetTime) }
+                    // 未保留名单（dropIds）排除出心情刷新：并发时人还没删，不排除的话
+                    // 提示词名单 / 敲门候选仍会带上他们，生成成功后再被删——白花一次调用。
+                    val mood = async { refreshMoods(targetTime = targetTime, excludePersonIds = dropIds) }
                     val batch = async {
                         generateBatch(
                             WechatNearbyGenerator.REFRESH_MIN..WechatNearbyGenerator.REFRESH_MAX,
@@ -1291,6 +1293,7 @@ internal class WxNearbyModule(private val host: WxModuleHost) {
                 data, segment, now, knockMin,
                 genderMode = settings.nearbyGenderMode,
                 myPlaceName = inputs.myPlaceName,
+                excludePersonIds = excludePersonIds,
             ),
             recentActions = WechatNearbyKnock.myRecentActions(data),
             // 聊天记录（转正联系人的心情跟着聊走，刷新名单会话已置顶）+ 同城动态（事件库）。
@@ -1326,7 +1329,9 @@ internal class WxNearbyModule(private val host: WxModuleHost) {
             closedHomes = WechatNearbyGenerator.fullDetachedHouses(data, householdsOf(host.data.value).second),
         )
         // V2 §8.1：knocks 进心情刷新的 JSON（旧的「JSON 里夹 [敲门] 行」机制已移除）。
+        // 排除名单（并发刷新里的 dropIds）即便被模型写进 knocks 也不落。
         val knockEvents = WechatNearbyKnock.parseKnockEvents(reply.text, host.data.value)
+            .filter { it.personId !in excludePersonIds }
         host.updatePhone { current ->
             var updated = WechatNearbyGenerator.applyMoodRefresh(
                 current, parsed.updates, parsed.events, segment, nowMillis = now,

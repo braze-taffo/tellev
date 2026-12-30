@@ -67,6 +67,7 @@ import app.tellev.core.wechat.WxMapData
 import app.tellev.core.wechat.WxMapIssue
 import app.tellev.core.wechat.WxPlace
 import app.tellev.core.wechat.map.WxMapEngineReal
+import app.tellev.core.wechat.map.WxMapLayout
 import app.tellev.core.wechat.map.WxMapTheme
 import app.tellev.feature.wechat.LocalWxPalette
 import app.tellev.feature.wechat.Wx
@@ -275,30 +276,10 @@ internal fun WechatMapPage(
     // 聊天位置气泡「点击跳地图」的聚焦目标（2026-12-29）：按地点名找图钉（本地已规划）
     // 或雾团锚点（远方区域地点）；发送者在图上时带上头像 key 同播光圈，浮条 =「发送人 · 地点」。
     val placeFocusTarget = remember(map, layout, focusPlaceName, focusPersonKey, focusLabel, focusNonce) {
-        val name = focusPlaceName?.trim().orEmpty()
-        if (map == null || layout == null || name.isEmpty()) {
-            null
-        } else {
-            val place = map.places.firstOrNull { it.name.trim() == name }
-            val label = focusLabel?.takeIf { it.isNotBlank() } ?: name
-            when {
-                place == null -> null
-                // 远方区域的地点没有图钉：飞到那片雾团的锚点（placeName 置空，不亮图章）。
-                place.region.isNotBlank() ->
-                    layout.fogAnchors.firstOrNull { it.region == place.region }?.let { anchor ->
-                        WxMapFocusTarget(
-                            key = "place:$name#$focusNonce", nx = anchor.cx, ny = anchor.cy,
-                            personKey = focusPersonKey, placeName = null, label = label,
-                        )
-                    }
-                else -> layout.places.firstOrNull { it.placeName == place.name }?.let { pin ->
-                    WxMapFocusTarget(
-                        key = "place:$name#$focusNonce", nx = pin.x, ny = pin.y,
-                        personKey = focusPersonKey, placeName = pin.placeName, label = label,
-                    )
-                }
-            }
-        }
+        wxMapPlaceFocusTarget(
+            map = map, layout = layout, placeName = focusPlaceName, personKey = focusPersonKey,
+            labelText = focusLabel, key = "place:${focusPlaceName?.trim().orEmpty()}#$focusNonce",
+        )
     }
     // 一次性聚焦（2026-12-28）：这次请求留在本页内存里继续生效（飞行 / 光圈 / 浮条 / 筛选
     // 强留图），同时通知宿主清掉 focusPersonId——否则关掉地图再从任何入口进来，都会被
@@ -315,6 +296,18 @@ internal fun WechatMapPage(
         if (focusPlaceName == null || map == null || layout == null) return@LaunchedEffect
         placeFocusTarget?.let { consumedFocus = it }
         onFocusConsumed()
+    }
+    // 本图内嵌附近页 / 打招呼窗口里的位置气泡点击（2026-12-30）：本来就在地图上，
+    // 不另开地图——直接收起上层并在本图聚焦该地点（key 用 local 前缀，不撞外部 nonce）。
+    var localPlaceFocusNonce by remember { mutableStateOf(0) }
+    fun focusLocalPlace(placeName: String, label: String, personKey: String?) {
+        localPlaceFocusNonce++
+        val name = placeName.trim()
+        val target = wxMapPlaceFocusTarget(
+            map = map, layout = layout, placeName = name, personKey = personKey,
+            labelText = label, key = "place:$name#local#$localPlaceFocusNonce",
+        ) ?: return
+        consumedFocus = target
     }
     val activeFocus = consumedFocus ?: focusTarget ?: placeFocusTarget
     // 附近的人筛选（2026-12-28）：分类 + 用户标签。选中值只影响地图上的人（图章 / 雾团 / 头像），
@@ -894,6 +887,13 @@ internal fun WechatMapPage(
             },
             // 已经在地图里：「去地图」就是收起本层。
             onOpenMap = { showNearby = false },
+            // 内嵌附近页的临时会话里点位置（2026-12-30）：已在地图上，收掉本层并在本图聚焦。
+            onOpenLocationInMap = { placeName, label, personKey ->
+                showNearby = false
+                greetingPersonId = null
+                focusLocalPlace(placeName, label, personKey)
+            },
+            onOpenChatMap = { showNearby = false },
         )
     }
 
@@ -906,6 +906,12 @@ internal fun WechatMapPage(
                 onBack = { greetingPersonId = null },
                 onOpenStoryBranch = onOpenStoryBranch,
                 onOpenBranchWindow = onOpenBranchWindow,
+                // 已在地图上：收掉会话并本图聚焦地点；「去地图」只需收掉会话（地图就在下面）。
+                onOpenLocationInMap = { placeName, label, personKey ->
+                    greetingPersonId = null
+                    focusLocalPlace(placeName, label, personKey)
+                },
+                onOpenChatMap = { greetingPersonId = null },
             )
         }
     }
@@ -1143,6 +1149,41 @@ private fun WxMapRenameDialog(title: String, initial: String, onDismiss: () -> U
         confirmEnabled = text.isNotBlank(),
         dismissText = stringResource(R.string.wx_cancel),
     )
+}
+
+/**
+ * 位置气泡跳到地图的聚焦目标（2026-12-29，2026-12-30 提成独立函数给外部跳入与本图内跳入共用）：
+ * 按地点名找本地已规划图钉或远方区域雾团锚点；找不到（未规划 / 不在词典 / 雾团不存在）返回 null。
+ * [key] 区分同地点的多次跳入——key 变了画布才重新飞一次并重播光圈。
+ */
+private fun wxMapPlaceFocusTarget(
+    map: WxMapData?,
+    layout: WxMapLayout?,
+    placeName: String?,
+    personKey: String?,
+    labelText: String?,
+    key: String,
+): WxMapFocusTarget? {
+    val name = placeName?.trim().orEmpty()
+    if (map == null || layout == null || name.isEmpty()) return null
+    val place = map.places.firstOrNull { it.name.trim() == name } ?: return null
+    val label = labelText?.takeIf { it.isNotBlank() } ?: name
+    return when {
+        // 远方区域的地点没有图钉：飞到那片雾团的锚点（placeName 置空，不亮图章）。
+        place.region.isNotBlank() ->
+            layout.fogAnchors.firstOrNull { it.region == place.region }?.let { anchor ->
+                WxMapFocusTarget(
+                    key = key, nx = anchor.cx, ny = anchor.cy,
+                    personKey = personKey, placeName = null, label = label,
+                )
+            }
+        else -> layout.places.firstOrNull { it.placeName == place.name }?.let { pin ->
+            WxMapFocusTarget(
+                key = key, nx = pin.x, ny = pin.y,
+                personKey = personKey, placeName = pin.placeName, label = label,
+            )
+        }
+    }
 }
 
 /**

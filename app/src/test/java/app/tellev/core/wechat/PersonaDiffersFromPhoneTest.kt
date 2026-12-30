@@ -2,6 +2,7 @@ package app.tellev.core.wechat
 
 import app.tellev.core.model.Persona
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,5 +37,34 @@ class PersonaDiffersFromPhoneTest {
         val persona = Persona(id = "p1", name = "zyy", description = "程序员")
         assertTrue(data(nickname = "手改的昵称", description = "程序员", sourceId = "p1").personaDiffersFromPhone(persona))
         assertTrue(data(nickname = "zyy", description = "手改的描述", sourceId = "p1").personaDiffersFromPhone(persona))
+    }
+
+    @Test fun `选择保持后同一快照不再询问`() {
+        val persona = Persona(id = "p1", name = "zyy", description = "程序员")
+        val mismatch = data(nickname = "手改的昵称", description = "程序员", sourceId = "p2")
+        assertFalse(mismatch.personaMismatchDismissed(persona))
+        val dismissed = mismatch.withPersonaMismatchDismissed(persona)
+        assertTrue(dismissed.personaMismatchDismissed(persona))
+        // 快照记下的是「保持」，不一致本身仍然成立。
+        assertTrue(dismissed.personaDiffersFromPhone(persona))
+        assertFalse(dismissed.personaMismatchDismissed(null))
+    }
+
+    @Test fun `换人、改正文资料或手改微信信息后保持失效`() {
+        val persona = Persona(id = "p1", name = "zyy", description = "程序员")
+        val dismissed = data(nickname = "手改的昵称", description = "手改的描述", sourceId = "p2")
+            .withPersonaMismatchDismissed(persona)
+        assertFalse(dismissed.personaMismatchDismissed(persona.copy(id = "p2")))
+        assertFalse(dismissed.personaMismatchDismissed(persona.copy(name = "zzyy")))
+        assertFalse(dismissed.personaMismatchDismissed(persona.copy(description = "外卖员")))
+        assertFalse(dismissed.copy(userInfo = dismissed.userInfo.copy(nickname = "再改一次")).personaMismatchDismissed(persona))
+        assertFalse(dismissed.copy(userInfo = dismissed.userInfo.copy(description = "再改描述")).personaMismatchDismissed(persona))
+    }
+
+    @Test fun `跟随正文身份会清掉保持记录`() {
+        val persona = Persona(id = "p1", name = "zyy", description = "程序员")
+        val dismissed = data(nickname = "手改的昵称", description = "程序员", sourceId = "p1")
+            .withPersonaMismatchDismissed(persona)
+        assertNull(dismissed.withPersonaCopied(persona).personaMismatchDismissal)
     }
 }

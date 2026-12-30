@@ -196,6 +196,54 @@ class WechatMapOpsTest {
         assertEquals(3, merged.data.map!!.places.count { it.planned && it.region.isBlank() })
     }
 
+    @Test fun `planning a local pending place ignores a region copied from the district column`() {
+        // 2026-12-30 实报：模型把【现有地点】表的「片区」列抄进 update.region，旧实现先置
+        // planned=true 再写 region，造出「已规划但不在任何雾团」的孤儿条目。
+        val result = WxMapGenerator.WxMapIncResult(
+            update = listOf(
+                WxMapGenerator.WxMapIncUpdate(
+                    name = "新地名", type = "shop", x = 0.8f, y = 0.8f,
+                    region = "江畔区", description = "片区名被错填进 region",
+                ),
+            ),
+        )
+        val merged = WechatMapOps.applyIncrementalChanges(incMap(), incData(), result)!!
+        val place = merged.data!!.map!!.places.first { it.name == "新地名" }
+        assertTrue(place.planned)
+        assertEquals("", place.region)
+        assertEquals(0.8f, place.x, 1e-6f)
+        assertTrue(merged.data!!.map!!.fogRegions.isEmpty())
+    }
+
+    @Test fun `local pending place without coordinates stays pending even when a region is given`() {
+        val result = WxMapGenerator.WxMapIncResult(
+            update = listOf(WxMapGenerator.WxMapIncUpdate(name = "新地名", region = "江畔区", description = "只给了描述")),
+        )
+        val merged = WechatMapOps.applyIncrementalChanges(incMap(), incData(), result)!!
+        val place = merged.data!!.map!!.places.first { it.name == "新地名" }
+        assertFalse(place.planned)
+        // region 不写，仍留在待规划列表（列表 / 红点口径要求 region 为空）。
+        assertEquals("", place.region)
+    }
+
+    @Test fun `planning a remote pending place marks it planned and registers its fog region`() {
+        val map = incMap().copy(
+            places = incMap().places + WxPlace(
+                name = "青云观", type = "other", region = "青云宗", x = -1f, y = -1f, planned = false,
+            ),
+        )
+        val result = WxMapGenerator.WxMapIncResult(
+            update = listOf(WxMapGenerator.WxMapIncUpdate(name = "青云观", type = "temple", description = "山上的道观")),
+        )
+        val merged = WechatMapOps.applyIncrementalChanges(map, incData(map), result)!!
+        val next = merged.data!!.map!!
+        val place = next.places.first { it.name == "青云观" }
+        assertTrue(place.planned)
+        assertEquals("青云宗", place.region)
+        // 区域不在 fogRegions → 补雾团，跳转 / 药丸才有锚点。
+        assertEquals(listOf("青云宗"), next.fogRegions.map { it.name })
+    }
+
     @Test fun `remove blocks on confirmation when people live there and clears refs after confirmation`() {
         val result = WxMapGenerator.WxMapIncResult(remove = listOf("咖啡店"))
         // 有人（联系人 placeName）指向 → 拦下来给确认层。

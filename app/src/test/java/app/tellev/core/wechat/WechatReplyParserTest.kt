@@ -69,6 +69,23 @@ class WechatReplyParserTest {
         assertEquals("[21:31] [文本]江棠: 好", fenced)
     }
 
+    @Test fun `json shell with response key also unwraps`() {
+        // 2026-12-30 实测：加好友裁决模型把整轮打包成 {"response","decision","impression"}。
+        val shell = """
+            {
+              "response": "[16:13] [文本]林夏: 好呀，加了。\n[好友申请]同意：看着挺熟。\n[印象]爽快",
+              "decision": "[好友申请]同意：看着挺熟。",
+              "impression": "[印象]爽快"
+            }
+        """.trimIndent()
+        val unwrapped = WechatReplyParser.unwrapJsonShell(shell)
+        assertEquals(
+            "[16:13] [文本]林夏: 好呀，加了。\n[好友申请]同意：看着挺熟。\n[印象]爽快\n" +
+                "[好友申请]同意：看着挺熟。\n[印象]爽快",
+            unwrapped,
+        )
+    }
+
     @Test fun `non shell text passes through untouched`() {
         val text = "{不是 JSON}\n[21:31] [文本]江棠: 好"
         assertEquals(text, WechatReplyParser.unwrapJsonShell(text))

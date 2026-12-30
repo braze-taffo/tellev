@@ -179,6 +179,7 @@ internal object WechatLocationOps {
             return StoryLocationResult(data, unresolvedNames = tracker.unresolved.toList())
         }
         var places = map.places
+        var fogRegions = map.fogRegions
         val byName = HashMap<String, WxPlace>()
         for (place in places) byName.putIfAbsent(place.name.trim(), place)
         val contactUpdates = HashMap<String, ContactPlace>()
@@ -188,17 +189,21 @@ internal object WechatLocationOps {
         for (setting in settings) {
             val existing = byName[setting.place]
             val place = existing ?: run {
+                val remote = setting.region.isNotEmpty()
                 val added = WxPlace(
                     name = setting.place,
                     type = "other",
                     region = setting.region,
                     source = "ai",
-                    // 自动追加的生地名：只有名字，待规划（不画图、不占名额，V2 §4.2）。
-                    planned = false,
+                    // 本地生地名：只有名字，待规划（不画图、不占名额，V2 §4.2）；远方声明
+                    // （`地点@区域`）区域已确定，直接算已规划（2026-12-30：以前永远 planned=false，
+                    // 规划请求的 update 又只在 region 空时置 planned，这类地点永远留在待规划）。
+                    planned = remote,
                 )
                 byName[setting.place] = added
                 places = places + added
-                tracker.added += added.name
+                // 本地待规划才提醒「去地图规划新地点」；远方区域已上图（下方补雾团），不进提醒。
+                if (!remote) tracker.added += added.name
                 added
             }
             val contactPlace = ContactPlace(
@@ -227,13 +232,21 @@ internal object WechatLocationOps {
                 is StoryWho.Nearby -> nearbyUpdates[who.personId] = contactPlace
             }
         }
-        if (contactUpdates.isEmpty() && nearbyUpdates.isEmpty() && myPlace == null && myFogRegion == null && places == map.places) {
+        // `地点@区域` 声明的远方区域必须是已登记雾团：不在 fogRegions 里就补一个
+        // （缺雾团就没有锚点与药丸，地图上找不到这个区域，跳转也落空，2026-12-30）。
+        for (region in settings.map { it.region }.filter { it.isNotEmpty() }) {
+            if (fogRegions.none { it.name.trim() == region }) fogRegions = fogRegions + WxFogRegion(name = region)
+        }
+        if (contactUpdates.isEmpty() && nearbyUpdates.isEmpty() && myPlace == null && myFogRegion == null &&
+            places == map.places && fogRegions == map.fogRegions
+        ) {
             return StoryLocationResult(data, addedPlaces = tracker.added.toList(), unresolvedNames = tracker.unresolved.toList())
         }
-        // 新增生地名落成 planned=false 的待规划地点：发现页地图行红点由它现算
+        // 本地新增生地名落成 planned=false 的待规划地点：发现页地图行红点由它现算
         // （wxDiscoverDotState 的 mapHasPlan），不再单独点事件灯（2026-12-28 单源化）。
         val newMap = map.copy(
             places = places,
+            fogRegions = fogRegions,
             myPlace = myPlace ?: map.myPlace,
             myFogRegion = myFogRegion ?: map.myFogRegion,
         )

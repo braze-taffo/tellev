@@ -5,6 +5,7 @@ import app.tellev.core.wechat.WechatData
 import app.tellev.core.wechat.WX_MAP_SCHEMA_CURRENT
 import app.tellev.core.wechat.WxContactPlaces
 import app.tellev.core.wechat.WxMapData
+import app.tellev.core.wechat.WxFogRegion
 import app.tellev.core.wechat.WxNearbyPerson
 import app.tellev.core.wechat.WxNearbyRoutine
 import app.tellev.core.wechat.WxPlace
@@ -216,9 +217,17 @@ object WechatMapOps {
         // 顺带清掉指向已删地点的旧片区成员。
         val sanitizedDistricts = districts.map { d -> d.copy(places = d.places.filter { it in places }) }
 
+        // 本轮改动里变成已规划的远方地点：region 不在 fogRegions 时补一个雾团（缺雾团就没有
+        // 锚点，跳转 / 雾团药丸都落空，2026-12-30 远端待规划修复）。
+        val missingFogRegions = places.values
+            .filter { it.name in changedNames && it.planned && it.region.isNotBlank() }
+            .map { it.region.trim() }
+            .filter { region -> map.fogRegions.none { it.name.trim() == region } }
+            .distinct()
         val nextMap = map.copy(
             places = places.values.toList(),
             districts = sanitizedDistricts,
+            fogRegions = map.fogRegions + missingFogRegions.map { WxFogRegion(name = it) },
             lastValidation = null,
         )
         var working = nextData.copy(map = nextMap)
@@ -232,19 +241,40 @@ object WechatMapOps {
         return WxMapIncMerge(data = working, note = result.note.trim())
     }
 
-    /** 只改给出来的字段；○（planned=false）补齐 x/y 后转已规划。 */
+    /**
+     * 只改给出来的字段；○（planned=false）转已规划的口径（2026-12-30 修）：
+     *  - 本地待规划（region 空）：必须有合法 x/y 才算规划完成，按本地地点落位；update 里带出来的
+     *    非空 region 一律忽略——模型常把【现有地点】表的「片区」列抄进 region，旧实现先置
+     *    planned=true 再写 region，造出「已规划但 region 不是任何雾团」的孤儿条目（不上图、
+     *    不在待规划、跳转没目标）。没坐标时保持待规划，region 也不写，免得脱离待规划列表；
+     *  - 远方待规划（region 非空，来自 `<location>地点@区域`）：区域已确定，规划即转已规划；
+     *    坐标可有可无，update 给的 region 非空才覆盖。
+     */
     private fun applyUpdate(place: WxPlace, update: WxMapGenerator.WxMapIncUpdate): WxPlace {
         var p = place
         update.type?.let { p = p.copy(type = WxMapPlaceTypes.normalize(it)) }
         // V7 §2.3：增量 add / update 支持 size；非法值归一后为空串（布局再按类型默认表补）。
         update.size?.let { p = p.copy(size = WxMapPlaceSizes.normalize(it)) }
-        if (update.x != null && update.y != null) {
-            p = p.copy(x = update.x, y = update.y)
-            if (!p.planned && p.region.isBlank()) p = p.copy(planned = true)
-        }
         update.road?.let { p = p.copy(road = it.trim()) }
-        update.region?.let { p = p.copy(region = it.trim()) }
         update.description?.let { p = p.copy(description = it.trim()) }
+        val x = update.x
+        val y = update.y
+        val hasCoord = x != null && y != null
+        val updateRegion = update.region?.trim()?.takeIf { it.isNotEmpty() }
+        if (!p.planned) {
+            if (p.region.isBlank()) {
+                if (hasCoord) {
+                    p = p.copy(x = x!!, y = y!!, region = "", planned = true)
+                }
+            } else {
+                if (hasCoord) p = p.copy(x = x!!, y = y!!)
+                if (updateRegion != null) p = p.copy(region = updateRegion)
+                p = p.copy(planned = true)
+            }
+        } else {
+            if (hasCoord) p = p.copy(x = x!!, y = y!!)
+            update.region?.let { p = p.copy(region = it.trim()) }
+        }
         return p
     }
 
