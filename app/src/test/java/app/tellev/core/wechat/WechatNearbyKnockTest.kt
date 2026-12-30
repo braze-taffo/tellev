@@ -105,6 +105,28 @@ class WechatNearbyKnockTest {
         assertTrue(NearbyChatStore.views(applied).isEmpty())
     }
 
+    @Test fun `excluded people stay out of knock candidates and section`() {
+        // 并发刷新时本轮要换掉的未保留名单（dropIds）：候选 / 敲门一节都不应再带上他们。
+        val keep = person(id = "n1", name = "林夏")
+        val drop = person(id = "n2", name = "阿澈", mood = "愉悦", intent = WX_INTENT_SALES)
+        val d = data(listOf(keep, drop))
+        val candidates = WechatGreetingOps.knockCandidates(
+            d, segment, minPerSegment = 2, excludePersonIds = setOf("n2"),
+        )
+        assertEquals(listOf("n1"), candidates.map { it.id })
+        val section = WechatNearbyKnock.promptSection(
+            d, segment, now, minPerSegment = 2, excludePersonIds = setOf("n2"),
+        )
+        assertTrue(section.contains("林夏"))
+        assertFalse(section.contains("阿澈"))
+        assertEquals(
+            "",
+            WechatNearbyKnock.promptSection(
+                d, segment, now, minPerSegment = 2, excludePersonIds = setOf("n1", "n2"),
+            ),
+        )
+    }
+
     @Test fun `fallback opening and reason follow the intent`() {
         val sales = person(intent = WX_INTENT_SALES)
         assertTrue(WechatNearbyKnock.fallbackOpening(sales).contains("我们店最近有活动"))
