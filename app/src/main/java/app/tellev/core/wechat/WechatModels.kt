@@ -595,10 +595,17 @@ data class WechatSessionSettings(
      */
     val worldBookExtraEntries: Map<String, List<String>> = emptyMap(),
     /**
-     * 勾选的条目不看关键词、每次请求全部注入（默认）；关掉后常驻条目必带，关键词条目要
-     * 正文最近的消息命中关键词才注入（[WorldInfoScanner] 的 ST 规则，递归关闭）。
+     * 「条目全部注入」开关（2026-12-30 默认关）：开 = 勾选的条目不看关键词、每次请求全部
+     * 注入；关 = 常驻条目必带，关键词条目要正文最近的消息命中关键词才注入
+     * （[WorldInfoScanner] 的 ST 规则，递归关闭）。
      */
-    val worldBookAlwaysInject: Boolean = true,
+    val worldBookAlwaysInject: Boolean = false,
+    /**
+     * 角色卡关联世界书默认勾选一次性迁移标记（2026-12-30）：会话首次初始化设置时把角色卡
+     * 内嵌世界书（[app.tellev.core.storage.StDataStore.embeddedCharacterBookId]）补进
+     * [worldBookIds] 一次并置位；用户之后取消勾选不再自动加回。
+     */
+    val linkedWorldBookDefaulted: Boolean = false,
     val storyContextFloors: Int = 10,
     val storyContextFilter: String = WX_STORY_FILTER_ALL,
     val storyContextFilterTags: String = "",
@@ -621,6 +628,18 @@ fun WechatSessionSettings.withoutEmptyStoryFilter(): WechatSessionSettings =
     } else {
         this
     }
+
+/**
+ * 角色卡关联世界书默认勾选（2026-12-30）：未迁移过的会话把 [linkedId]（角色卡内嵌世界书）
+ * 补进 [worldBookIds] 一次并置位 [linkedWorldBookDefaulted]；没有关联书或已迁移过则只置位。
+ * 已迁移过的不再加回，用户取消勾选后不会复活。
+ */
+fun WechatSessionSettings.withLinkedWorldBookDefaulted(linkedId: String?): WechatSessionSettings =
+    if (linkedWorldBookDefaulted) this
+    else copy(
+        worldBookIds = if (linkedId.isNullOrBlank() || linkedId in worldBookIds) worldBookIds else worldBookIds + linkedId,
+        linkedWorldBookDefaulted = true,
+    )
 
 /** Milestone kinds of [WxRelationshipMilestone]: icon picks only, never a fixed checklist. */
 const val WX_MS_MEET = "meet"

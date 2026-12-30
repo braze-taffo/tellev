@@ -692,6 +692,11 @@ class WechatPromptKitTest {
         // An entry too big for what is left is skipped; smaller ones behind it still fit.
         assertEquals(listOf("123456", "123"), WechatPromptKit.fitCharBudget(listOf("123456", "123456789", "123"), 9))
         assertEquals(listOf("命中条目", "常驻A"), WechatPromptKit.fitCharBudget(listOf("命中条目", "常驻A"), 0))
+        // Over-limit dialog rule: 0 = unlimited; keyword scan not ready yet = never over.
+        assertEquals(false, WechatPromptKit.worldBookOverLimit(total = 100, charLimit = 0))
+        assertEquals(true, WechatPromptKit.worldBookOverLimit(total = 100, charLimit = 50))
+        assertEquals(false, WechatPromptKit.worldBookOverLimit(total = 100, charLimit = 200))
+        assertEquals(false, WechatPromptKit.worldBookOverLimit(total = 100, charLimit = 50, scanReady = false))
     }
 
     @Test fun `keyed scan injects constants and key hits from the story floors`() {

@@ -88,6 +88,7 @@ import app.tellev.core.wechat.personaDiffersFromPhone
 import app.tellev.core.wechat.personaMismatchDismissed
 import app.tellev.core.wechat.withPersonaCopied
 import app.tellev.core.wechat.withPersonaMismatchDismissed
+import app.tellev.core.wechat.withLinkedWorldBookDefaulted
 import app.tellev.core.wechat.withoutEmptyStoryFilter
 import app.tellev.core.i18n.S
 import app.tellev.core.i18n.UiStrings
@@ -793,17 +794,23 @@ class WechatViewModel(
      * conversation does not inherit it.
      */
     private suspend fun initializeSessionSettings(session: ChatSession) {
+        // 角色卡关联世界书（角色卡内嵌书）：会话首次初始化时默认勾选一次。
+        val linkedId = session.characterId?.takeIf { it.isNotBlank() }
+            ?.let(StDataStore::embeddedCharacterBookId)
         val own = _data.value.sessionSettings
         if (own == null) {
             val initial = (previousConversationSettings(session) ?: takeLegacySessionSettings() ?: WechatSessionSettings())
                 .withoutEmptyStoryFilter()
+                .withLinkedWorldBookDefaulted(linkedId)
             updatePhone { current -> if (current.sessionSettings != null) current else current.copy(sessionSettings = initial) }
             return
         }
         // A filter pair that carries nothing — the old seeded default, or what an earlier
         // migration turned it into — goes back to the defaults once (see [withoutEmptyStoryFilter]).
-        if (own != own.withoutEmptyStoryFilter()) {
-            updateSessionSettings { it.withoutEmptyStoryFilter() }
+        // Old phones also get the character-linked world book checked once.
+        val next = own.withoutEmptyStoryFilter().withLinkedWorldBookDefaulted(linkedId)
+        if (next != own) {
+            updateSessionSettings { it.withoutEmptyStoryFilter().withLinkedWorldBookDefaulted(linkedId) }
         }
     }
 
