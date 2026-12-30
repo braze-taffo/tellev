@@ -53,7 +53,7 @@ WeChat now has a map drawn from your world setting, with places and the people w
 
 <!-- steps -->
 1. On first entry, tap Draw the map. AI draws it from world books, the story and WeChat content.
-2. Tap a place pin to see Who is here, then open a Profile, send a Message or Say hi.
+2. Tap a location bubble sent in a WeChat chat to jump to this map. Tap a place pin to see Who is here, then open a Profile, send a Message or Say hi.
 3. Tap Go here · encounter to pick someone and generate an opening, then tap Use in story.
 4. In the ⋯ menu you can Plan new places, Regenerate map or Tell AI what is wrong. New place names from the story or WeChat show as Unplanned until you plan them onto the map.
 
