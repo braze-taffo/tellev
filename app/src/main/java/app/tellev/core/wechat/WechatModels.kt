@@ -149,6 +149,11 @@ data class WxContact(
     /** User-assigned remark; wins over [nickname] in lists. */
     val remark: String = "",
     val gender: String = WX_GENDER_UNKNOWN,
+    /**
+     * 人群底色字段（保留兼容旧存档；不参与生成提示词与界面展示）。
+     * 转正 / 同名关联时取附近档案的值（附近档案是统一档案的权威）。
+     */
+    val shade: String = WX_SHADE_NONE,
     /** Relationship description fed to the model as persona context. */
     val relation: String = "",
     /** Free-form persona description fed to the model. */
@@ -220,6 +225,37 @@ data class WxContact(
      * ⋯ 菜单上传或恢复默认，按联系人各存一张。
      */
     val callBackgroundPath: String = "",
+    // ---- 地图 / 附近的人（设计纪要 docs/WECHAT_MAP_NEARBY_DESIGN.md，二期名称即 ID）----
+    /**
+     * 当前所在地点：地点名（位置协议标签 / 定位消息 / 作息表回落写这里）。
+     * null = 还没定过位（地图未初始化或从无声明）。
+     */
+    val placeName: String? = null,
+    /** 旧档迁移前存的地点 id；迁移器换算进 [placeName] 后不再读写。 */
+    val placeId: String? = null,
+    /** 所在远方区域名；"" = 本地主城（与 [placeName] 二选一：远方联系人只挂 region）。 */
+    val placeRegion: String = "",
+    /** 位置的来源 ∈ story|wechat|routine|manual（标签 / 消息 / 作息表 / 手动），过期回落判断用。 */
+    val placeSource: String = "",
+    /** 位置写入时的微信时间（0 = 没写过）；过期回落按它 + 刷新段判断。 */
+    val placeSetAtMillis: Long = 0L,
+    /**
+     * 挂接的世界书条目（附近的人第 2 类转正后类比 characterId 挂角色卡）：
+     * 档案实时读条目内容，微信请求按 WechatModuleHooks.forcedWorldEntries 强制注入。
+     */
+    val worldBookRef: WxWorldBookRef? = null,
+    /** 转正来源 ∈ nearby-worldbook|nearby-generated|nearby-user；null = 不是附近的人转正的。 */
+    val nearbySource: String? = null,
+    /**
+     * 结构化档案（与附近的人同一套 [WxNearbyProfile]）：AI 生成的联系人直接落这套；
+     * 转正的联系人原样挂附近的人的档案。空档案 = 手动添加或旧档，回落读 relation / persona。
+     */
+    val profile: WxNearbyProfile = WxNearbyProfile(),
+    /**
+     * 联系人自身的心情（2026-12-27）：聊天回复里的 `<moods>` 块即时写回；转正者优先读
+     * 链接的附近档案（[WxNearbyPerson.mood]），这里是自己生成 / 无附近档案时的存储位。
+     */
+    val mood: WxMoodState? = null,
 ) {
     fun displayName(): String = remark.ifBlank { nickname }
 }
@@ -345,16 +381,64 @@ data class WxChat(
     val id: String,
     /** [WX_CHAT_SINGLE] or [WX_CHAT_GROUP]. */
     val type: String,
-    /** Single chat: the peer contact id. */
+/**
+     * Single chat: the peer identity id —— 联系人 = contact.id；陌生人 = 附近人 person.id
+     * （同一 id 空间，转正不改；见 docs/WECHAT_CONVERSATION_UNIFY_DESIGN.md §3.1）。
+     */
     val contactId: String = "",
+    /**
+     * 非空 = 陌生人临时会话（值是附近人 id）+ 附近档案链接；转正后清空。
+     * 状态显式落在这里，不看「contact 查不到」推断（见 §3.1）。
+     */
+    val nearbyPersonId: String = "",
+    /** 陌生人临时会话的附加状态（`nearbyPersonId` 非空时才有意义）。 */
+    val nearbyMeta: WxNearbyChatMeta? = null,
     /** Group chat fields. */
     val groupName: String = "",
     val memberIds: List<String> = emptyList(),
     val unread: Int = 0,
     val pinned: Boolean = false,
+/**
+     * 话题卡（「AI 帮我想回复」）的**窗口级**开关（2026-12-27）：null = 跟随全局默认
+     * [WechatSettings.chatTopicCards]；true / false = 这个窗口单独开 / 关。旧档缺字段自动 null。
+     */
+    val topicCards: Boolean? = null,
+    /**
+     * 「创建分支提醒条」已被用户点 × 关掉（2026-12-28，记住关闭，只对这一个会话）：
+     * 关掉后这个窗口不再弹「还没建过分支」的提醒；想开走 ⋯ 菜单。
+     */
+    val branchHintDismissed: Boolean = false,
     val messages: List<WxMessage> = emptyList(),
 )
 
+/**
+ * 陌生人临时会话的状态（docs/WECHAT_CONVERSATION_UNIFY_DESIGN.md §4.1）。
+ * 字段全部带默认值；旧档没有这个对象时按默认值处理（同 [WxGreetingChat]）。
+ */
+@Serializable
+data class WxNearbyChatMeta(
+    /** 对方明确结束了（聊几轮没兴趣）；结束后还能回看但不能继续发。 */
+    val ended: Boolean = false,
+    /** 最后一次活动的刷新段 key（敲门资格判断用）。 */
+    val lastActiveSegment: String = "",
+    /** 最近一次 TA 主动敲门的原因（个人卡展示 / 进打招呼提示词）。 */
+    val knockReason: String = "",
+    /** 最近一次敲门是本地兜底（程序补的开场白，不是 AI 写的）；旧档没有 → false。 */
+    val knockFallback: Boolean = false,
+    /** 最近一次敲门是否已在地图上被用户看到；默认 true 让老档不追溯亮徽章。 */
+    val knockSeen: Boolean = true,
+    /** 对方（AI）主动发来的加好友请求：true = 等用户处理（窗口弹层）。 */
+    val pendingFriendRequest: Boolean = false,
+    /** 对方加好友的理由（`[加好友]理由`）。 */
+    val friendRequestReason: String = "",
+    /** 对方已经提过好友申请且用户处理过（同意 / 婉拒）：之后不再提。 */
+    val friendRequestSettled: Boolean = false,
+    /**
+     * 已经看到过的消息条数（会话开头的前 N 条）：之后新来的消息算未读，回复按钮挂数字角标。
+     * -1 = 旧档没记录 → 视为全部已读；打开会话 / 自己发消息时置为当前消息条数。
+     */
+    val readMessageCount: Int = -1,
+)
 @Serializable
 data class WxUserInfo(
     val nickname: String = "",
@@ -445,6 +529,8 @@ data class WxMomentPost(
      * 「待互动」 bar until an interaction arrives (and kept when a round produced none).
      */
     val awaitingInteractions: Boolean = false,
+    /** 朋友圈「定位」（发帖协议可选 `location="…"` 属性；空 = 没带）。 */
+    val location: String? = null,
 )
 
 /**
@@ -591,9 +677,10 @@ data class WxRelationshipMilestone(
 )
 
 /**
- * One contact's 攻略 analysis, written by a manual phone-side request. Shown to the user only —
- * nothing in the prompt pipeline (chat requests, moments requests, story injection) ever reads
- * it. The four scores grade the contact's one-sided state toward 「我」; 身/心 and the overall
+ * One contact's 攻略 analysis, written by a manual phone-side request. Shown to the user; 2026-12-27
+ * 起聊天窗口把「关系阶段 + 四个分值」注入【你扮演的对象】行（仅用于话题卡里的「攻略」话术，
+ * 不再让角色照着数字演亲密）。朋友圈 / 正文注入仍不读它。The four scores grade the contact's
+ * one-sided state toward 「我」; 身/心 and the overall
  * percentage are derived (see WechatRelationshipOps). Completion means 身心都属于：both derived
  * gauges ≥ 90 — having slept together is merely one step of 身, never completion by itself.
  */
@@ -653,6 +740,12 @@ data class WxStoryImport(
     val momentCommentIds: List<String> = emptyList(),
     /** Likes this floor created, as `postId:likerId` (withdrawn by removing the liker). */
     val momentLikes: List<String> = emptyList(),
+    /**
+     * 楼层正文的内容指纹（§4.3 M2 重导抑制，2026-12-25）：去掉思考块、全部时间标签、
+     * 全部 `<location>` 块并折叠空白后的 hashCode。0 = 老记录（未写指纹，时间变时按现状
+     * 重导一次）；指纹相同则只刷新 [floorTime]，不撤回不重导。
+     */
+    val bodyHash: Int = 0,
 )
 
 /** An earlier pair kept in the media library when the user generates a new contact avatar. */
@@ -664,6 +757,17 @@ data class WxSavedAvatar(
     val originalPath: String = "",
     val prompt: String = "",
 )
+
+/**
+ * 「微信时钟还没同步」的哨兵值（2026-12-27 古代世界观改造）：以前用 0 表示未同步，
+ * 但 epoch 毫秒里 1970 年前的任何时间（古代世界观常见，如公元 698 年）都是负数，
+ * 与"未同步"语义混在一起没法区分。改用 Long.MIN_VALUE：任何真实的 epoch 毫秒
+ * （含负数）都算有效时间，只有它自己代表"没有时间"。
+ */
+const val WX_TIME_UNSYNCED: Long = Long.MIN_VALUE
+
+/** [millis] 是否是一个已知的微信时间（不是 [WX_TIME_UNSYNCED]）。 */
+fun wxTimeKnown(millis: Long): Boolean = millis != WX_TIME_UNSYNCED
 
 /** One session's whole phone state. */
 @Serializable
@@ -682,17 +786,18 @@ data class WechatData(
     val momentsUnread: Int = 0,
     /**
      * The phone's "now" in epoch millis: the one clock the phone and the story share. Every
-     * reply starts from it and names the time it ends at. 0 = not synced yet — nothing on the
-     * phone may be dated, so sending and generating are refused until the story (or the user,
-     * by hand) names a time.
+* reply starts from it and names the time it ends at. [WX_TIME_UNSYNCED] = not synced yet
+     * — nothing on the phone may be dated, so sending and generating are refused until the
+     * story (or the user, by hand) names a time. A real ancient-world time is a negative
+     * epoch (before 1970) and is valid; only the sentinel means "no time".
      */
-    val nowMillis: Long = 0L,
+    val nowMillis: Long = WX_TIME_UNSYNCED,
     /**
      * Where the story's timeline has reached: the newest valid time tag across its AI floors.
      * Recomputed on every sync and allowed to move backwards (a regenerated floor can take the
-     * story back in time). 0 = the story carries no time tag.
+     * story back in time). [WX_TIME_UNSYNCED] = the story carries no time tag.
      */
-    val storyTimeMillis: Long = 0L,
+    val storyTimeMillis: Long = WX_TIME_UNSYNCED,
     /**
      * Whether the clock has been realigned to the story once (older builds seeded it with the
      * real clock, which must not survive as a seemingly-synced time). Set by the first sync.
@@ -724,14 +829,67 @@ data class WechatData(
     val videoCalls: List<WxVideoCall> = emptyList(),
     /** 待处理的视频来电（正文 `[视频来电]` 行产生）；null = 没有。至多一条，新顶旧。 */
     val pendingVideoCall: WxPendingCall? = null,
-    val savedAvatars: List<WxSavedAvatar> = emptyList(),
+val savedAvatars: List<WxSavedAvatar> = emptyList(),
+    // ---- 地图 / 附近的人 / 同城动态（设计纪要 docs/WECHAT_MAP_NEARBY_DESIGN.md）----
+    /** 地图（地点词典 / 片区 / 雾团 / 作息表）；null = 还没初始化（首次进地图或附近的人触发）。 */
+    val map: WxMapData? = null,
+    /** 附近的人（转正前不是联系人；第 2 / 3 类与已互动者永久保留）。 */
+    val nearbyPeople: List<WxNearbyPerson> = emptyList(),
+    /** 打招呼临时会话（半临时，不进 [chats]、不挂未读角标），personId 对齐 [nearbyPeople]。 */
+    // 旧字段 `greetingChats` 已删除（阶段 4）：旧档里的该 key 由 ignoreUnknownKeys 静默忽略，
+    // 旧打招呼记录按拍板丢弃；会话统一存在 [chats]。
+    /**
+     * 地图右上角「附近的人」胶囊的闪烁引导：首次生成 / 完全重新生成地图成功后点亮，
+     * 引导用户进附近的人页刷新；进附近页（openNearby）清除。
+     */
+    val nearbyHint: Boolean = false,
+    /** 心情 / 近况懒刷新所属段 key（WechatTimeFormat.nearbySegmentKey）；空 = 从没刷过。 */
+    val nearbyRefreshedSegment: String = "",
+    /**
+     * 上次附近的人心情刷新完成时的微信时间（算「距上次过去多久」用，V4 §1.2）；0 = 从没刷过。
+     * 旧档默认 0：提示词退化成只给「现在时刻」，不给「时间推进」段。
+     */
+    val nearbyRefreshedAtMillis: Long = 0L,
+    /** 当天同城氛围事件（懒刷新时 AI 生成，影响心情 / 动态 / 话题 / 偶遇开场）。 */
+    val localEvents: List<WxLocalEvent> = emptyList(),
+    /** 同城动态墙；null = 从没刷过。 */
+    val localFeed: WxLocalFeed? = null,
+    /** 活动（报名中 / 进行中 / 已结束；结束后群保留）。 */
+    val activities: List<WxActivity> = emptyList(),
+    /** 世界书角色扫描结果（bookId → 扫描）；条目数变化时重扫。 */
+    val worldBookScans: Map<String, WxWorldBookScan> = emptyMap(),
+    /** 附近的人黑名单（只记名字，V2 §9.5）：生成同名即丢、永不进敲门候选。 */
+    val nearbyBlocklist: List<String> = emptyList(),
+    /**
+     * 附近页刷新变化汇总条已被点掉（V6 docs/WECHAT_NEARBY_V6_DESIGN.md §5.5）：true = 本轮不再显示，
+     * **不动任何人的卡片标记**；下一轮刷新出现新变化时置回 false（汇总条重新弹出）。
+     */
+    val nearbyChangeBarDismissed: Boolean = false,
 ) {
     fun contact(id: String): WxContact? = contacts.firstOrNull { it.id == id }
 
+    /**
+     * 群成员（2026-12-25 拍板 #9：活动群不再把附近参与者转正，附近的人以原 id 进群）：
+     * 联系人优先；否则查附近档案投影成读侧联系人（[WechatGreetingOps.personAsContact]，
+     * 只用于读与提示词）。两边都不在档返回 null——与「联系人被删」同口径：历史消息带
+     * `senderName` 照常显示。所有「群成员 → 联系人」的解析点一律走这里。
+     */
+    fun groupMember(id: String): WxContact? =
+        contact(id) ?: nearbyPeople.firstOrNull { it.id == id }?.let { WechatGreetingOps.personAsContact(it) }
+
     /** False until the clock has a time to stand on (S0 — the phone is read-only then). */
-    val timeSynced: Boolean get() = nowMillis > 0L
+    val timeSynced: Boolean get() = wxTimeKnown(nowMillis)
 
     fun chat(id: String): WxChat? = chats.firstOrNull { it.id == id }
+
+    /** 主列表可见的会话：联系人 / 群聊；陌生人临时会话只进附近页（§5）。 */
+    val mainChats: List<WxChat> get() = chats.filter { it.nearbyPersonId.isBlank() }
+
+    /** 正文（`<wechat>`）可路由的会话：与主列表同一口径，陌生人天然隔离（§5）。 */
+    val storyChats: List<WxChat> get() = mainChats
+
+    /** 聊天媒体库可见的会话：默认全部（含陌生人）；按 peer 取名 / 头像（§5）。 */
+    val mediaChats: List<WxChat> get() = chats
 
     fun momentPost(id: String): WxMomentPost? = moments.firstOrNull { it.id == id }
 
@@ -742,10 +900,10 @@ data class WechatData(
         else -> contact(authorId)?.displayName() ?: authorId
     }
 
-    /** Chat display name: peer remark/nickname, or the group name. */
+/** Chat display name: peer remark/nickname (or nearby person name), or the group name. */
     fun chatDisplayName(chat: WxChat): String = when (chat.type) {
         WX_CHAT_GROUP -> chat.groupName
-        else -> contact(chat.contactId)?.displayName() ?: ""
+        else -> this.peerOf(chat)?.name ?: ""
     }
 }
 

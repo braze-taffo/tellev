@@ -30,9 +30,11 @@ internal class ChatSessionSummaryReader(
             runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull()
         }
         val hasHeader = header?.containsKey("user_name") == true
+        val chatMetadata = header?.get("chat_metadata") as? JsonObject
         val title = if (hasHeader) {
-            ((header["chat_metadata"] as? JsonObject)?.get("title") as? JsonPrimitive)?.content ?: id
+            (chatMetadata?.get("title") as? JsonPrimitive)?.content ?: id
         } else id
+        val tellevOrigin = (chatMetadata?.get(app.tellev.core.model.TELLEV_ORIGIN_KEY) as? JsonPrimitive)?.content.orEmpty()
         val characterName = (header?.get("character_name") as? JsonPrimitive)?.content.orEmpty()
         val lastTime = RandomAccessFile(path.toFile(), "r").use { file ->
             reverseLines(file).firstNotNullOfOrNull { line ->
@@ -74,6 +76,7 @@ internal class ChatSessionSummaryReader(
             fileSizeBytes = size,
             characterName = characterName,
             modifiedAtMillis = mtime,
+            tellevOrigin = tellevOrigin,
         )
     }
 

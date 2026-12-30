@@ -118,15 +118,23 @@ internal object ChatCompletionEvents {
     }
 
     /**
-     * The app-level tail reminder ([PromptBuildResult.tailPrompt], the WeChat time tag)
-     * as the last line before the reply. It goes in here, after every script ran: a
-     * depth entry was folded into the chat by presets that squash it. Ahead of a
-     * trailing assistant prefill, which the model goes on writing.
+     * The app-level tail reminder ([PromptBuildResult.tailPrompt], the WeChat time tag) as
+     * the last line before the reply, with the tail context ([PromptBuildResult
+     * .tailContextPrompt], the WeChat records under the tail-inject switch) in its own
+     * system message right ahead of it. They go in here, after every script ran: a depth
+     * entry was folded into the chat by presets that squash it. Ahead of a trailing
+     * assistant prefill, which the model goes on writing.
      */
     private fun PromptBuildResult.withTailPrompt(): PromptBuildResult {
-        val tail = tailPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: return this
+        val context = tailContextPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        val tail = tailPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        if (context == null && tail == null) return this
         val index = if (messages.lastOrNull()?.role == MessageRole.Assistant) messages.lastIndex else messages.size
-        return copy(messages = messages.take(index) + PromptMessage(MessageRole.System, content = tail) + messages.drop(index))
+        val inserted = buildList {
+            context?.let { add(PromptMessage(MessageRole.System, content = it)) }
+            tail?.let { add(PromptMessage(MessageRole.System, content = it)) }
+        }
+        return copy(messages = messages.take(index) + inserted + messages.drop(index))
     }
 
     // Kept for callers interested only in the outgoing prompt projection.

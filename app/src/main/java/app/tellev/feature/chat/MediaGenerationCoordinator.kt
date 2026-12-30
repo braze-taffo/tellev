@@ -34,7 +34,7 @@ import kotlinx.serialization.json.booleanOrNull
 
 /** Scans chat tags and hands provisional media to the matching finalized message. */
 internal class MediaGenerationCoordinator(
-    dataStore: StDataStore,
+    private val dataStore: StDataStore,
     providerRegistry: ProviderRegistry,
     secretStore: SecretStore,
     mediaStore: MediaGenerationStore,
@@ -136,6 +136,21 @@ internal class MediaGenerationCoordinator(
 
     suspend fun deleteMedia(records: List<MediaRecord>, pruneMedia: suspend (Set<String>) -> Unit) =
         sessions.deleteMedia(records, pruneMedia)
+
+    /** Fork API: drop the records and any generated files no longer referenced by gallery/story. */
+    fun deleteMedia(records: List<MediaRecord>) {
+        scope.launch {
+            sessions.deleteMedia(records) { unused ->
+                withContext(Dispatchers.IO) {
+                    for (relative in unused) {
+                        val name = relative.removePrefix("user/images/")
+                        if (!name.startsWith("mag-") || '/' in name || '\\' in name) continue
+                        runCatching { java.nio.file.Files.deleteIfExists(dataStore.layout.userImages.resolve(name)) }
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun detachLibraryRecords(records: List<MediaRecord>) = sessions.detach(records)
 

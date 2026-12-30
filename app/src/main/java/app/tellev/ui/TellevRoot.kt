@@ -101,8 +101,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.tellev.LocalTellevGraph
 import app.tellev.R
+import app.tellev.core.guide.GuideKind
 import app.tellev.core.prompt.worldInfoBudgetFor
-import app.tellev.core.wechat.WechatStoryBridge
 import app.tellev.feature.characters.CharacterDetailScreen
 import app.tellev.feature.characters.CharactersListScreen
 import app.tellev.feature.characters.CharactersViewModel
@@ -119,7 +119,6 @@ import app.tellev.feature.wechat.PhoneIncomingCall
 import app.tellev.feature.wechat.WechatScreen
 import app.tellev.feature.wechat.WechatViewModel
 import app.tellev.feature.wechat.WechatViewModelFactory
-import app.tellev.core.guide.GuideKind
 import app.tellev.feature.plugins.allowedHostRoute
 import app.tellev.feature.update.UpdateViewModel
 import app.tellev.feature.update.UpdateViewModelFactory
@@ -235,6 +234,7 @@ fun TellevRoot() {
             settingsStore = graph.wechatSettingsStore,
             store = graph.wechatStore,
             secretStore = graph.secretStore,
+            storyBridge = graph.wechatStoryBridge,
             // The phone's injection is counted in the story's world-book budget.
             storyWorldInfoBudget = { worldInfoBudgetFor(chatViewModel.uiState.value.selectedPreset?.maxContextTokens) },
             enabled = graph.wechatEnabledFlow,
@@ -246,6 +246,19 @@ fun TellevRoot() {
             ttsPlayer = graph.ttsPlayer,
         ),
     )
+
+    // 微信剧情分支窗口控制器：放在根层持有（不随微信覆盖层关闭销毁），退出到 app 里
+    // 生成仍在后台继续并把结果落盘；整页退出时统一释放。
+    // Snapshot 状态表：发现页红点 / 分支列表状态要观察控制器集合变化。
+    val storyBranchControllers = remember {
+        androidx.compose.runtime.mutableStateMapOf<String, app.tellev.feature.wechat.StoryBranchController>()
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            storyBranchControllers.values.forEach { runCatching { it.dispose() } }
+            storyBranchControllers.clear()
+        }
+    }
 
     val activityContext = LocalContext.current
     val packageInfo = remember(activityContext) {
@@ -323,10 +336,21 @@ fun TellevRoot() {
     ) {
         wechatViewModel?.bindTo(chatSession, chatState.selectedPersona)
     }
-    // Observe immutable message snapshots. Editing a middle floor or changing a swipe also
-    // changes what the selected sync service must see. The controller debounces streaming.
-    LaunchedEffect(chatSession?.id, chatSession?.messages, wechatViewModel) {
-        wechatViewModel?.onStoryChanged(chatSession)
+    if (wechatViewModel != null) {
+        // Floors added, regenerated or deleted in the story are read into the phone (debounced
+        // in the view model: the session changes on every streamed token).
+        LaunchedEffect(chatSession?.id, chatSession?.messages, wechatViewModel) {
+            wechatViewModel.onStoryChanged(chatSession)
+        }
+        // 手动设置 / AI 生成的时间要写回正文楼层（横幅的判定读楼层）：通道在这接线。
+        LaunchedEffect(chatViewModel, wechatViewModel) {
+            chatViewModel.onSessionDeleted = { wechatViewModel.deletePhone(it) }
+            wechatViewModel.storyFloorRewriter = { sessionId, messageId, content ->
+                chatViewModel.rewriteFloorText(sessionId, messageId, content)
+            }
+            // 微信相册里删正文媒体：让正文聊天页的内存媒体列表同步移除，不留旧图。
+            wechatViewModel.storyMediaDeleter = { records -> chatViewModel.deleteMediaRecords(records) }
+        }
     }
     LaunchedEffect(wechatPluginActive) {
         if (!wechatPluginActive && wechatOpen) {
@@ -581,6 +605,7 @@ fun TellevRoot() {
                         onOpenSettings = { navigateToTab(TellevTab.Settings.route) },
                         onOpenPlugins = { navigateToTab(TellevTab.Extensions.route) },
                         onOpenProviderSettings = { navController.navigate("settings/providers") },
+                        pendingInput = graph.wechatEncounterOpening,
                     )
                 }
             }
@@ -750,7 +775,6 @@ fun TellevRoot() {
                     },
                 )
             }
-
             for (path in listOf(TellevTab.Settings.route, "settings/imagegen", "settings/providers", "settings/tts")) {
                 appPage(path) {
                     ModulePage(Services.SETTINGS_UI, path, moduleStores, closeModule, moduleHostRoute, modulePluginPage) { owner ->
@@ -820,6 +844,19 @@ fun TellevRoot() {
                         wechatOpen = false
                         navigateToTab(TellevTab.Settings.route)
                     },
+                    // 偶遇 / 去现场的开场：关微信层、切到聊天 tab、预填正文输入框（ChatScreen 收流消费）。
+                    onStoryInput = { text ->
+                        wechatOpen = false
+                        graph.wechatEncounterOpening.value = text
+                        navigateToTab(TellevTab.Chat.route)
+                    },
+                    onAppendMainFloor = { sessionId, message ->
+                        chatViewModel.appendFloorToSession(sessionId, message)
+                    },
+                    onRemoveMainFloor = { sessionId, messageId ->
+                        chatViewModel.removeFloorFromSession(sessionId, messageId)
+                    },
+                    branchControllers = storyBranchControllers,
                 )
             }
         }
@@ -925,6 +962,7 @@ fun TellevRoot() {
             },
         )
     }
+
     }
 
     }

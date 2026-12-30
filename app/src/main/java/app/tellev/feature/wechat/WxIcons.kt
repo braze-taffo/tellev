@@ -4,7 +4,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.addPathNodes
@@ -48,6 +52,8 @@ class WxIconData(
     pathStrings: List<String>,
     private val translationX: Float = 0f,
     private val fillType: PathFillType = PathFillType.EvenOdd,
+    /** > 0 = 线框图标（按该宽度描边，不填充）；0 = 实心填充（WeUI 惯例）。 */
+    private val strokeWidth: Float = 0f,
 ) {
     private val paths: List<Path> = pathStrings.map { str ->
         Path().apply {
@@ -56,13 +62,20 @@ class WxIconData(
         }
     }
 
+    /** 描边样式（线框图标）或填充；构造期算好，绘制热路径不再新建对象。 */
+    private val style = if (strokeWidth > 0f) {
+        Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    } else {
+        Fill
+    }
+
     /** 在任意 DrawScope 里按 24×24 视口坐标画出图标（调用方先 scale 到目标尺寸）。 */
     fun draw(scope: DrawScope, color: Color) {
         paths.forEach { path ->
             if (translationX != 0f) {
-                scope.translate(translationX, 0f) { scope.drawPath(path, color) }
+                scope.translate(translationX, 0f) { scope.drawPath(path, color, style = style) }
             } else {
-                scope.drawPath(path, color)
+                scope.drawPath(path, color, style = style)
             }
         }
     }
@@ -305,6 +318,28 @@ val WxIcMeFilled: WxIconData by lazy { wxIcon("filled-me", "M2.5 20v-.685c0-.685
 
 val WxIcAdd: WxIconData by lazy { wxIcon("outlined-add", "M11.25 11.25V3.5h1.5v7.75h7.75v1.5h-7.75v7.75h-1.5v-7.75H3.5v-1.5h7.75z") }
 
+/*
+ * 地图 / 附近的人入口图标（发现页新入口，设计纪要 §15）：两张都是原创绘制，不取自 WeUI
+ * 素材。地图 = 折页地图剪影，两道折痕用 EvenOdd 挖空；附近 = 定位图钉（中心圆挖空）。
+ */
+val WxIcMap: WxIconData by lazy {
+    wxIcon(
+        "outlined-map",
+        "M2.5 6.4c0-.32.2-.6.5-.71L8.7 3.9c.15-.06.3-.06.45 0L14 5.8l5.7-2.1c.5-.18 1 .19 1 .72v12.4" +
+            "c0 .32-.2.6-.5.71L14.4 19.9c-.15.06-.3.06-.45 0L9.6 18.1l-5.7 2.1c-.5.18-1-.19-1-.72V6.4z",
+        "M8.4 5.3h1.2v12.6H8.4z",
+        "M14.4 7.3h1.2v12.6h-1.2z",
+    )
+}
+
+val WxIcNearby: WxIconData by lazy {
+    wxIcon(
+        "outlined-nearby",
+        "M12 2.8a5.9 5.9 0 015.9 5.9c0 4.3-4.6 8.6-5.5 12.1a.5.5 0 01-.8 0C10.7 17.3 6.1 13 6.1 8.7A5.9 5.9 0 0112 2.8z",
+        "M12 11.2a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
+    )
+}
+
 val WxIcMore: WxIconData by lazy { wxIcon("outlined-more", "M6.75 12a1.75 1.75 0 11-3.5 0 1.75 1.75 0 013.5 0zM12 10.25a1.75 1.75 0 110 3.5 1.75 1.75 0 010-3.5zm7 0a1.75 1.75 0 110 3.5 1.75 1.75 0 010-3.5z") }
 
 val WxIcSearch: WxIconData by lazy { wxIcon("outlined-search", "M16.31 15.561l4.114 4.115-.848.848-4.123-4.123a7 7 0 11.857-.84zM16.8 11a5.8 5.8 0 10-11.6 0 5.8 5.8 0 0011.6 0z") }
@@ -332,6 +367,8 @@ val WxIcSticker: WxIconData by lazy { wxIcon("outlined-sticker", "M12 22C6.477 2
 val WxIcAddFriends: WxIconData by lazy { wxIcon("outlined-add-friends", "M7.832 12.35C7.096 11.478 6.5 9.85 6.5 8.71V7a4 4 0 018 0v1.71c0 1.14-.6 2.773-1.332 3.642l-.361.428c-.59.699-.406 1.588.419 1.99l5.66 2.762c.615.3 1.114 1.093 1.114 1.783v.687a1 1 0 01-1.001.998H2a.998.998 0 01-1-.998v-.687c0-.685.498-1.483 1.114-1.784l5.66-2.762c.821-.4 1.012-1.288.42-1.99l-.362-.429zM2.2 19.8h16.6v-.485c0-.229-.235-.605-.44-.705l-5.66-2.76c-1.527-.745-1.904-2.546-.81-3.843l.36-.428c.552-.654 1.05-2.014 1.05-2.868V7c0-1.545-1.254-2.8-2.8-2.8A2.803 2.803 0 007.7 7v1.71c0 .856.496 2.21 1.05 2.866l.36.429c1.097 1.299.715 3.099-.81 3.843L2.64 18.61c-.203.099-.44.479-.44.705v.485zm16.7-8.9V8h1.2v2.9H23v1.2h-2.9V15h-1.2v-2.9H16v-1.2h2.9z") }
 
 val WxIcGroup: WxIconData by lazy { wxIcon("outlined-group-detail", "M2.2 19.8h16.6v-.485c0-.229-.235-.605-.44-.705l-5.66-2.76c-1.527-.745-1.904-2.546-.81-3.843l.36-.428c.552-.654 1.05-2.014 1.05-2.868V7c0-1.545-1.254-2.8-2.8-2.8A2.803 2.803 0 007.7 7v1.71c0 .856.496 2.21 1.05 2.866l.36.429c1.097 1.299.715 3.099-.81 3.843L2.64 18.61c-.203.099-.44.479-.44.705v.485zM13.496 4.35A3.38 3.38 0 0115 4c1.86 0 3.368 1.494 3.368 3.334v1.424c0 .95-.504 2.311-1.121 3.035l-.305.357c-.496.582-.341 1.324.353 1.659l4.767 2.3c.518.25.938.912.938 1.487v.572a.84.84 0 01-.843.832h-2.19c.022.106.033.212.033.315v.687a1 1 0 01-1.001.998H2a.998.998 0 01-1-.998v-.687c0-.685.498-1.483 1.114-1.784l5.66-2.762c.821-.4 1.012-1.288.42-1.99l-.362-.429C7.096 11.478 6.5 9.85 6.5 8.71V7c0-2.21 1.795-4 4-4a3.99 3.99 0 012.996 1.35zm.657 1.02A3.98 3.98 0 0114.5 7v1.71c0 1.14-.6 2.773-1.332 3.642l-.361.428c-.59.699-.406 1.588.419 1.99l5.66 2.762c.137.067.27.158.39.268H21.8v-.204c0-.111-.154-.354-.26-.406l-4.766-2.3c-1.401-.677-1.752-2.336-.745-3.518l.305-.358c.433-.508.834-1.593.834-2.256V7.334C17.168 6.159 16.2 5.2 15 5.2c-.3 0-.587.06-.847.17z") }
+
+val WxIcTag: WxIconData by lazy { wxIcon("outlined-tag", "M3.207 14.207a1 1 0 010-1.414l9.5-9.5A1 1 0 0113.414 3H20a1 1 0 011 1v6.586a1 1 0 01-.293.707l-9.5 9.5a1 1 0 01-1.414 0l-6.586-6.586zM19.8 10.503V4.2h-6.303l-9.3 9.3 6.303 6.303 9.3-9.3zM16 9.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3z") }
 
 val WxIcSetting: WxIconData by lazy { wxIcon("outlined-setting", "M12.563 3.2h-1.126l-.645 2.578-.647.2a6.253 6.253 0 00-1.091.452l-.599.317-2.28-1.368-.796.797 1.368 2.28-.317.598a6.253 6.253 0 00-.453 1.091l-.199.647-2.578.645v1.126l2.578.645.2.647c.115.378.267.743.452 1.091l.317.599-1.368 2.28.797.796 2.28-1.368.598.317c.348.185.713.337 1.091.453l.647.199.645 2.578h1.126l.645-2.578.647-.2a6.253 6.253 0 001.091-.452l.599-.317 2.28 1.368.796-.797-1.368-2.28.317-.598c.185-.348.337-.713.453-1.091l.199-.647 2.578-.645v-1.126l-2.578-.645-.2-.647a6.253 6.253 0 00-.452-1.091l-.317-.599 1.368-2.28-.797-.796-2.28 1.368-.598-.317a6.253 6.253 0 00-1.091-.453l-.647-.199-.645-2.578zm2.945 2.17l1.833-1.1a1 1 0 011.221.15l1.018 1.018a1 1 0 01.15 1.221l-1.1 1.833c.22.412.4.847.54 1.3l2.073.519a1 1 0 01.757.97v1.438a1 1 0 01-.757.97l-2.073.519c-.14.453-.32.888-.54 1.3l1.1 1.833a1 1 0 01-.15 1.221l-1.018 1.018a1 1 0 01-1.221.15l-1.833-1.1c-.412.22-.847.4-1.3.54l-.519 2.073a1 1 0 01-.97.757h-1.438a1 1 0 01-.97-.757l-.519-2.073a7.453 7.453 0 01-1.3-.54l-1.833 1.1a1 1 0 01-1.221-.15L4.42 18.562a1 1 0 01-.15-1.221l1.1-1.833a7.453 7.453 0 01-.54-1.3l-2.073-.519A1 1 0 012 12.72v-1.438a1 1 0 01.757-.97l2.073-.519c.14-.453.32-.888.54-1.3L4.27 6.66a1 1 0 01.15-1.221L5.438 4.42a1 1 0 011.221-.15l1.833 1.1c.412-.22.847-.4 1.3-.54l.519-2.073A1 1 0 0111.28 2h1.438a1 1 0 01.97.757l.519 2.073c.453.14.888.32 1.3.54zM12 14.8a2.8 2.8 0 100-5.6 2.8 2.8 0 000 5.6zm0 1.2a4 4 0 110-8 4 4 0 010 8z") }
 
@@ -368,6 +405,10 @@ val WxIcComment: WxIconData by lazy { wxIcon("filled-comment", "M11 19l-2.293 2.
 val WxIcCamera: WxIconData by lazy { wxIcon("outlined-camera", "M14.358 5.2H9.642l-2 3H3.2v10.6h17.6V8.2h-4.442l-2-3zm.374-1.2a.5.5 0 01.416.223L17 7h4a1 1 0 011 1v11a1 1 0 01-1 1H3a1 1 0 01-1-1V8a1 1 0 011-1h4l1.852-2.777A.5.5 0 019.268 4h5.464zM12 15.8a2.8 2.8 0 100-5.6 2.8 2.8 0 000 5.6zm0 1.2a4 4 0 110-8 4 4 0 010 8z") }
 
 val WxIcRefresh: WxIconData by lazy { wxIcon("outlined-refresh", "M11.577 5.211a7.8 7.8 0 105.938 2.274l.849-.849a9 9 0 11-7.195-2.598l-1.19-1.19.85-.848 2.474 2.475a.5.5 0 010 .707l-.495.495-1.98 1.98-.848-.849 1.597-1.597z") }
+
+val WxIcDelete: WxIconData by lazy { wxIcon("outlined-delete", "M6.774 6.4l.812 13.648a.8.8 0 00.798.752h7.232a.8.8 0 00.798-.752L17.226 6.4H6.774zm11.655 0l-.817 13.719A2 2 0 0115.616 22H8.384a2 2 0 01-1.996-1.881L5.571 6.4H3.5v-.7a.5.5 0 01.5-.5h16a.5.5 0 01.5.5v.7h-2.071zM14 3a.5.5 0 01.5.5v.7h-5v-.7A.5.5 0 0110 3h4zM9.5 9h1.2l.5 9H10l-.5-9zm3.8 0h1.2l-.5 9h-1.2l.5-9z") }
+
+val WxIcPencil: WxIconData by lazy { wxIcon("outlined-pencil", "M14 3v1.2H4.2v15.6h15.6V10H21v10a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1h10zm5.86-.254a.499.499 0 01.706 0l.706.705a.499.499 0 010 .706l-9.51 9.51-2.317 1.295a.3.3 0 01-.406-.41l1.312-2.296 9.51-9.51z") }
 
 val WxIcLocation: WxIconData by lazy { wxIcon("outlined-location", "M12.065 21.243a.25.25 0 00-.006-.005l.006.005zm.182-.274a29.224 29.224 0 003.183-3.392c2.04-2.563 3.281-5.09 3.365-7.337a6.8 6.8 0 10-13.591 0c.085 2.247 1.327 4.774 3.366 7.337a29.224 29.224 0 003.183 3.392c.11.1.194.172.247.218.053-.046.137-.119.247-.218zm-.985 1.165S4 16.018 4 10a8 8 0 1116 0c0 6.018-7.262 12.134-7.262 12.134-.404.372-1.069.368-1.476 0zM12 12.8a2.8 2.8 0 100-5.6 2.8 2.8 0 000 5.6zm0 1.2a4 4 0 110-8 4 4 0 010 8z") }
 
@@ -475,5 +516,3 @@ private fun wxIcon(
     translationX: Float = 0f,
     fillType: PathFillType = PathFillType.EvenOdd,
 ): WxIconData = WxIconData(source, paths.toList(), translationX, fillType)
-val WxIcDelete: WxIconData by lazy { wxIcon("outlined-delete", "M6.774 6.4l.812 13.648a.8.8 0 00.798.752h7.232a.8.8 0 00.798-.752L17.226 6.4H6.774zm11.655 0l-.817 13.719A2 2 0 0115.616 22H8.384a2 2 0 01-1.996-1.881L5.571 6.4H3.5v-.7a.5.5 0 01.5-.5h16a.5.5 0 01.5.5v.7h-2.071zM14 3a.5.5 0 01.5.5v.7h-5v-.7A.5.5 0 0110 3h4zM9.5 9h1.2l.5 9H10l-.5-9zm3.8 0h1.2l-.5 9h-1.2l.5-9z") }
-val WxIcPencil: WxIconData by lazy { wxIcon("outlined-pencil", "M14 3v1.2H4.2v15.6h15.6V10H21v10a1 1 0 01-1 1H4a1 1 0 01-1-1V4a1 1 0 011-1h10zm5.86-.254a.499.499 0 01.706 0l.706.705a.499.499 0 010 .706l-9.51 9.51-2.317 1.295a.3.3 0 01-.406-.41l1.312-2.296 9.51-9.51z") }

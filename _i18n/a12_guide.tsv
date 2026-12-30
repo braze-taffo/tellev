@@ -12,9 +12,9 @@ setabout_guide_update	更新内容指引
 setabout_guide_onboarding	新手引导
 setabout_run_log	运行日志
 runlog_title	运行日志（最近 %1$d 条）
-runlog_hint	显示模型、ComfyUI 和 TTS 的状态、耗时及用量。重启后保留最近 50 条脱敏摘要。
+runlog_hint	记录模型 API、ComfyUI 与 TTS 请求的状态码、地址与响应体，用于排查报错；最近 50 条保存在本地，重启后仍可查看；点条目可展开输入输出。
 runlog_detail_switch	记录请求与回复内容
-runlog_detail_hint	开启后，最近 30 次请求和回复的内容（含聊天记录）仅保留在内存中。关闭或重启后清空。
+runlog_detail_hint	开启后完整保留发给模型的内容（含聊天记录）与回复，随日志保存在本地，保留最近 50 次。
 runlog_copy_input	复制输入
 runlog_copy_output	复制输出
 runlog_input	发送内容

@@ -58,6 +58,12 @@ import app.tellev.core.wechat.WX_GENDER_FEMALE
 import app.tellev.core.wechat.WX_GENDER_MALE
 import app.tellev.core.wechat.WX_GENDER_UNKNOWN
 import app.tellev.core.wechat.WechatData
+import app.tellev.core.wechat.WechatGreetingOps
+import app.tellev.core.wechat.WechatRoutine
+import app.tellev.feature.wechat.nearby.NearbyMoodChip
+import app.tellev.feature.wechat.nearby.NearbyTag
+import app.tellev.feature.wechat.nearby.WxNearbyTagFlow
+import app.tellev.feature.wechat.nearby.wxNearbyTagState
 import app.tellev.core.wechat.overall
 import app.tellev.core.wechat.WxContact
 import app.tellev.feature.tts.TtsEmotionSlider
@@ -90,6 +96,8 @@ internal fun WechatContactProfilePage(
     onOpenChat: (String) -> Unit,
     /** 攻略进度页（屏幕级推入层，盖在本页上）。 */
     onOpenRelationship: (String) -> Unit,
+    /** 「TA 的朋友圈」（V2 §7.3 / §13.5：放在攻略进度旁边，屏幕级推入层）。 */
+    onOpenMoments: (String) -> Unit = {},
     /** 盖在本页上的层（攻略页）开着时为 false：back 让给它们，不然会被本页的 BackHandler 抢走。 */
     backEnabled: Boolean = true,
 ) {
@@ -102,12 +110,26 @@ internal fun WechatContactProfilePage(
     // （重新生成 / 批量出图落档后，头像路径等字段以落档为准）。
     val initial = remember(contactId) { stored ?: WxContact(id = contactId, nickname = "") }
     val latest = stored ?: initial
+    val linkedPerson = WechatGreetingOps.linkedNearbyPerson(data, latest)
+    val linkedProfile = linkedPerson?.profile
+    // 状态标签（2026-12-28 单源）：与附近卡片 / 档案面板同一套 wxNearbyTagState。
+    val contactTags = linkedPerson?.let { wxNearbyTagState(data, it) }
+    // 统一档案（2026-12-24）：转正者读附近档案；AI 生成 / 世界书联系人的档案挂在联系人自己身上，
+    // 资料页一并只读展示（隐藏层折叠，点开可看）。旧档 / 手动添加的空档案不显示这一区。
+    val ownProfile = latest.profile.takeIf { it.hasContent() }
+    val archiveProfile = linkedProfile ?: ownProfile
+    /** 档案区展示的是附近档案（转正者）还是联系人自带档案；自带档案的关系 / 背景由上面的编辑框负责。 */
+    val archiveIsLinked = linkedProfile != null
+    // 详细档案的隐藏层默认折叠。
+    var archiveHiddenExpanded by rememberSaveable(contactId) { mutableStateOf(false) }
     val relationship = data.relationships[contactId]
 
     var nickname by remember(contactId) { mutableStateOf(initial.nickname) }
     var remark by remember(contactId) { mutableStateOf(initial.remark) }
-    var relation by remember(contactId) { mutableStateOf(initial.relation) }
-    var persona by remember(contactId) { mutableStateOf(initial.persona) }
+    // 统一档案：关系 / 人设编辑框读写 profile.relationToMe / profile.bio；旧档联系人的
+    // relation / persona 文本回落显示（编辑后写进档案，旧字段同步保留）。
+    var relation by remember(contactId) { mutableStateOf(initial.profile.relationToMe.ifBlank { initial.relation }) }
+    var persona by remember(contactId) { mutableStateOf(initial.profile.bio.ifBlank { initial.persona }) }
     var gender by remember(contactId) { mutableStateOf(initial.gender) }
     var avatarPath by remember(contactId) { mutableStateOf(initial.avatarPath) }
     var avatarPrompt by remember(contactId) { mutableStateOf(initial.avatarPrompt) }
@@ -147,9 +169,15 @@ internal fun WechatContactProfilePage(
     fun draft(base: WxContact) = base.copy(
         nickname = nickname.trim(),
         remark = remark.trim(),
-        relation = relation.trim(),
-        persona = persona.trim(),
-        gender = gender,
+        // 有详细档案的联系人（转正者）：关系 / 人设 / 性别展示走链接档案，不在这里改（保留存档原值）。
+        // 其余联系人：编辑框写进自带档案的 relationToMe / bio，旧字段同步（兼容直读方）。
+        relation = if (linkedProfile != null) base.relation else relation.trim(),
+        persona = if (linkedProfile != null) base.persona else persona.trim(),
+        profile = if (linkedProfile != null) base.profile else base.profile.copy(
+            relationToMe = relation.trim(),
+            bio = persona.trim(),
+        ),
+        gender = if (linkedProfile != null) base.gender else gender,
         avatarPath = avatarPath,
         avatarOriginalPath = originalPath,
         avatarPrompt = avatarPrompt.trim(),
@@ -166,10 +194,14 @@ internal fun WechatContactProfilePage(
     // 不一样，或者选图 / 裁剪换了头像（选图不即时落档，AI 生成的落了——所以头像路径以存档
     // 最新值为底比）。昵称为空没有可保存的。
     val dirty = nickname.trim() != initial.nickname || remark.trim() != initial.remark ||
-        relation.trim() != initial.relation || persona.trim() != initial.persona ||
+        relation.trim() != initial.profile.relationToMe.ifBlank { initial.relation } ||
+        persona.trim() != initial.profile.bio.ifBlank { initial.persona } ||
         gender != initial.gender || avatarPrompt.trim() != initial.avatarPrompt ||
         avatarPath != latest.avatarPath || originalPath != latest.avatarOriginalPath ||
-        ttsVoice != initial.ttsVoice || ttsPreviewText.trim() != initial.ttsPreviewText ||
+        ttsVoice != initial.ttsVoice ||
+        // 试听文本输入框预填默认文本（存档为空时），dirty 也按同一基线比——直接比存档原值
+        // 会把「预填的默认文本」误判成改动，一进页面保存按钮就出来（2026-12-24 实测）。
+        ttsPreviewText.trim() != initial.ttsPreviewText.ifBlank { defaultPreviewText }.trim() ||
         ttsCfg != initial.ttsCfg || ttsTimesteps != initial.ttsTimesteps ||
         ttsEmotion != initial.ttsEmotion || ttsFavoriteVoices != initial.ttsFavoriteVoices ||
         ttsAutoGenerate != initial.ttsAutoGenerate ||
@@ -183,7 +215,11 @@ internal fun WechatContactProfilePage(
     // 绝不漏到底下的聊天窗口把它关了。
     BackHandler(enabled = backEnabled) { requestBack() }
 
+    // 头像兜底（V5 §4.5）：联系人头像空时读关联附近档案的（陌生人出图回写前的展示口径）。
+    val linkedAvatarPath = linkedPerson?.avatarPath?.takeIf { it.isNotBlank() }
     val avatarFile = avatarPath.takeIf { it.isNotBlank() }?.let {
+        java.io.File(graph.dataStore.layout.root.toFile(), it).takeIf { f -> f.isFile }
+    } ?: linkedAvatarPath?.let {
         java.io.File(graph.dataStore.layout.root.toFile(), it).takeIf { f -> f.isFile }
     } ?: rememberWxAvatarFile(initial)
     // AI 头像的原图还在：点头像直接进裁剪框重新裁，不用重新选图。
@@ -602,10 +638,28 @@ internal fun WechatContactProfilePage(
                                 .padding(vertical = 4.dp),
                         )
                     }
+                    // 头像下方的状态标签（2026-12-28）：世界书 / 新回复 N / 保留 / 新朋友圈 +N。
+                    // 好友标签在本页冗余，新招呼 / 待回复 / 聊过归联系人流程，不在这里重复。
+                    contactTags?.let { tags ->
+                        if (tags.worldBook || tags.newReplyCount > 0 || tags.keep || tags.newPosts > 0) {
+                            Spacer(Modifier.height(10.dp))
+                            WxNearbyTagFlow(
+                                tags.copy(
+                                    promoted = false,
+                                    newGreetingCount = 0,
+                                    awaitingReply = false,
+                                    hasReplied = false,
+                                ),
+                                onRemoveKeep = linkedPerson?.let { person ->
+                                    { viewModel.nearbyModule.dismissKeepTag(person.id) }
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
-            // ── 攻略进度（放在头像下面：自带「攻略进度」四个字，不再加节标题） ──
+            // ── 攻略进度 + TA 的朋友圈（放在头像下面：攻略进度自带「攻略进度」四个字，不加节标题） ──
             if (!isNew) {
                 WxCellsGroup {
                     Row(
@@ -635,6 +689,78 @@ internal fun WechatContactProfilePage(
                             modifier = Modifier.size(width = 12.dp, height = 24.dp),
                         )
                     }
+                    // TA 的朋友圈（V2 §13.5：完整互动，与主朋友圈一致）。
+                    ProfileDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenMoments(contactId) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        WxIconChip(WxIcCamera, Wx.brand, size = 24.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            stringResource(R.string.wx_profile_entry_moments),
+                            fontSize = 15.sp,
+                            color = Wx.fg0,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // 新朋友圈红点 + 条数（2026-12-28：与档案面板同口径，changeMark.newPosts）。
+                        val newPosts = linkedPerson?.changeMark?.newPosts ?: 0
+                        if (newPosts > 0) {
+                            NearbyTag(
+                                text = stringResource(R.string.wx_nearby_new_moments, newPosts),
+                                color = Wx.moments,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = Wx.fg2,
+                            modifier = Modifier.size(width = 12.dp, height = 24.dp),
+                        )
+                    }
+                }
+            }
+
+            // ── TA 的近况（2026-12-28）：有动态档案的联系人才显示，实时读存档、不进保存草稿。──
+            if (linkedPerson != null && !isNew) {
+                val effective = WechatRoutine.effectiveNearby(data, linkedPerson, data.nowMillis)
+                // 显示兜底（2026-12-28）：档案没地点时，联系人的位置链（contactDefaults）兜底。
+                val dynamicPlace = WechatRoutine.displayNearbyPlaceName(data, linkedPerson, data.nowMillis)
+                val shownPlace = data.map?.places?.firstOrNull { it.name == dynamicPlace }?.displayName
+                    ?: dynamicPlace
+                val dynamicStatus = effective?.second ?: linkedPerson.statusText
+                val hasDynamic = linkedPerson.mood?.mood?.isNotBlank() == true ||
+                    dynamicStatus.isNotBlank() || shownPlace.isNotBlank() || linkedPerson.recentNotes.isNotEmpty()
+                if (hasDynamic) {
+                    WxSectionTitle(stringResource(R.string.wx_person_dynamic_title))
+                    WxCellsGroup {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            linkedPerson.mood?.takeIf { it.mood.isNotBlank() }?.let { mood ->
+                                NearbyMoodChip(mood = mood.mood, reason = mood.reason)
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            if (shownPlace.isNotBlank()) {
+                                ProfileReadRow(stringResource(R.string.wx_activity_place_label), shownPlace)
+                            }
+                            if (dynamicStatus.isNotBlank()) {
+                                ProfileReadRow(stringResource(R.string.wx_person_field_status), dynamicStatus)
+                            }
+                            if (linkedPerson.recentNotes.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.wx_person_field_notes),
+                                    fontSize = 13.sp,
+                                    color = Wx.fg2,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                                linkedPerson.recentNotes.take(3).forEach { note ->
+                                    Text("· $note", fontSize = 14.sp, lineHeight = 20.sp, color = Wx.fg0)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -653,25 +779,112 @@ internal fun WechatContactProfilePage(
                     ProfileDivider()
                     ContactVoiceSettings()
                 }
-                ProfileDivider()
-                ProfileFieldRow(stringResource(R.string.wx_field_relation), hint = stringResource(R.string.wx_field_relation_hint)) {
-                    WxTextField(relation, { relation = it }, singleLine = true)
-                }
-                ProfileDivider()
-                ProfileFieldRow(stringResource(R.string.wx_field_gender)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        genders.forEach { (value, label) ->
-                            RadioButton(selected = gender == value, onClick = { gender = value })
-                            Text(label, fontSize = 14.sp, color = Wx.fg0)
+                if (linkedProfile == null) {
+                    ProfileDivider()
+                    ProfileFieldRow(stringResource(R.string.wx_field_relation), hint = stringResource(R.string.wx_field_relation_hint)) {
+                        WxTextField(relation, { relation = it }, singleLine = true)
+                    }
+                    ProfileDivider()
+                    ProfileFieldRow(stringResource(R.string.wx_field_gender)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            genders.forEach { (value, label) ->
+                                RadioButton(selected = gender == value, onClick = { gender = value })
+                                Text(label, fontSize = 14.sp, color = Wx.fg0)
+                            }
                         }
                     }
+                    ProfileDivider()
+                    ProfileFieldBlock(
+                        label = stringResource(R.string.wx_field_persona),
+                        hint = stringResource(R.string.wx_field_persona_hint),
+                    ) {
+                        WxTextField(persona, { persona = it }, minLines = 3, maxLines = 8)
+                    }
                 }
-                ProfileDivider()
-                ProfileFieldBlock(
-                    label = stringResource(R.string.wx_field_persona),
-                    hint = stringResource(R.string.wx_field_persona_hint),
-                ) {
-                    WxTextField(persona, { persona = it }, minLines = 3, maxLines = 8)
+            }
+
+            // ── 详细档案（统一档案，只读）：转正者读附近档案，AI 生成 / 世界书联系人读自带档案。 ──
+            // 自带档案的「与我的关系 / 背景」由上面的编辑框负责，不在这里重复；隐藏层默认折叠，
+            // 点标题展开——联系人已经是好友，不做陌生人的隐藏门槛。
+            if (archiveProfile != null) {
+                val profile = archiveProfile
+                WxSectionTitle(stringResource(R.string.wx_person_profile_title))
+                WxCellsGroup {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_signature), profile.signature)
+                        WxProfileFieldRow(
+                            stringResource(R.string.wx_person_field_age),
+                            if (profile.age > 0) {
+                                stringResource(R.string.wx_person_age_value, profile.age)
+                            } else {
+                                profile.ageBand
+                            },
+                        )
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_identity), profile.identity)
+                        if (archiveIsLinked) WxProfileFieldRow(stringResource(R.string.wx_person_field_relation_to_me), profile.relationToMe)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_appearance), profile.appearance)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_figure), profile.figure)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_speech), profile.speechStyle)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_catchphrase), profile.catchphrase)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_addressing), profile.addressing)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_reply_rhythm), profile.replyRhythm)
+                        WxProfileFieldRow(stringResource(R.string.wx_person_field_text_habit), profile.textHabit)
+                    }
+                }
+                val hidden = profile.hidden
+                val hasHidden = listOf(
+                    hidden.jobReal, hidden.economy, hidden.hobbies, hidden.loveStatus,
+                    hidden.schedule, hidden.socialClass, hidden.intentDetail, hidden.secret, hidden.weakness,
+                    profile.personality, profile.relations,
+                    if (archiveIsLinked) profile.bio else "",
+                ).any { it.isNotBlank() }
+                if (hasHidden) {
+                    WxCellsGroup {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { archiveHiddenExpanded = !archiveHiddenExpanded }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.wx_person_hidden_title),
+                                fontSize = 14.sp,
+                                color = Wx.fg0,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                stringResource(
+                                    if (archiveHiddenExpanded) R.string.wx_profile_hidden_collapse
+                                    else R.string.wx_profile_hidden_expand
+                                ),
+                                fontSize = 13.sp,
+                                color = Wx.fg2,
+                            )
+                        }
+                        if (archiveHiddenExpanded) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp)) {
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_job_real), hidden.jobReal)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_economy), hidden.economy)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_hobbies), hidden.hobbies)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_love_status), hidden.loveStatus)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_schedule), hidden.schedule)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_social_class), hidden.socialClass)
+                                WxProfileFieldRow(
+                                    stringResource(R.string.wx_person_field_intent),
+                                    hidden.intentDetail.ifBlank {
+                                        if (hidden.intent == app.tellev.core.wechat.WX_INTENT_CHAT) "" else hidden.intent
+                                    },
+                                )
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_secret), hidden.secret)
+                                // 弱点（2026-12-28 用户拍板）：档案隐藏层也展示。
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_weakness), hidden.weakness)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_personality), profile.personality)
+                                WxProfileFieldRow(stringResource(R.string.wx_person_field_relations), profile.relations)
+                                if (archiveIsLinked) WxProfileFieldRow(stringResource(R.string.wx_person_field_bio), profile.bio)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -755,6 +968,16 @@ private fun ProfileDivider() {
             .height(1.dp)
             .background(Wx.line),
     )
+}
+
+/** 只读展示行（TA 的近况组用）：左侧标签固定宽度，右侧值自动换行。 */
+@Composable
+private fun ProfileReadRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+        Text(label, fontSize = 14.sp, color = Wx.fg2, modifier = Modifier.width(68.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(value, fontSize = 14.sp, lineHeight = 20.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+    }
 }
 
 /**

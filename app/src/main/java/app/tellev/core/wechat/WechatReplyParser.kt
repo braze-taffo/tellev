@@ -2,6 +2,15 @@ package app.tellev.core.wechat
 
 import app.tellev.core.media.MediaTagScanner
 import app.tellev.core.model.MessageReasoning
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Calendar
 
 /**
@@ -82,7 +91,7 @@ object WechatReplyParser {
 
     /** Leading timestamp prefix inside brackets: `[HH:mm]`, `[MM-dd HH:mm]` or `[yyyy-MM-dd HH:mm]`. */
     private val TIME_BRACKETED =
-        Regex("""^\[(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})-(\d{1,2}))?\s*(\d{1,2}):(\d{2})\]\s*""")
+        Regex("""^\[(?:(\d{1,4})-(\d{1,2})-(\d{1,2})|(\d{1,2})-(\d{1,2}))?\s*(\d{1,2}):(\d{2})\]\s*""")
 
     /** The same stamps without the brackets the prompt asks for (models drop them at times). */
     private val TIME_BARE_DATED = Regex("""^(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})\s+""")
@@ -105,11 +114,18 @@ object WechatReplyParser {
     /** A block tag standing alone on a line (`<wechat …>`, `</wechat>`, `<moments>`, `<topics>`). */
     private val BARE_BLOCK_TAG = Regex("""^</?\s*(?:wechat|moments|topics)\b[^<>]*>$""", RegexOption.IGNORE_CASE)
 
+    /**
+     * 任意独占一行的包裹标签（`<game>` / `</game>` / `<location>` …）：包装结构，永远不是气泡。
+     * 兜底路径（没找到 `<wechat>` 块、整段当消息体）下，这类行以前会漏成「?」匿名气泡
+     * （2026-12-26 实炸：think 里的行内引用让位置块剥穿整段回复）。
+     */
+    private val STANDALONE_TAG_LINE = Regex("""^</?[A-Za-z][\w:-]*(?:\s[^<>]*)?>$""")
+
     /** One `name="value"` attribute of the opening tag (straight or curly quotes). */
     private val BLOCK_ATTR = Regex("""(\w+)\s*=\s*["“]([^"”]*)["”]""")
 
     /** The block's `date="yyyy-mm-dd"`. */
-    private val BLOCK_DATE = Regex("""(\d{4})-(\d{1,2})-(\d{1,2})""")
+    private val BLOCK_DATE = Regex("""(\d{1,4})-(\d{1,2})-(\d{1,2})""")
 
     /**
      * Message type tag in front of the sender: `[文本]江棠: 在吗`. English image/video tags are
@@ -426,6 +442,8 @@ object WechatReplyParser {
         val time: ParsedTime?,
         /** The pictures / videos written in the body, then those of the older `images="a|b"` attribute. */
         val media: List<ParsedMedia>,
+        /** 朋友圈「定位」（发帖协议可选 `location="…"` 属性）；null = 没带。 */
+        val location: String? = null,
     )
 
     /** One `<like post="4" by="…"/>` line; [post] is the referenced post's number as written. */
@@ -465,7 +483,7 @@ object WechatReplyParser {
     private fun momentTime(raw: String?): ParsedTime? {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return null
-        val dated = Regex("""(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[ T]+(\d{1,2}):(\d{2})""").find(text)
+        val dated = Regex("""(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,2})[ T]+(\d{1,2}):(\d{2})""").find(text)
         if (dated != null) {
             return parsedTime(
                 dated.groupValues[1].toInt(), dated.groupValues[2].toInt(), dated.groupValues[3].toInt(),
@@ -505,6 +523,7 @@ object WechatReplyParser {
                 posts += ParsedMomentPost(
                     attrs["id"].orEmpty().trim().removePrefix("#"),
                     author, text, momentTime(attrs["time"]), media + older,
+                    attrs["location"]?.trim()?.takeIf { it.isNotEmpty() },
                 )
             }
             for (like in MOMENT_LIKE.findAll(body)) {
@@ -546,9 +565,46 @@ object WechatReplyParser {
         // cut. From that tag to the end is the block; read line by line instead, the tag
         // itself would become a message with no sender.
         WECHAT_OPEN.find(withoutThink)?.let { open ->
-            return toReplyBlock(open.groupValues[1], withoutThink.substring(open.range.last + 1).trim())
+            return toReplyBlock(open.groupValues[1], unwrapJsonShell(withoutThink.substring(open.range.last + 1).trim()))
         }
-        return ReplyBlock(withoutThink.trim(), null, null, null)
+        return ReplyBlock(unwrapJsonShell(withoutThink).trim(), null, null, null)
+    }
+
+    /** JSON 壳解析（模型自己打包的回复对象；宽松模式容忍尾逗号 / 未加引号的键）。 */
+    private val shellJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /** JSON 壳里当正文的字段名（按优先级）；都没有就不是壳，原样返回。 */
+    private val SHELL_BODY_KEYS = listOf("reply", "text", "content", "message")
+
+    /**
+     * 剥模型自己套的 JSON 壳（2026-12-25）。同会话的模块任务教过「只输出 JSON」，模型偶尔把
+     * 一轮聊天回复也打包成 `{"reply": "[21:31] [文本]江棠: …", "decision": "[好友申请]同意：…",
+     * "impression": "[印象]…"}`——不剥的话 `"reply"` 会被当成发送人名、整行原文进气泡。
+     * 正文（可带 ``` 围栏）是 JSON 对象且含字符串 [SHELL_BODY_KEYS] 之一时，还原成行协议：
+     * 正文字段排第一，其余字符串字段（decision / impression …）各占一行跟在后面，交给
+     * 裁决器 / 印象解析照常消费；不是这种形态一律原样返回。
+     */
+    fun unwrapJsonShell(text: String): String {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("```")) return text
+        val body = if (trimmed.startsWith("```")) {
+            trimmed.substringAfter('\n').substringBeforeLast("```").trim()
+        } else {
+            trimmed
+        }
+        if (!body.startsWith("{")) return text
+        val obj = runCatching { shellJson.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return text
+        fun string(key: String): String? = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val bodyKey = SHELL_BODY_KEYS.firstOrNull { string(it)?.isNotBlank() == true } ?: return text
+        return buildString {
+            append(string(bodyKey)!!.trim())
+            for ((key, value) in obj) {
+                if (key == bodyKey) continue
+                val line = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: continue
+                if (line.isEmpty()) continue
+                append('\n').append(line)
+            }
+        }
     }
 
     /** Every `<wechat>` block of a text, in order (a story floor may talk to several windows). */
@@ -583,7 +639,7 @@ object WechatReplyParser {
     }
 
     private fun toReplyBlock(match: MatchResult): ReplyBlock =
-        toReplyBlock(match.groupValues[1], match.groupValues[2].trim())
+        toReplyBlock(match.groupValues[1], unwrapJsonShell(match.groupValues[2].trim()))
 
     private fun toReplyBlock(rawAttrs: String, body: String): ReplyBlock {
         val attrs = BLOCK_ATTR.findAll(rawAttrs)
@@ -601,6 +657,9 @@ object WechatReplyParser {
         return ReplyBlock(body, date, chatType, attrs["chatname"])
     }
 
+    /** The message lines of a reply: its `<wechat>` block body, or the whole text. */
+    fun extractReplyBody(reply: String): String = extractReplyBlock(reply).body
+
     /**
      * Split a model reply into message lines. Blank lines, markdown fences and pure-decoration
      * lines are dropped. Every line is `[date time] [类型]发送人: 内容` (see [parseMessageLine]);
@@ -613,7 +672,7 @@ object WechatReplyParser {
     private const val TOPIC_CARD_MAX_CHARS = 40
 
     /** 一轮回复最多收几张话题卡。 */
-    private const val TOPIC_CARD_LIMIT = 3
+    private const val TOPIC_CARD_LIMIT = 4
 
     /**
      * 话题卡块（§8.6 通话互动增强）：模型在 `</wechat>` 之后另起一个 `<topics>` 块，
@@ -676,6 +735,8 @@ object WechatReplyParser {
             // A block tag on a line of its own is structure, never a message — even with a
             // stamp in front of it.
             if (BARE_BLOCK_TAG.containsMatchIn(line)) continue
+            // Any other standalone wrapper tag (`<game>`, `</game>`, `<location>` …) likewise.
+            if (STANDALONE_TAG_LINE.matches(line)) continue
             val blockDate = block.date
             if (time != null && blockDate != null && time.year == 0 && time.month == 0) {
                 time = ParsedTime(blockDate.year, blockDate.month, blockDate.day, time.hour, time.minute)
@@ -826,7 +887,9 @@ object WechatReplyParser {
      * a missing year falls back to the phone's current year ([extractCurrentTime]).
      */
     private val CURRENT_TIME_TAG = Regex(
-        """<\s*(?:CurrentDateTime|current_time|currenttime)\s*>\s*(?:(\d{4})\s*[-/.年]\s*)?(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*(?:日\s*|[ T]+)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*<\s*/\s*\w+\s*>""",
+        """<\s*(?:CurrentDateTime|current_time|currenttime)\s*>\s*""" +
+            """(?:(?:(公元前|前|BC|B\.C\.)\s*)?(\d{1,4})\s*[-/.年]\s*)?""" +
+            """(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*(?:日\s*|[ T]+)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*<\s*/\s*\w+\s*>""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -870,23 +933,31 @@ object WechatReplyParser {
         CURRENT_TIME_TAG.replace(text, "").replace(Regex("""\n{3,}"""), "\n\n").trim()
 
     /**
+     * 若楼层正文（忽略末尾空白）以时间标签收尾，返回该标签起点下标；否则 null。
+     * 位置块回写（M1 2026-12-25）新增块要插在它之前，保证时间标签仍是最后一行。
+     */
+    fun trailingTimeTagStart(content: String): Int? {
+        val trimmed = content.trimEnd()
+        val last = CURRENT_TIME_TAG.findAll(trimmed).lastOrNull() ?: return null
+        return if (last.range.last == trimmed.lastIndex) last.range.first else null
+    }
+
+    /**
      * The tag the phone reads ([CURRENT_TIME_TAG] / [extractCurrentTime]), in epoch millis on
      * the phone's calendar, as one line of text — the canonical form the app writes back.
      */
     fun timeTagText(millis: Long): String {
-        val cal = Calendar.getInstance().apply { timeInMillis = millis }
-        // Locale.US: the pattern is parsed back by a regex over ASCII digits, so a locale
-        // with its own digit glyphs (ar, fa…) must not format it.
+        // 古代世界观（2026-12-27）：用 java.time 的前推格里历，别用 Calendar/SimpleDateFormat
+        // ——后者在 1582 年前走儒略历，会和解析侧差几天。年份不补前导零（698 而不是 0698，
+        // 用户要求直接抹掉）；公元前显示成「前N」。
+        val zoned = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+        val yearText = if (zoned.year <= 0) "前${1 - zoned.year}" else zoned.year.toString()
         return String.format(
             java.util.Locale.US,
-            "<CurrentDateTime>%1$04d-%2$02d-%3$02d %4$02d:%5$02d</CurrentDateTime>",
-            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
-            cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+            "<CurrentDateTime>%s-%02d-%02d %02d:%02d</CurrentDateTime>",
+            yearText, zoned.monthValue, zoned.dayOfMonth, zoned.hour, zoned.minute,
         )
     }
-
-    /** The first instant of 2001: a date before it is a slip of the pen, not a time to keep. */
-    private const val MIN_PLAUSIBLE_TIME = 978307200000L
 
     /**
      * The time a reply names as "now" once it is over ([CURRENT_TIME_TAG]), in epoch millis on
@@ -895,25 +966,31 @@ object WechatReplyParser {
      * phone's current year. Null when no tag parses into a real date.
      */
     fun extractCurrentTime(reply: String): Long? {
-        // Read the phone's year up front: the parse Calendar is clear()ed before set(), and a
-        // field read on a cleared calendar is garbage.
-        val thisYear = Calendar.getInstance().get(Calendar.YEAR)
+        // 没有年份的标签回落到系统年（少见兜底）。古代/架空世界观的标签都会带自己的数字年，
+        // 这里不再把 2001 年以前当成"笔误"丢掉——公元 698 就是合法的负毫秒。
+        val fallbackYear = Calendar.getInstance().get(Calendar.YEAR)
+        val zone = ZoneId.systemDefault()
         return CURRENT_TIME_TAG.findAll(THINK_BLOCK.replace(reply, " "))
             .map { m ->
                 runCatching {
-                    Calendar.getInstance().apply {
-                        isLenient = false
-                        clear()
-                        set(
-                            m.groupValues[1].toIntOrNull() ?: thisYear,
-                            m.groupValues[2].toInt() - 1, m.groupValues[3].toInt(),
-                            m.groupValues[4].toInt(), m.groupValues[5].toInt(), m.groupValues[6].toIntOrNull() ?: 0,
-                        )
-                    }.timeInMillis
+                    val yearRaw = m.groupValues[2].toIntOrNull()
+                    val year = when {
+                        yearRaw == null -> fallbackYear
+                        // 公元前 N 年 = ISO 前推格里历的 (1 - N) 年（ISO 有 0 年）。
+                        m.groupValues[1].isNotBlank() -> 1 - yearRaw
+                        else -> yearRaw
+                    }
+                    LocalDateTime.of(
+                        year,
+                        m.groupValues[3].toInt(),
+                        m.groupValues[4].toInt(),
+                        m.groupValues[5].toInt(),
+                        m.groupValues[6].toInt(),
+                        m.groupValues[7].toIntOrNull() ?: 0,
+                    ).atZone(zone).toInstant().toEpochMilli()
                 }.getOrNull()
             }
             .filterNotNull()
-            .filter { it >= MIN_PLAUSIBLE_TIME }
             .maxOrNull()
     }
 
@@ -933,16 +1010,15 @@ object WechatReplyParser {
         val text = THINK_BLOCK.replace(reply, " ")
         var latest: Long? = null
         var sharedDate: ParsedTime? = null
+        val zone = ZoneId.systemDefault()
         fun offer(time: ParsedTime?) {
             if (time == null || time.year <= 0) return
+            // java.time 前推格里历，和 [extractCurrentTime] 同一套历法；不再按 2001 下限丢古代时间。
             val millis = runCatching {
-                Calendar.getInstance().apply {
-                    isLenient = false
-                    clear()
-                    set(time.year, time.month - 1, time.day, time.hour, time.minute, 0)
-                }.timeInMillis
+                LocalDateTime.of(time.year, time.month, time.day, time.hour, time.minute)
+                    .atZone(zone).toInstant().toEpochMilli()
             }.getOrNull() ?: return
-            if (millis >= MIN_PLAUSIBLE_TIME && (latest == null || millis > latest!!)) latest = millis
+            if (latest == null || millis > latest!!) latest = millis
         }
         for (block in extractReplyBlocks(text)) {
             // The date every line of the block is read on; a block without one dates nothing.
@@ -1265,40 +1341,43 @@ object WechatReplyParser {
      * stays monotonic.
      */
     fun resolveMessageTime(time: ParsedTime?, now: Long, prev: Long): Long {
-        if (time == null) return maxOf(now, prev)
-        val cal = Calendar.getInstance()
-        cal.timeInMillis = now
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        cal.set(Calendar.HOUR_OF_DAY, time.hour)
-        cal.set(Calendar.MINUTE, time.minute)
-        if (time.year > 0) cal.set(Calendar.YEAR, time.year)
-        if (time.month > 0) {
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            cal.set(Calendar.MONTH, time.month - 1)
-            cal.set(Calendar.DAY_OF_MONTH, time.day.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+        // prev = 0 表示「上一行没有时间」；不能用它和古代负毫秒取 max，否则一行的古代时间
+        // 会被 0（1970）顶掉。
+        if (time == null) return if (prev != 0L) maxOf(now, prev) else now
+        // java.time 前推格里历（2026-12-27）：YearMonth 自己会裁月末，古代年份与
+        // extractCurrentTime / timeTagText 同一套历法，不再被 Calendar 的儒略历拖偏几天。
+        val zone = ZoneId.systemDefault()
+        val base = Instant.ofEpochMilli(now).atZone(zone)
+        val year = if (time.year > 0) time.year else base.year
+        val month = if (time.month > 0) time.month else base.monthValue
+        val day = if (time.month > 0) {
+            time.day.coerceIn(1, java.time.YearMonth.of(year, month).lengthOfMonth())
+        } else {
+            base.dayOfMonth
         }
-        var result = cal.timeInMillis
+        fun at(y: Int, m: Int, d: Int): Long =
+            LocalDateTime.of(y, m, d, time.hour, time.minute).atZone(zone).toInstant().toEpochMilli()
+        var result = at(year, month, day)
         // A stamped time a little ahead of the clock is this reply running past "now": kept as
         // written. Only one far ahead is read as an earlier day or pinned to now.
         if (result - now > AHEAD_TOLERANCE_MS) {
             when {
                 // A time of day that is still ahead of us belongs to yesterday.
                 time.year == 0 && time.month == 0 -> {
-                    cal.add(Calendar.DAY_OF_YEAR, -1)
-                    result = cal.timeInMillis
+                    result = at(year, month, day)
+                        .let { java.time.Instant.ofEpochMilli(it).atZone(zone).minusDays(1).toInstant().toEpochMilli() }
                 }
                 // A month-day that is still ahead of us belongs to last year.
                 time.year == 0 -> {
-                    cal.add(Calendar.YEAR, -1)
-                    result = cal.timeInMillis
+                    val y = year - 1
+                    result = at(y, month, day.coerceIn(1, java.time.YearMonth.of(y, month).lengthOfMonth()))
                 }
                 // A full date in the future: the model guessed wrong, pin it to now.
                 else -> result = now
             }
         }
         // One reply never goes backwards (a stamp earlier than the line before it is a slip).
-        if (result < prev) result = prev
+        if (prev != 0L && result < prev) result = prev
         return result
     }
 
@@ -1311,7 +1390,7 @@ object WechatReplyParser {
      * floor's own end ([floorTime]); zero otherwise.
      */
     fun midnightShiftMs(lines: List<ParsedLine>, lastMessageMillis: Long, floorTime: Long): Long {
-        if (lastMessageMillis <= 0L) return 0L
+        if (lastMessageMillis == 0L) return 0L
         val first = lines.firstNotNullOfOrNull { it.time }?.takeIf { it.month > 0 } ?: return 0L
         val at = Calendar.getInstance()
         at.isLenient = false
@@ -1333,10 +1412,21 @@ object WechatReplyParser {
 
     data class ParsedContact(
         val nickname: String,
-        val remark: String,
+        /**
+         * 备注。AI 生成联系人不再产出备注（JSON 协议不要求、解析时忽略模型写的 remark；
+         * 旧 5 列文本行的备注字段也忽略）——备注只由用户在联系人资料页手填，没填不影响功能。
+         * 字段保留是为了与 [WxContact.remark] 对齐，生成路径恒为空。
+         */
+        val remark: String = "",
         val gender: String,
         val relation: String,
         val persona: String,
+        /** JSON 协议解析出的结构化档案（旧 5 列文本行 = null，调用方回落 relationToMe/bio）。 */
+        val profile: WxNearbyProfile? = null,
+        /** JSON 协议附带的头像生图提示词（旧文本行没有）。 */
+        val avatarPrompt: String = "",
+        /** 人群底色字段（保留兼容旧存档）：JSON 里带 shade 就收，旧文本行没有，落 none。 */
+        val shade: String = WX_SHADE_NONE,
     )
 
     data class ParsedAvatarPrompt(val nickname: String, val prompt: String)
@@ -1363,11 +1453,49 @@ object WechatReplyParser {
     }
 
     /**
-     * Parse the AI contact generation reply: one `昵称|备注|性别|关系|人设` row per line
-     * (full-width ｜ also accepted; missing trailing fields default to empty). Rows without a
-     * nickname are dropped.
+     * Parse the AI contact generation reply. Two protocols:
+     *  - JSON（统一档案新协议）：`{"contacts":[{…}]}`（也接受 `people` 键），每人复用附近的人
+     *    的字段映射（[WechatNearbyGenerator.draftFromJson]）。名字只认 `name`（兼容 `nickname`
+     *    别名）：它既是通讯录昵称又是联系人 id，必须是设定里的角色名；
+     *  - 旧文本行：每行一个 `昵称|备注|性别|关系|人设`（全角 ｜ 也收；缺尾字段按空）。老用户
+     *    的提示词槽位文本已固化，两套必须同时可解析；行格式没有昵称的丢弃。
+     *
+     * 两套协议都不收 AI 写的备注：备注只由用户在联系人资料页手填（[ParsedContact.remark]
+     * 恒为空）。JSON 条目缺名字时丢弃而不是拿备注顶上——备注会变成 id（「妈」「江姐」），
+     * 与正文 / 世界书里的角色名脱钩，备注还可能撞名。
      */
     fun parseContacts(reply: String): List<ParsedContact> {
+        WechatNearbyGenerator.replyJsonObject(reply)?.let { obj ->
+            val array = runCatching { obj["contacts"]?.jsonArray }.getOrNull()
+                ?: runCatching { obj["people"]?.jsonArray }.getOrNull()
+            if (array != null && array.isNotEmpty()) {
+                val parsed = mutableListOf<ParsedContact>()
+                for (element in array) {
+                    val contactObj = element as? JsonObject ?: continue
+                    val declaredName = jsonText(contactObj["name"]).ifBlank { jsonText(contactObj["nickname"]) }
+                    if (declaredName.isEmpty()) continue
+                    // draftFromJson 只读 name：模型写成 nickname 别名时补一份再走同一套解析。
+                    val named = if (jsonText(contactObj["name"]).isEmpty()) {
+                        JsonObject(contactObj + ("name" to JsonPrimitive(declaredName)))
+                    } else {
+                        contactObj
+                    }
+                    val draft = WechatNearbyGenerator.draftFromJson(named) ?: continue
+                    parsed += ParsedContact(
+                        nickname = draft.name,
+                        remark = "",
+                        // Draft.gender 是「男 / 女」中文；联系人档收 WX_GENDER_* 常量，转一次。
+                        gender = normalizeGender(draft.gender),
+                        relation = draft.profile.relationToMe,
+                        persona = draft.profile.bio,
+                        profile = draft.profile,
+                        avatarPrompt = draft.avatarPrompt,
+                        shade = draft.shade,
+                    )
+                }
+                if (parsed.isNotEmpty()) return parsed.distinctBy { it.nickname }
+            }
+        }
         val out = mutableListOf<ParsedContact>()
         for (raw in reply.lines()) {
             val line = raw.trim().trim('*', '`').trim()
@@ -1380,7 +1508,7 @@ object WechatReplyParser {
             if (nickname.isEmpty()) continue
             out += ParsedContact(
                 nickname = nickname,
-                remark = fields.getOrNull(1).orEmpty().removeOptionalMarker(),
+                remark = "",
                 gender = normalizeGender(fields.getOrNull(2).orEmpty()),
                 relation = fields.getOrNull(3).orEmpty().removeOptionalMarker(),
                 persona = fields.getOrNull(4).orEmpty().removeOptionalMarker(),
@@ -1388,6 +1516,10 @@ object WechatReplyParser {
         }
         return out.distinctBy { it.nickname }
     }
+
+    /** A JSON field's trimmed text; blank for missing or non-primitive values. */
+    private fun jsonText(element: JsonElement?): String =
+        runCatching { element?.jsonPrimitive?.content?.trim().orEmpty() }.getOrDefault("")
 
     private fun normalizeGender(value: String): String {
         val v = value.trim().lowercase()

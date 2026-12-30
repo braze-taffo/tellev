@@ -1,0 +1,6 @@
+wx_activity_gender_label	性别要求
+wx_activity_gender_any	不限
+wx_activity_gender_male	仅男性
+wx_activity_gender_female	仅女性
+wx_activity_gender_ratio	按比例
+wx_activity_gender_ratio_fmt	男 %1$d : 女 %2$d

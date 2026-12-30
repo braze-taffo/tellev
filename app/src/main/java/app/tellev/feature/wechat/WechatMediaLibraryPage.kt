@@ -102,7 +102,7 @@ import java.util.Locale
  *
  * 页面结构与朋友圈一致：一个 LazyColumn，封面（最新 6 张磨砂拼图）→ 吸顶分类胶囊 →
  * 网格；顶栏是浮层，滚过封面后转实底。多选是长按或右上「选择」进入，底部浮一条
- * 半透明删除条。头像可跨会话汇总（media.library），点开
+* 半透明删除条。头像可跨会话汇总（[WechatViewModel.refreshMediaAvatars]），点开
  * 可设为任一联系人的头像或「我」的头像。
  */
 private const val ML_TAB_ALL = "all"
@@ -116,19 +116,42 @@ private const val ML_TAB_MOMENTS = "moments"
 internal fun WechatMediaLibraryPage(
     viewModel: WechatViewModel,
     data: WechatData,
-    album: app.tellev.core.plugin.capabilities.Gallery.Album,
-    deleteMedia: (List<WechatMediaLibrary.WxMediaEntry>) -> Unit,
+/** 插件路由传入的相册快照；为空时回落到 ViewModel 的媒体流（普通页面打开）。 */
+    album: app.tellev.core.plugin.capabilities.Gallery.Album? = null,
+    /** 插件路由的删除实现（走后端能力校验）；为空时直接走 ViewModel。 */
+    deleteMedia: ((List<WechatMediaLibrary.WxMediaEntry>) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val graph = LocalTellevGraph.current
     val dataRoot = remember(graph) { graph.dataStore.layout.root.toFile() }
     val context = LocalContext.current
     val sessionId by viewModel.sessionId.collectAsState()
+val vmAlbum by viewModel.mediaAvatars.collectAsState()
+    val storyAlbum by viewModel.mediaStory.collectAsState()
     val clipboard = LocalClipboardManager.current
-    val storyFloors = album.floors
+    LaunchedEffect(Unit) {
+        if (album == null) {
+            viewModel.refreshMediaAvatars()
+            viewModel.refreshStoryMedia()
+        }
+    }
+
+    val storyFloors = album?.floors ?: storyAlbum.floors
     val storyEntries = remember(storyFloors) { storyFloors.flatMap { it.entries } }
-    val media = remember(album) { album.entries.filterNot { it.isAvatar }.distinctBy { it.path } }
-    val avatars = remember(album) { album.entries.filter { it.isAvatar } }
+    val wechatMedia = remember(data, sessionId) {
+        WechatMediaLibrary.collectSession(data, sessionId.orEmpty(), "")
+    }
+    val media = remember(album, wechatMedia, storyEntries) {
+        if (album != null) {
+            album.entries.filterNot { it.isAvatar }.distinctBy { it.path }
+        } else {
+            (wechatMedia + storyEntries).distinctBy { it.path }
+        }
+    }
+    val avatars = remember(album, vmAlbum) {
+        if (album != null) album.entries.filter { it.isAvatar } else vmAlbum.entries
+    }
+    val avatarScanning = album?.loading ?: vmAlbum.loading
     val entriesByPath = remember(media, avatars) { (media + avatars).associateBy { it.path } }
 
     var tab by rememberSaveable { mutableStateOf(ML_TAB_ALL) }
@@ -190,6 +213,11 @@ internal fun WechatMediaLibraryPage(
         ML_TAB_SINGLE -> activeSingle?.let { chat -> media.filter { it.chatId == chat.id } }.orEmpty()
         ML_TAB_GROUP -> activeGroup?.let { chat -> media.filter { it.chatId == chat.id } }.orEmpty()
         else -> mediaMoments
+    }
+
+    // 切到「正文」分类时重读一次当前会话的媒体记录，避免打开相册后才生成的新图没出现。
+    LaunchedEffect(tab) {
+        if (album == null && tab == ML_TAB_STORY) viewModel.refreshStoryMedia()
     }
 
     val listState = rememberLazyListState()
@@ -279,10 +307,10 @@ internal fun WechatMediaLibraryPage(
                     val others = avatars.filter {
                         it.sessionId.isNotBlank() && it.sessionId != currentSessionId
                     }
-                    if (album.loading) {
+                    if (avatarScanning) {
                         item(key = "ml-avatar-scanning") { AvatarScanningRow() }
                     }
-                    if (avatars.isEmpty() && !album.loading) {
+                    if (avatars.isEmpty() && !avatarScanning) {
                         item(key = "ml-empty-avatar") {
                             MediaLibraryEmpty(stringResource(R.string.wx_media_library_empty))
                         }
@@ -760,7 +788,7 @@ internal fun WechatMediaLibraryPage(
                     confirmingDelete = null
                     selecting = false
                     selection = emptySet()
-                    deleteMedia(entries)
+                    if (deleteMedia != null) deleteMedia(entries) else viewModel.deleteMediaEntries(entries)
                 },
                 dismissText = stringResource(R.string.wx_cancel),
             )
@@ -1124,7 +1152,7 @@ private fun MediaGridCell(
                 )
             }
         }
-        if (entry.createdAtMillis > 0L) {
+        if (entry.createdAtMillis != 0L) {
             Text(
                 mediaCompactTime(entry.createdAtMillis),
                 fontSize = 10.sp,
@@ -1746,15 +1774,15 @@ private fun countSummary(entries: List<WechatMediaLibrary.WxMediaEntry>): String
 
 /** 图/视频下角的创建时间：同年只给「月-日 时:分」，跨年带年份。 */
 private fun mediaCompactTime(millis: Long): String {
-    if (millis <= 0L) return ""
+    if (millis == 0L) return ""
     val then = Calendar.getInstance().apply { timeInMillis = millis }
     val sameYear = Calendar.getInstance().get(Calendar.YEAR) == then.get(Calendar.YEAR)
-    val pattern = if (sameYear) "MM-dd HH:mm" else "yyyy-MM-dd HH:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(java.util.Date(millis))
+    val pattern = if (sameYear) "MM-dd HH:mm" else "u-MM-dd HH:mm"
+    return app.tellev.core.wechat.WechatTimeFormat.fmt(millis, pattern)
 }
 
 private fun mediaDateLabel(millis: Long): String {
-    if (millis <= 0L) return ""
+    if (millis == 0L) return ""
     val today = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

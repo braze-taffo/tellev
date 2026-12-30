@@ -133,9 +133,9 @@ object WxCallProps {
     val all: List<WxCallProp> = listOf(
         WxCallProp(WX_CALL_PROP_POKE, "戳一戳", "", S.wx_call_act_poke_label),
         WxCallProp(WX_CALL_PROP_HEART, "爱心", "", S.wx_call_act_heart_label),
-        WxCallProp(WX_CALL_PROP_HAMMER, "大锤", "guide/wechat/call/hammer.json", S.wx_call_prop_hammer),
-        WxCallProp(WX_CALL_PROP_SPLASH, "水枪", "guide/wechat/call/splash.json", S.wx_call_prop_splash),
-        WxCallProp(WX_CALL_PROP_LIPS, "口红印", "guide/wechat/call/lips.json", S.wx_call_prop_lips),
+WxCallProp(WX_CALL_PROP_HAMMER, "大锤", "wx_call/hammer.json", S.wx_call_prop_hammer),
+        WxCallProp(WX_CALL_PROP_SPLASH, "水枪", "wx_call/splash.json", S.wx_call_prop_splash),
+        WxCallProp(WX_CALL_PROP_LIPS, "口红印", "wx_call/lips.json", S.wx_call_prop_lips),
     )
 
     fun byId(id: String): WxCallProp? = all.firstOrNull { it.id == id }

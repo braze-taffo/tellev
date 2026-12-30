@@ -141,6 +141,8 @@ import app.tellev.core.wechat.WX_MEDIA_DONE
 import app.tellev.core.wechat.WxCallAction
 import app.tellev.core.wechat.WechatCallActions
 import app.tellev.core.wechat.WechatData
+import app.tellev.core.wechat.peerDisplayName
+import app.tellev.feature.wechat.nearby.rememberNearbyAvatarFile
 import app.tellev.core.wechat.WechatPromptKit
 import app.tellev.core.wechat.WechatSettings
 import app.tellev.core.wechat.WechatTimeFormat
@@ -449,6 +451,8 @@ private fun CallPage(
     // 消息长按菜单的去处（2026-12-21）：编辑弹窗 / 删除确认，与私聊窗口同款组件与语义。
     var editingMsg by remember { mutableStateOf<WxMessage?>(null) }
     var deletingMsg by remember { mutableStateOf<WxMessage?>(null) }
+    // 只读上下文说明（2026-12-26）：通话与聊天共用材料，这里把本轮固定项和调整入口列清。
+    var contextInfoOpen by rememberSaveable(state.callId) { mutableStateOf(false) }
     val busy = generating && !state.endedNotice
     var busySec by remember(state.callId) { mutableIntStateOf(1) }
     LaunchedEffect(busy) {
@@ -709,6 +713,7 @@ private fun CallPage(
                 onToggleXray = { onSaveSettings(settings.copy(callXray = it)) },
                 onToggleDarkUi = { onSaveSettings(settings.copy(callDarkUi = it)) },
                 onOpenActionEditor = { actionEditorOpen = true },
+                onOpenContextInfo = { contextInfoOpen = true },
                 onPickBackground = { pickBackground.launch("image/*") },
                 onClearBackground = onClearCallBackground,
             )
@@ -757,7 +762,7 @@ private fun CallPage(
                 val xrayOnHint = stringResource(R.string.wx_call_xray_on_hint)
                 val xrayOffHint = stringResource(R.string.wx_call_xray_off_hint)
                 if (topicCards.isNotEmpty() && input.isBlank()) {
-                    CallTopicCardsRow(
+                    ChatTopicCardsRow(
                         cards = topicCards,
                         onPick = { card ->
                             input = card
@@ -865,6 +870,14 @@ private fun CallPage(
             onDismiss = { actionEditorOpen = false },
         )
     }
+    if (contextInfoOpen) {
+        WxContextInfoDialog(
+            title = stringResource(R.string.wx_ctxinfo_title_call),
+            subtitle = data.contact(state.contactId)?.displayName()?.takeIf { it.isNotBlank() },
+            sections = wxCallContextInfoSections(data, settings, chat),
+            onDismiss = { contextInfoOpen = false },
+        )
+    }
 }
 
 @Composable
@@ -891,7 +904,7 @@ private fun SnapshotPage(
         WX_CALL_DAYNIGHT_DAY -> CallDayPart.DAY
         WX_CALL_DAYNIGHT_NIGHT -> CallDayPart.NIGHT
         else -> WechatTimeFormat.callDayPart(
-            if (call.endedAtMillis > 0L) call.endedAtMillis else call.startedAtMillis,
+            if (call.endedAtMillis != 0L) call.endedAtMillis else call.startedAtMillis,
         )
     }
     BackHandler(enabled = lensOpen) { lensOpen = false }
@@ -1345,6 +1358,26 @@ private fun CallStage(
 }
 
 /**
+ * 通话舞台的大头像（文字版通话 / 首帧未到时的默认背景）：正式联系人用联系人头像；
+ * 临时会话（附近陌生人）没有联系人记录，回落到附近档案的头像与名字——2026-12-25 之前
+ * 舞台区两处只走 [WxContactAvatar]，陌生人永远显示「?」占位（顶栏早有陌生人分支，这里漏了）。
+ */
+@Composable
+private fun WxCallStageAvatar(data: WechatData, contactId: String) {
+    val contact = data.contact(contactId)
+    val nearbyPerson = if (contact == null) data.nearbyPeople.firstOrNull { it.id == contactId } else null
+    if (nearbyPerson != null) {
+        WxAvatar(
+            file = rememberNearbyAvatarFile(nearbyPerson),
+            name = nearbyPerson.name.ifBlank { "?" },
+            size = 140.dp,
+        )
+    } else {
+        WxContactAvatar(data = data, contactId = contactId, size = 140.dp)
+    }
+}
+
+/**
  * 通话页顶栏：最小化钮 + 联系人圆形头像 + 名字 +「视频通话 · 计时」+ 帧生成的转圈 + ⋯ 菜单。
  * 计时并进副标题（以前整条顶栏只有一个孤零零的 mm:ss），一眼知道在跟谁通、通了多久。
  * 头像带状态光环（§8.2）：回复生成中思考弧、台词播放中呼吸光环——通话页整页深色，光环用白色。
@@ -1365,7 +1398,9 @@ private fun CallHeader(
     onAvatarClick: (() -> Unit)? = null,
 ) {
     val contact = data.contact(contactId)
-    val name = contact?.displayName().orEmpty().ifBlank { "?" }
+    // 临时会话（附近人）没有联系人记录：名字 / 头像回落到附近档案。
+    val nearbyPerson = if (contact == null) data.nearbyPeople.firstOrNull { it.id == contactId } else null
+    val name = contact?.displayName().orEmpty().ifBlank { nearbyPerson?.name.orEmpty() }.ifBlank { "?" }
     val callLabel = stringResource(R.string.wx_plus_video_call)
     val shadow = if (darkUi) {
         Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 1f), 4f)
@@ -1428,7 +1463,7 @@ private fun CallHeader(
                 tint = Color.White,
             ) {
                 WxAvatar(
-                    file = rememberWxAvatarFile(contact),
+                    file = if (nearbyPerson != null) rememberNearbyAvatarFile(nearbyPerson) else rememberWxAvatarFile(contact),
                     name = name,
                     size = 36.dp,
                     corner = 18.dp,
@@ -1521,6 +1556,7 @@ private fun CallHeaderMenu(
     onToggleXray: (Boolean) -> Unit,
     onToggleDarkUi: (Boolean) -> Unit,
     onOpenActionEditor: () -> Unit,
+    onOpenContextInfo: () -> Unit = {},
     textCall: Boolean = false,
     hasBackground: Boolean = false,
     onPickBackground: () -> Unit = {},
@@ -1596,6 +1632,11 @@ private fun CallHeaderMenu(
         text = { Text(stringResource(R.string.wx_call_menu_actions)) },
         onClick = onOpenActionEditor,
     )
+    // 只读上下文说明：通话与聊天共用同一条请求路径，材料开关也共用。
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.wx_ctxinfo_entry)) },
+        onClick = onOpenContextInfo,
+    )
 }
 
 /** 信号格指示：三根柱，[busy] 时只亮一根（信号一般），否则三根全亮（信号良好）。 */
@@ -1665,7 +1706,7 @@ private fun CallFrameCarousel(
                             ),
                         ) {
                             WxAvatarRing(glow = avatarGlow, size = 140.dp, corner = 70.dp, tint = Color.White) {
-                                WxContactAvatar(data = data, contactId = contactId, size = 140.dp)
+                                WxCallStageAvatar(data = data, contactId = contactId)
                             }
                         }
                     }
@@ -2788,44 +2829,7 @@ private fun CallActionBar(
     }
 }
 
-/** 话题卡行（§8.6）：动作条与输入栏之间一行横向滚动 chip；点卡片 = 填进输入框并从行里移除。 */
-@Composable
-private fun CallTopicCardsRow(cards: List<String>, onPick: (String) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        cards.forEach { card ->
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Wx.brand.copy(alpha = 0.30f))
-                    .border(1.dp, Wx.brand.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .clickable { onPick(card) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                WxIcon(
-                    WxIcSparkle,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    card,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
+/** 话题卡行（§8.6）已在 [ChatTopicCardsRow] 共享（聊天窗口与通话页同一视觉）。 */
 
 /**
  * 动作反馈动效（§8.5）：涟漪 0→56dp 450ms 淡出 + 小字上浮消失；表情从画面底部飘过；
@@ -3314,7 +3318,7 @@ private fun DialingPage(
     onAvatarClick: (() -> Unit)? = null,
 ) {
     BackHandler { onCancel() }
-    val name = data.contact(contactId)?.displayName().orEmpty().ifBlank { "?" }
+    val name = data.peerDisplayName(contactId).ifBlank { "?" }
     val pulse by rememberInfiniteTransition(label = "dialing").animateFloat(
         initialValue = 1f,
         targetValue = 1.32f,
@@ -3383,7 +3387,7 @@ private fun DialingPage(
 
 @Composable
 private fun IncomingPage(data: WechatData, contactId: String, onAccept: () -> Unit, onDecline: () -> Unit) {
-    val name = data.contact(contactId)?.displayName().orEmpty().ifBlank { "?" }
+    val name = data.peerDisplayName(contactId).ifBlank { "?" }
     Box(
         Modifier
             .fillMaxSize()

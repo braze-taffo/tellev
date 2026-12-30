@@ -201,6 +201,7 @@ object WechatMomentsOps {
                     createdAtMillis = createdAt,
                     fromAi = fromAi,
                     storyMessageId = storyMessageId,
+                    location = parsed.location,
                 )
                 posts += post
                 idByNo[post.no] = post.id
@@ -350,19 +351,100 @@ object WechatMomentsOps {
      */
     fun resolveMomentTime(time: WechatReplyParser.ParsedTime?, upper: Long, lower: Long, clock: Long): Long {
         if (time == null) return upper
-        val cal = Calendar.getInstance()
-        cal.timeInMillis = clock
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        cal.set(Calendar.HOUR_OF_DAY, time.hour)
-        cal.set(Calendar.MINUTE, time.minute)
-        if (time.year > 0) cal.set(Calendar.YEAR, time.year)
-        if (time.month > 0) {
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            cal.set(Calendar.MONTH, time.month - 1)
-            cal.set(Calendar.DAY_OF_MONTH, time.day.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+        // java.time 前推格里历（2026-12-27），与聊天消息时间同一套历法。
+        val zone = java.time.ZoneId.systemDefault()
+        val base = java.time.Instant.ofEpochMilli(clock).atZone(zone)
+        val year = if (time.year > 0) time.year else base.year
+        val month = if (time.month > 0) time.month else base.monthValue
+        val day = if (time.month > 0) {
+            time.day.coerceIn(1, java.time.YearMonth.of(year, month).lengthOfMonth())
+        } else {
+            base.dayOfMonth
         }
-        return cal.timeInMillis.coerceIn(minOf(lower, upper), upper)
+        val millis = java.time.LocalDateTime.of(year, month, day, time.hour, time.minute)
+            .atZone(zone).toInstant().toEpochMilli()
+        return millis.coerceIn(minOf(lower, upper), upper)
+    }
+
+    // ----------------------------------------------------------------------
+    // The interactions round's follow-up chats (2026-12-28)
+    // ----------------------------------------------------------------------
+
+    /** Chat lines one moments reply may carry in its `<wechat>` block (the prompt asks for 1–3). */
+    const val MAX_CHAT_LINES_PER_REPLY = 4
+
+    /** What merging a moments reply's `<wechat>` block changed; see [applyMomentsChatBlocks]. */
+    data class ChatApply(
+        val data: WechatData,
+        /** The messages appended to the window, in order (its pictures still need generating). */
+        val added: List<WxMessage> = emptyList(),
+        /** The window they landed in; blank when none did. */
+        val chatId: String = "",
+        /** Blocks that named nobody eligible, or held no usable message line. */
+        val unrouted: Int = 0,
+    )
+
+    /**
+     * Land the follow-up private chat of a 待互动 reply (the `<wechat>` block the
+     * [WechatPromptKit.buildMomentsSystemPrompt] rules allow): the model may let **one**
+     * contact who really interacted this round — liking / commenting the user's post, or
+     * answering the user's comment ([WechatComms] builds the id set from what the same
+     * reply's moments block actually added) — send 1–3 lines, straight into that contact's
+     * private window with the unread count bumped. Only the first usable block lands.
+     *
+     * Interactions are the cause and the chat the effect: a blank [interactedContactIds]
+     * takes nothing (no interaction this round, no follow-up), and a block naming a contact
+     * outside it is dropped. Temporary (nearby) windows never take these — the follow-up is
+     * a friend messaging the user, not a stranger's knock.
+     */
+    fun applyMomentsChatBlocks(
+        data: WechatData,
+        blocks: List<WechatReplyParser.ReplyBlock>,
+        interactedContactIds: Set<String>,
+        clock: Long,
+        /** The content tier of the SINGLE slot; a kind it does not ask for degrades to text. */
+        mediaTier: String? = null,
+    ): ChatApply {
+        if (blocks.isEmpty() || interactedContactIds.isEmpty()) return ChatApply(data)
+        var unrouted = 0
+        for (block in blocks) {
+            // A private follow-up only: a group block or an unnamed one is not this feature.
+            if (block.chatType == WX_CHAT_GROUP) {
+                unrouted++
+                continue
+            }
+            val name = block.chatName?.trim().orEmpty()
+            val contact = if (name.isEmpty()) null else data.contacts.firstOrNull {
+                !it.blocked && (it.displayName() == name || it.nickname == name)
+            }
+            if (contact == null || contact.id !in interactedContactIds) {
+                unrouted++
+                continue
+            }
+            val window = data.chats.firstOrNull {
+                it.type == WX_CHAT_SINGLE && it.contactId == contact.id && it.nearbyPersonId.isBlank()
+            } ?: WxChat(id = contact.id, type = WX_CHAT_SINGLE, contactId = contact.id)
+            val lines = WechatReplyParser.parseBlock(block)
+                .filter { it.action.isEmpty() }
+                .take(MAX_CHAT_LINES_PER_REPLY)
+            val fresh = WechatReplyAssembler.messagesFromLines(
+                window, data, lines, clock, mediaTier = mediaTier, aiReply = true,
+            )
+            if (fresh.isEmpty()) {
+                unrouted++
+                continue
+            }
+            val chats = if (data.chats.any { it.id == window.id }) {
+                data.chats.map {
+                    if (it.id != window.id) it
+                    else it.copy(messages = it.messages + fresh, unread = it.unread + fresh.size)
+                }
+            } else {
+                data.chats + window.copy(messages = window.messages + fresh, unread = window.unread + fresh.size)
+            }
+            return ChatApply(data.copy(chats = chats), added = fresh, chatId = window.id)
+        }
+        return ChatApply(data, unrouted = unrouted)
     }
 
     // ----------------------------------------------------------------------
@@ -387,6 +469,21 @@ object WechatMomentsOps {
             if (post.id != postId) post else post.copy(
                 likes = if (WX_ME in post.likes) post.likes - WX_ME else post.likes + WX_ME,
             )
+        },
+    )
+
+    /**
+     * The user's like on a **stranger's** moments post (V2 §7: posts live in
+     * [WxNearbyPerson.moments], not the main feed) toggled. The like feeds back into the
+     * archive — a liked stranger scores +4 on the next knock round.
+     */
+    fun toggleMyStrangerLike(data: WechatData, postId: String): WechatData = data.copy(
+        nearbyPeople = data.nearbyPeople.map { person ->
+            if (person.moments.none { it.id == postId }) person
+            else person.copy(moments = person.moments.map { post ->
+                if (post.id != postId) post
+                else post.copy(likes = if (WX_ME in post.likes) post.likes - WX_ME else post.likes + WX_ME)
+            })
         },
     )
 
@@ -547,7 +644,7 @@ object WechatMomentsOps {
     ): String {
         val next = nextNo(data)
         if (data.moments.isEmpty()) return "朋友圈（还没有任何动态；本次新发的动态编号从 #$next 起）"
-        val cutoff = if (days < 0) Long.MIN_VALUE else data.nowMillis -
+        val cutoff = if (days < 0 || !wxTimeKnown(data.nowMillis)) Long.MIN_VALUE else data.nowMillis -
             (days.toLong() * 86_400_000L + hours.coerceIn(0, 23).toLong() * 3_600_000L)
         val inWindow = data.moments.filter { it.createdAtMillis >= cutoff }
         if (inWindow.isEmpty()) return "朋友圈（时间范围内还没有动态；本次新发的动态编号从 #$next 起）"
@@ -564,6 +661,8 @@ object WechatMomentsOps {
             if (index > 0) sb.append('\n')
             sb.append("#").append(post.no).append(' ').append(data.momentPromptName(post.contactId)).append(' ')
                 .append(formatFull(post.createdAtMillis)).append("：").append(post.text)
+            // 定位（V2 §7.4）：发帖时带的地点名，故事与模块都读得到。
+            post.location?.takeIf { it.isNotBlank() }?.let { sb.append("（定位：").append(it).append("）") }
             post.images.forEach { image ->
                 sb.append(' ').append(
                     WechatPromptKit.mediaHistoryText(image.type, image.prompt, image.declare, (post.id to image.id) in full, mediaTier),
@@ -615,9 +714,7 @@ object WechatMomentsOps {
         return lines.joinToString("\n")
     }
 
-    private fun formatFull(millis: Long): String =
-        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(millis))
+    private fun formatFull(millis: Long): String = WechatTimeFormat.fmt(millis, "u-MM-dd HH:mm")
 
-    private fun formatClock(millis: Long): String =
-        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(millis))
+    private fun formatClock(millis: Long): String = WechatTimeFormat.fmt(millis, "HH:mm")
 }

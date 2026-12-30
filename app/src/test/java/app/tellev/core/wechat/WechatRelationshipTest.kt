@@ -120,6 +120,23 @@ class WechatRelationshipTest {
         assertNull(WechatRelationshipOps.parse("没有任何 JSON", "p1"))
     }
 
+    @Test fun `parse tolerates scores written as text or decimals and bad milestone elements`() {
+        // 2026-12-25：scores 是 Int，此前整块 DTO 解码——模型写成 "75" / 62.5 / "高"
+        // 会让整次分析失败。逐字段宽容：文本数字照收、小数四舍五入、解不出的落 0。
+        val rel = WechatRelationshipOps.parse(
+            """{"stage":"朋友","summary":"还行",
+               "scores":{"trust":"75","affection":62.5,"intimacy":"高","devotion":0},
+               "notes":{"trust":"说了实话"},
+               "milestones":["不是对象","",{"kind":"date","title":"初见","time":"2025-05-01"}]}""",
+            "p1",
+        )!!
+        assertEquals(75, rel.trust)
+        assertEquals(63, rel.affection)
+        assertEquals(0, rel.intimacy)
+        assertEquals("说了实话", rel.trustNote)
+        assertEquals(listOf("初见"), rel.milestones.map { it.title })
+    }
+
     @Test fun `milestone time accepts seconds date-only and rejects garbage`() {
         assertTrue(WechatRelationshipOps.parseMilestoneTime("2025-10-12 20:15") > 0L)
         assertTrue(WechatRelationshipOps.parseMilestoneTime("2025-10-12 20:15:30") > 0L)
@@ -239,7 +256,9 @@ class WechatRelationshipTest {
         )
         assertTrue(prompt.contains("攻略观察员"))
         assertTrue(prompt.contains("【TA 的资料】"))
-        assertTrue(prompt.contains("备注：小夏"))
+        // 提示词里只有一个身份名（昵称）；备注是用户私有展示项，不进请求。
+        assertTrue(prompt.contains("名字：林芝夏"))
+        assertFalse(prompt.contains("备注：小夏"))
         assertTrue(prompt.contains("关系：同学"))
         assertTrue(prompt.contains("【我】"))
         assertTrue(prompt.contains("大学生"))
@@ -387,8 +406,8 @@ class WechatRelationshipTest {
         // 共享材料只出现一次；私有材料各归各人。
         assertEquals(1, Regex("""【共享材料 · 正文剧情】""").findAll(prompt).count())
         assertEquals(1, Regex("""【共享材料 · 世界设定】""").findAll(prompt).count())
-        assertTrue(prompt.contains("【联系人：小夏】"))
-        assertTrue(prompt.contains("备注：小夏"))
+        assertTrue(prompt.contains("【联系人：林芝夏】"))
+        assertFalse(prompt.contains("备注：小夏"))
         assertTrue(prompt.contains("【联系人：江棠】"))
         assertTrue(prompt.contains("【已知纪念日】\n1. 「第一次见面」"))
         assertFalse(prompt.contains("【群聊】\n\n"))
@@ -483,7 +502,9 @@ class WechatRelationshipTest {
     // 不注入：分析结果永远不进提示词管道
     // ----------------------------------------------------------------------
 
-    @Test fun `relationship data never leaks into any prompt`() {
+    @Test fun `relationship data only reaches the chat prompt for topic cards`() {
+        // 2026-12-27：聊天窗口要把「关系阶段」喂给话题卡的攻略话术；其他提示词（正文注入 /
+        // 朋友圈 / 历史格式化）仍不得泄漏分析数据。
         val marker = "REL_MARK_xyz"
         val chat = WxChat(id = "c1", type = WX_CHAT_SINGLE, contactId = "p1", messages = listOf(
             WxMessage(id = "m1", senderId = WX_ME, type = WX_MSG_TEXT, text = "hi", createdAtMillis = 5L),
@@ -496,14 +517,17 @@ class WechatRelationshipTest {
             relLogs = listOf(WxRelLog(contactId = "p1", message = marker)),
         )
         val settings = WechatSettings()
-        val outputs = listOf(
+        // 聊天窗口（话题卡攻略）是唯一的注入点。
+        assertTrue(
+            WechatPromptKit.buildChatSystemPrompt(settings, data, chat, "", "", "", 0L).contains(marker),
+        )
+        val promptOnly = listOf(
             WechatPromptKit.storyStatusBlock(data, 10),
             WechatPromptKit.storyStatusBlock(data, 10, 10),
-            WechatPromptKit.buildChatSystemPrompt(settings, data, chat, "", "", "", 0L),
             WechatPromptKit.buildMomentsSystemPrompt(settings, data, "", "", "", 0L, 0L),
             WechatPromptKit.formatHistory(data, chat, 10),
         )
-        outputs.forEach { output -> assertFalse(marker, output.contains(marker)) }
+        promptOnly.forEach { output -> assertFalse(marker, output.contains(marker)) }
     }
 
     // ----------------------------------------------------------------------

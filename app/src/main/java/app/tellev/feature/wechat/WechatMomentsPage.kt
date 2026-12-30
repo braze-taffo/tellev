@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -73,6 +74,7 @@ import app.tellev.core.wechat.WechatMomentsOps
 import app.tellev.core.wechat.WxMomentComment
 import app.tellev.core.wechat.WxMomentImage
 import app.tellev.core.wechat.WxMomentPost
+import app.tellev.feature.chat.ChatSessionAssets
 import app.tellev.feature.chat.MediaLightbox
 import coil.compose.SubcomposeAsyncImage
 import java.io.File
@@ -86,13 +88,19 @@ import java.util.Locale
  * post cards with likes, comments and replies. Long presses edit / delete posts and comments —
  * the user's own and the AI's alike. Before the clock is synced (S0) the page is read-only,
  * with the same banner as the chat list.
+ * 单个联系人的「TA 的朋友圈」不再走本页（V3 §5.1 统一到 WxPersonMomentsPage）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onBack: () -> Unit) {
+internal fun WechatMomentsPage(
+    viewModel: WechatViewModel,
+    data: WechatData,
+    onBack: () -> Unit,
+) {
     val timeSync by viewModel.timeSync.collectAsState()
     val busy by viewModel.busyMoments.collectAsState()
     val aiTimeBusy by viewModel.aiTimeBusy.collectAsState()
+    val wxSettings by viewModel.settings.collectAsState()
     // Entering the page (and any feed change while it is open) clears the unseen count.
     LaunchedEffect(data.moments.size) { viewModel.markMomentsSeen() }
 
@@ -107,6 +115,9 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
     var editingComment by remember { mutableStateOf<Pair<String, WxMomentComment>?>(null) }
     var deletingComment by remember { mutableStateOf<Pair<String, WxMomentComment>?>(null) }
     var lightboxImage by remember { mutableStateOf<WxMomentImage?>(null) }
+    // 只读上下文说明（2026-12-26）：朋友圈没有独立上下文配置页，顶栏 ⓘ 列清刷新 / 互动
+    // 请求固定带了什么、当前窗口与条数在哪调。
+    var contextInfoOpen by rememberSaveable { mutableStateOf(false) }
 
     // System back closes the comment input before it leaves the page.
     BackHandler(enabled = commentTarget != null) { commentTarget = null }
@@ -130,7 +141,7 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
                 // It sits below the floating 44dp top bar and above the status bar inset.
                 WechatTimeBanner(
                     stale = timeSync.state == WechatViewModel.TimeSyncState.STALE,
-                    clockText = if (timeSync.clockMillis > 0L) formatPhoneClock(timeSync.clockMillis) else "",
+                    clockText = if (app.tellev.core.wechat.wxTimeKnown(timeSync.clockMillis)) formatPhoneClock(timeSync.clockMillis) else "",
                     hasContacts = data.contacts.isNotEmpty(),
                     busy = aiTimeBusy,
                     onSetTime = { showTimeDialog = true },
@@ -155,7 +166,8 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
                 onRefresh = { if (!readOnly) viewModel.refreshMoments() },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val posts = data.moments.sortedByDescending { it.no }
+                val posts = data.moments
+                    .sortedByDescending { it.no }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -171,10 +183,11 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
                     }
                     itemsIndexed(posts, key = { _, post -> post.id }) { _, post ->
                         MomentPostCard(
-                            viewModel = viewModel,
-                            data = data,
                             post = post,
+                            authorName = data.momentAuthorName(post.contactId),
+                            avatar = { MomentAvatar(viewModel = viewModel, data = data, authorId = post.contactId, size = WxDim.AVATAR_MESSAGE.dp) },
                             busy = busy,
+                            nameOf = { data.momentAuthorName(it) },
                             onLike = { viewModel.toggleMomentLike(post.id) },
                             onComment = { commentTarget = post.id to null },
                             onLongPress = { menuForPost = post },
@@ -187,12 +200,21 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
             }
         }
 
-        // 浮层顶栏：透明盖在封面渐变上，滚过封面后变实底。
+        // 浮层顶栏：透明盖在封面渐变上，滚过封面后变实底；过滤模式（TA 的朋友圈）始终实底带标题。
         WxTopBar(
             title = if (scrolledAny) stringResource(R.string.wx_moments_title) else "",
             onBack = onBack,
             overlay = !scrolledAny,
             actions = {
+                // 只读上下文说明：刷新 / 互动请求带了哪些材料、条数在哪调。
+                IconButton(onClick = { contextInfoOpen = true }) {
+                    WxIcon(
+                        WxIcNote,
+                        contentDescription = stringResource(R.string.wx_ctxinfo_entry),
+                        tint = if (scrolledAny) Wx.fg0 else Color.White,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
                 // The camera opens the publish dialog; unsynced (S0) it stays dark.
                 IconButton(onClick = { showPublish = true }, enabled = !readOnly) {
                     WxIcon(
@@ -346,6 +368,13 @@ internal fun WechatMomentsPage(viewModel: WechatViewModel, data: WechatData, onB
             onDismiss = { lightboxImage = null },
         )
     }
+    if (contextInfoOpen) {
+        WxContextInfoDialog(
+            title = stringResource(R.string.wx_ctxinfo_title_moments),
+            sections = wxMomentsContextInfoSections(data, wxSettings),
+            onDismiss = { contextInfoOpen = false },
+        )
+    }
 }
 
 /** The cover banner with the user's avatar and nickname, WeChat-moments style. */
@@ -399,16 +428,22 @@ internal fun MomentAvatar(viewModel: WechatViewModel, data: WechatData, authorId
     }
 }
 
-/** One post card: header (avatar, name, text, pictures), the ···/♡ action strip and the thread. */
+/**
+ * One post card: header (avatar, name, text, pictures), the ···/♡ action strip and the thread.
+ * V2 §7.4 抽成内部通用卡：作者信息（[authorName] / [avatar]）、点赞与评论名字（[nameOf]）、
+ * [canComment]（陌生人朋友圈不可评论：不显示评论键）、定位（时间行后「· 地点名」）都参数化——
+ * 主朋友圈、联系人的「TA 的朋友圈」与陌生人朋友圈共用。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MomentPostCard(
-    viewModel: WechatViewModel,
-    data: WechatData,
+internal fun MomentPostCard(
     post: WxMomentPost,
+    authorName: String,
+    avatar: @Composable () -> Unit,
     busy: Boolean,
+    nameOf: (String) -> String,
     onLike: () -> Unit,
-    onComment: () -> Unit,
+    onComment: (() -> Unit)?,
     onLongPress: () -> Unit,
     onImageClick: (WxMomentImage) -> Unit,
     onRetryImage: (WxMomentImage) -> Unit,
@@ -421,11 +456,11 @@ private fun MomentPostCard(
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            MomentAvatar(viewModel = viewModel, data = data, authorId = post.contactId, size = WxDim.AVATAR_MESSAGE.dp)
+            avatar()
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    data.momentAuthorName(post.contactId),
+                    authorName,
                     color = Wx.link,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -446,11 +481,15 @@ private fun MomentPostCard(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 时间行后带「· 地点名」（样式照同城动态卡 WxFeedCards 的拼法）。
                     Text(
-                        formatFullTime(post.createdAtMillis),
+                        listOf(formatFullTime(post.createdAtMillis), post.location?.takeIf { it.isNotBlank() })
+                            .filterNotNull().joinToString(" · "),
                         fontSize = 13.sp,
                         color = Wx.fg2,
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                     if (busy) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Wx.fg2)
@@ -462,13 +501,15 @@ private fun MomentPostCard(
                             .background(Wx.bg1, RoundedCornerShape(4.dp)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier.size(width = 34.dp, height = 28.dp).clickable(onClick = onComment),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            WxIcon(WxIcComment, contentDescription = stringResource(R.string.wx_moments_comment_action), tint = Wx.link, modifier = Modifier.size(20.dp))
+                        if (onComment != null) {
+                            Box(
+                                Modifier.size(width = 34.dp, height = 28.dp).clickable(onClick = onComment),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                WxIcon(WxIcComment, contentDescription = stringResource(R.string.wx_moments_comment_action), tint = Wx.link, modifier = Modifier.size(20.dp))
+                            }
+                            Box(Modifier.width(1.dp).height(18.dp).background(Wx.line))
                         }
-                        Box(Modifier.width(1.dp).height(18.dp).background(Wx.line))
                         Box(
                             Modifier.size(width = 34.dp, height = 28.dp).clickable(onClick = onLike),
                             contentAlignment = Alignment.Center,
@@ -501,7 +542,7 @@ private fun MomentPostCard(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    post.likes.joinToString("、") { data.momentAuthorName(it) },
+                                    post.likes.joinToString("、") { nameOf(it) },
                                     color = Wx.link,
                                     fontSize = 15.sp,
                                 )
@@ -521,7 +562,7 @@ private fun MomentPostCard(
                             ) {
                                 // 昵称与「回复 X」是链接色，冒号后的正文是黑字。
                                 Text(
-                                    commentLine(data, comment, target?.let { data.momentAuthorName(it.authorId) }, Wx.link, Wx.fg0),
+                                    commentLine(nameOf, comment, target?.let { nameOf(it.authorId) }, Wx.link, Wx.fg0),
                                     fontSize = 15.sp,
                                     lineHeight = 21.sp,
                                     modifier = Modifier.weight(1f),
@@ -546,13 +587,13 @@ private fun MomentPostCard(
 
 /** 点赞/评论行：昵称 + 「回复 X」为链接色，正文为 fg0。 */
 private fun commentLine(
-    data: WechatData,
+    nameOf: (String) -> String,
     comment: WxMomentComment,
     targetName: String?,
     linkColor: Color,
     inkColor: Color,
 ) = buildAnnotatedString {
-    withStyle(SpanStyle(color = linkColor)) { append(data.momentAuthorName(comment.authorId)) }
+    withStyle(SpanStyle(color = linkColor)) { append(nameOf(comment.authorId)) }
     if (targetName != null) {
         withStyle(SpanStyle(color = linkColor)) { append(" 回复 ") }
         withStyle(SpanStyle(color = linkColor)) { append(targetName) }
@@ -569,7 +610,7 @@ private fun commentLine(
  * (centre-cropped), not shrunk to the picture's ratio. Slots still generating keep spinning.
  */
 @Composable
-private fun MomentImageGrid(
+internal fun MomentImageGrid(
     images: List<WxMomentImage>,
     onClick: (WxMomentImage) -> Unit,
     onRetry: (WxMomentImage) -> Unit,
@@ -690,7 +731,7 @@ private fun MomentImageGrid(
 
 /** The inline comment input pinned to the page bottom (with its 回复 hint). */
 @Composable
-private fun CommentInputBar(
+internal fun CommentInputBar(
     modifier: Modifier = Modifier,
     replyToName: String?,
     onSend: (String) -> Unit,
@@ -806,4 +847,4 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier = composed {
 
 /** Full `yyyy-MM-dd HH:mm` stamp under a post. */
 private fun formatFullTime(millis: Long): String =
-    if (millis > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis)) else ""
+    if (millis != 0L) app.tellev.core.wechat.WechatTimeFormat.fmt(millis, "u-MM-dd HH:mm") else ""

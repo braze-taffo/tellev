@@ -204,6 +204,13 @@ data class WorldBook(
      * fold can bury it. Null for every stored book.
      */
     val tailPrompt: String? = null,
+/**
+     * tellev extension (request-scoped books only): a bigger block ([tailPrompt] is a short
+     * reminder) that rides in its own system message right before [tailPrompt] — currently
+     * the WeChat chat records under the 「微信内容贴近回复注入」 switch, so the story cannot
+     * overlook them however long the history. Null = nothing to insert.
+     */
+    val tailContextPrompt: String? = null,
 )
 
 /**

@@ -101,6 +101,33 @@ class ChatCompletionEventsTest {
         assertEquals(3, send(prompt).prompt.messages.size)
     }
 
+    @Test fun `the tail context rides in its own message ahead of the time tag`() = runBlocking {
+        val adapter = OpenAiCompatibleAdapter()
+        val config = ProviderConfig("openai-compatible", "https://fixture.invalid/v1", model = "fixture")
+        suspend fun send(built: PromptBuildResult) = ChatCompletionEvents.prepare(host { event -> event.payload }, config,
+            GenerateRequest(built, GenerationPreset("p", "p", "openai-compatible")), adapter).request
+
+        // 顺序：微信内容块（context）在前、时间标签（tail）收尾，都是脚本之后才插入的 System。
+        val both = send(prompt.copy(tailContextPrompt = "【微信内容】", tailPrompt = "【时间标签】")).prompt.messages
+        assertEquals(5, both.size)
+        assertEquals("【微信内容】", both[3].content)
+        assertEquals(MessageRole.System, both[3].role)
+        assertEquals("【时间标签】", both.last().content)
+        // 只有 context：它自己收尾。
+        val contextOnly = send(prompt.copy(tailContextPrompt = "【微信内容】")).prompt.messages
+        assertEquals(4, contextOnly.size)
+        assertEquals("【微信内容】", contextOnly.last().content)
+        // prefill 情形：两条都插在它前面。
+        val prefill = send(prompt.copy(
+            messages = prompt.messages + PromptMessage(MessageRole.Assistant, content = "prefill"),
+            tailContextPrompt = "【微信内容】",
+            tailPrompt = "【时间标签】",
+        )).prompt.messages
+        assertEquals(listOf("【微信内容】", "【时间标签】", "prefill"), prefill.drop(3).map { it.content })
+        // 都没有：原样。
+        assertEquals(3, send(prompt).prompt.messages.size)
+    }
+
     @Test fun `invalid listener output stops the request instead of silently discarding script edits`() = runBlocking {
         for (invalid in listOf(JsonNull, JsonPrimitive("bad"), JsonArray(listOf(buildJsonObject {
             put("role", "unknown"); put("content", "wrong")

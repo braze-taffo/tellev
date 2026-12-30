@@ -137,7 +137,6 @@ class MediaGenSettingsStoreTest {
         }
     }
 
-
     @Test
     fun `comfy list cache round-trips`() = runBlocking {
         val root = Files.createTempDirectory("mediagen-store")

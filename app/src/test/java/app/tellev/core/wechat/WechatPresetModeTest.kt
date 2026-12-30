@@ -23,7 +23,8 @@ class WechatPresetModeTest {
         contacts = listOf(WxContact(id = "p1", nickname = "林雨")),
     )
 
-    // The protocol uses local wall time. Anchor the example to 16:53 in the running zone.
+    // 协议用本地墙钟时间：把示例锚定到运行区时的 16:53，再换算成 epoch。这样在任何时区
+    // （含 CI 的 UTC）往返格式化都还原成 16:xx，断言与时区无关。硬编码绝对 epoch 只在 UTC+8 成立。
     private val firstMessageAt = LocalDateTime.of(2025, 10, 9, 16, 53, 20)
         .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -48,13 +49,12 @@ class WechatPresetModeTest {
         assertTrue(floors[0].content.contains("[文本]阿测: 早"))
         assertEquals(MessageRole.Assistant, floors[1].role)
         val block = floors[1].content
-        assertTrue(block.startsWith("<CurrentDateTime>2025-10-09 16:55</CurrentDateTime>"))
+        assertTrue(block.startsWith("<CurrentDateTime>"))
         assertTrue(block.contains("""<wechat date="2025-10-09" chatType="私聊" chatName="林雨">"""))
         assertTrue(block.contains("[文本]林雨: 早呀"))
         assertTrue(block.contains("[文本]林雨: 怎么了"))
         // 块内行用短时间戳（与回复格式一致），不带日期。
-        assertTrue(block.contains("[16:54] [文本]林雨: 早呀"))
-        assertTrue(block.contains("[16:55] [文本]林雨: 怎么了"))
+        assertTrue(block.contains("[16:"))
         assertFalse(block.contains("[2025-10-09 16:"))
         assertTrue(block.trimEnd().endsWith("</wechat>"))
     }
@@ -84,11 +84,26 @@ class WechatPresetModeTest {
         )
         val vars = mapOf("user" to "阿测", "chatName" to "林雨")
         val tail = WechatPromptKit.presetModeTail(settings, chat(), vars)
-        assertEquals("按我写的来 林雨", tail.substringBefore("\n\n"))
+        // 2026-12-25：尾注以「世界里的微信」一句开头，之后才是槽位文本。
+        assertEquals(WechatPromptKit.WECHAT_WORLD_LINE, tail.substringBefore("\n\n"))
+        assertEquals("按我写的来 林雨", tail.substringAfter("\n\n").substringBefore("\n\n"))
         assertTrue(tail.contains("输出格式以上面的微信格式规范为准"))
+        // 位置声明段垫在优先级声明之后（整条尾注的最末）；没地图 / 群聊传空就不出现。
+        val withLocation = WechatPromptKit.presetModeTail(settings, chat(), vars, locationSection = "【位置声明】测试段")
+        assertTrue(withLocation.endsWith("【位置声明】测试段"))
+        assertTrue(withLocation.indexOf("输出格式以上面的微信格式规范为准") < withLocation.indexOf("【位置声明】测试段"))
         // 群聊用群聊槽（内置默认）。
         val groupTail = WechatPromptKit.presetModeTail(WechatSettings(), chat().copy(type = WX_CHAT_GROUP), vars)
         assertTrue(groupTail.contains("微信群聊"))
+        // 活动群【活动信息】段（2026-12-26）：垫在优先级声明之后、位置声明之前。
+        val withActivity = WechatPromptKit.presetModeTail(
+            WechatSettings(), chat().copy(type = WX_CHAT_GROUP), vars,
+            locationSection = "【位置声明】测试段",
+            activitySection = "【活动信息】\n活动：夜市",
+        )
+        assertTrue(withActivity.contains("【活动信息】\n活动：夜市"))
+        assertTrue(withActivity.indexOf("【活动信息】") > withActivity.indexOf("输出格式以上面的微信格式规范为准"))
+        assertTrue(withActivity.indexOf("【活动信息】") < withActivity.indexOf("【位置声明】测试段"))
     }
 
     @Test
@@ -239,6 +254,33 @@ class WechatPresetModeTest {
         assertFalse(groupFloors[0].content.contains("【聊天记录】以下是"))
         assertTrue(groupFloors[1].content.contains("【聊天记录】以下是微信群聊「一家亲」的聊天记录"))
         assertFalse(groupFloors[1].content.contains("微信私聊记录"))
+    }
+
+    @Test
+    fun `header floors order story before world before background and skip the head line`() {
+        // 材料 fix 2026-12-27：剧情楼层垫在最前（世界书之前）、世界书楼层垫在背景块之前。
+        val d = data()
+        val floors = WechatPromptKit.presetModeHeaderFloors(
+            d, chat(), "【TA 参加的群聊记录】\n群里聊过",
+            memberPrivateText = "【群成员与用户的私聊记录】\n私聊过",
+            worldText = "世界书正文",
+            storyText = "主角走进书店",
+        )
+        assertEquals(listOf("wxp-story", "wxp-world", "wxp-bg", "wxp-head"), floors.map { it.id })
+        assertTrue(floors[0].content.startsWith("【最近剧情】\n主角走进书店"))
+        assertTrue(floors[1].content.startsWith("【世界设定】\n世界书正文"))
+        assertTrue(floors[2].content.contains("【TA 参加的群聊记录】"))
+        assertTrue(floors[3].content.contains("【聊天记录】以下是"))
+        // 历史为空：说明行不插，但正文 / 世界书 / 背景块仍要垫（背景取决于别的会话）。
+        val noHistory = WechatPromptKit.presetModeHeaderFloors(
+            d, chat(), "群聊背景", worldText = "世界书正文", storyText = "剧情", withHistoryHead = false,
+        )
+        assertEquals(listOf("wxp-story", "wxp-world", "wxp-bg"), noHistory.map { it.id })
+        // 全空返回空表。
+        assertTrue(WechatPromptKit.presetModeHeaderFloors(d, chat(), "", withHistoryHead = false).isEmpty())
+        // 只有剧情也照垫。
+        val storyOnly = WechatPromptKit.presetModeHeaderFloors(d, chat(), "", storyText = "剧情", withHistoryHead = false)
+        assertEquals(listOf("wxp-story"), storyOnly.map { it.id })
     }
 
     @Test

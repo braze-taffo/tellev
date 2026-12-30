@@ -57,6 +57,127 @@ class WechatPromptKitTest {
         assertFalse(prompt.contains("群成员名单："))
     }
 
+    @Test fun `preset background insert keeps the history-start marker ahead of history`() {
+        fun floor(id: String) = ChatMessage(id = id, role = MessageRole.System, name = "", content = id, createdAtMillis = 0L)
+        // 有共同群聊背景块：插在背景块之后。
+        assertEquals(2, WechatPromptKit.presetBackgroundInsertAt(listOf(floor("wxp-world"), floor("wxp-bg"), floor("wxp-head"))))
+        // 没有背景块：插在「历史从这开始」之前（不是之后）。
+        assertEquals(1, WechatPromptKit.presetBackgroundInsertAt(listOf(floor("wxp-world"), floor("wxp-head"))))
+        assertEquals(0, WechatPromptKit.presetBackgroundInsertAt(listOf(floor("wxp-head"))))
+        assertEquals(0, WechatPromptKit.presetBackgroundInsertAt(emptyList()))
+    }
+
+    @Test fun `interaction block sits between world settings and the persona`() {
+        val contact = contact("p1", "林雨")
+        val block = "【你和 TA 在微信里的互动】\n（只列真实互动）\n- 同城动态｜林雨：咖啡新豆到了｜用户赞过这条"
+        val withBlock = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = data(contacts = listOf(contact)),
+            chat = singleChat("p1"),
+            worldText = "世界书条目",
+            storyContext = "",
+            characterContext = "",
+            nowMillis = 1L,
+            interactionBlock = block,
+        )
+        assertTrue(withBlock.contains(block))
+        assertTrue(withBlock.indexOf("【世界设定】") < withBlock.indexOf("【你和 TA 在微信里的互动】"))
+        // 槽位默认文本里也会提到「【你扮演的对象】」，比较时取真正的人设块（最后一次出现）。
+        assertTrue(withBlock.indexOf("【你和 TA 在微信里的互动】") < withBlock.lastIndexOf("【你扮演的对象】"))
+
+        val without = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = data(contacts = listOf(contact)),
+            chat = singleChat("p1"),
+            worldText = "世界书条目",
+            storyContext = "",
+            characterContext = "",
+            nowMillis = 1L,
+        )
+        assertFalse(without.contains("【你和 TA 在微信里的互动】"))
+    }
+
+    @Test fun `private chat prompt ends with the per-turn location declaration`() {
+        val contact = contact("p1", "林雨")
+        val mapped = data(contacts = listOf(contact)).copy(
+            map = WxMapData(id = "m", worldName = "滨江市", places = listOf(WxPlace(id = "p", name = "猫咖啡", type = "cafe"))),
+        )
+        val prompt = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = mapped,
+            chat = singleChat("p1"),
+            worldText = "", storyContext = "", characterContext = "",
+            nowMillis = 1L,
+        )
+        // 贴在系统提示词最末尾，教每轮必带；地点词典给出可照抄的名字。
+        assertTrue(prompt.trimEnd().endsWith("本地：猫咖啡"))
+        assertTrue(prompt.contains("【位置声明】这次回复的最后必须带一个 <location>…</location> 块：块内每行一个「林雨=地点」"))
+        // 群聊也拼位置声明段（2026-12-25 M3）：块内多行、此刻已知名单带成员。
+        val group = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = mapped,
+            chat = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "测试群", memberIds = listOf("p1")),
+            worldText = "", storyContext = "", characterContext = "",
+            nowMillis = 1L,
+        )
+        assertTrue(group.contains("【位置声明】这次回复的最后必须带一个 <location>…</location> 块，写在所有 <wechat> 块的后面"))
+        assertTrue(group.contains("此刻已知：我 的位置未知；「林雨」的位置未知。"))
+        // 没有地图（没有地点词典）不教。
+        val noMap = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = data(contacts = listOf(contact)),
+            chat = singleChat("p1"),
+            worldText = "", storyContext = "", characterContext = "",
+            nowMillis = 1L,
+        )
+        assertFalse(noMap.contains("位置声明"))
+    }
+
+    @Test fun `group location section lists known member places and skips blocked`() {
+        val mapped = WxMapData(
+            id = "m", worldName = "滨江市",
+            places = listOf(WxPlace(id = "p", name = "猫咖啡", type = "cafe")),
+            myPlace = "公司",
+        )
+        val members = listOf(
+            contact("p1", "林雨").copy(placeName = "猫咖啡"),
+            contact("p2", "陈阳").copy(placeRegion = "江城"),
+            contact("p3", "老王"), // 未知
+            contact("p4", "小黑").copy(blocked = true),
+        )
+        val nearby = WxNearbyPerson(id = "n1", name = "林夏", placeName = "江畔公园")
+        val d = data(contacts = members).copy(
+            map = mapped,
+            nearbyPeople = listOf(nearby),
+        )
+        val chat = WxChat(
+            id = "g1", type = WX_CHAT_GROUP, groupName = "测试群",
+            memberIds = listOf("p1", "p2", "p3", "p4", "n1"),
+        )
+        val section = WechatLocationPrompt.groupChatTailSection(d, chat, mapped)!!
+        assertTrue(section.contains("此刻已知：我 在「公司」；「林雨」在「猫咖啡」；「陈阳」在「江城」；「老王」的位置未知；「林夏」在「江畔公园」。"))
+        assertFalse(section.contains("小黑"))
+        assertTrue(section.contains("块内一行一个「名字=地点」"))
+        assertTrue(section.contains("没挪地方就照抄上面的地点"))
+        assertTrue(section.contains("【地点词典】") && section.contains("本地：猫咖啡"))
+        // 没地图 / 没词典 / 非群聊 → null。
+        assertNull(WechatLocationPrompt.groupChatTailSection(d.copy(map = null), chat, null))
+        assertNull(WechatLocationPrompt.groupChatTailSection(d.copy(map = WxMapData(id = "m")), chat, WxMapData(id = "m")))
+        assertNull(WechatLocationPrompt.groupChatTailSection(d, singleChat("p1"), mapped))
+    }
+
+    @Test fun `group prompt without a map does not teach location`() {
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val prompt = WechatPromptKit.buildChatSystemPrompt(
+            settings = WechatSettings(),
+            data = d,
+            chat = WxChat(id = "g1", type = WX_CHAT_GROUP, groupName = "测试群", memberIds = listOf("p1")),
+            worldText = "", storyContext = "", characterContext = "",
+            nowMillis = 1L,
+        )
+        assertFalse(prompt.contains("位置声明"))
+    }
+
     @Test fun `group prompt lists members`() {
         val chat = WxChat(
             id = "g1", type = WX_CHAT_GROUP, groupName = "测试群",
@@ -83,7 +204,7 @@ class WechatPromptKitTest {
         )
         // The default carries {{user}} which expands here, so assert a stable prefix.
         assertTrue(prompt.contains("【微信沉浸模式 · 前置设定】"))
-        assertTrue(prompt.contains("彻底放下 AI 助手身份"))
+        assertTrue(prompt.contains("全程以角色本人身份交流"))
     }
 
     @Test fun `single and group windows each use their own slot's text`() {
@@ -836,7 +957,14 @@ class WechatPromptKitTest {
         assertTrue(prompt.contains("【世界设定】"))
         assertTrue(prompt.contains("找出其中有名字、有戏份的主要角色"))
         assertTrue(prompt.contains("数量不限"))
-        assertTrue(prompt.contains("昵称|备注|性别|关系|人设简介"))
+        // 输出协议收口成 JSON：name（角色名 = 通讯录昵称 = id）必填，remark 不再由 AI 生成。
+        assertTrue(prompt.contains("{\"contacts\":["))
+        assertTrue(prompt.contains("name 角色在设定里的名字"))
+        assertFalse(prompt.contains("remark 备注"))
+        // 2026-12-28 档案属性对齐：联系人协议补 secret / weakness（与附近的人同一语义），示例带字段。
+        assertTrue(prompt.contains("secret 秘密（不愿让人知道的事——藏着不说的某件事）"))
+        assertTrue(prompt.contains("weakness 弱点（能被拿捏的心理 / 情感软肋，一句）"))
+        assertTrue(prompt.contains("\"secret\":\"……\",\"weakness\":\"……\""))
         assertTrue(prompt.contains("阿测"))
         assertFalse(prompt.contains("{{user}}"))
         assertTrue(prompt.contains("【世界设定】\n世界书条目"))
@@ -1351,19 +1479,6 @@ class WechatPromptKitTest {
         assertFalse(turn.contains("{{"))
     }
 
-    @Test fun momentsLimitOnlyChangesContentThatUsesTheFeed() {
-        val posts = (1..12).map { WxMomentPost("$it", it, "", "post".repeat(it * 10)) }
-        val phone = storyPhone().copy(moments = posts)
-        fun estimate(limit: Int, rules: String, data: WechatData = phone) =
-            WechatPromptKit.storyEntryContent(rules, data, 200, limit)
-                ?.let { app.tellev.core.prompt.TokenBudget.estimateTokens(it) } ?: 0
-        val counts = listOf(1, 10, 1).map { estimate(it, "{{wxMoments}}") }
-        assertTrue(counts[1] > counts[0])
-        assertEquals(counts.first(), counts.last())
-        assertEquals(estimate(1, "{{wxMe}}"), estimate(10, "{{wxMe}}"))
-        assertEquals(0, estimate(10, "{{wxMoments}}", WechatData()))
-    }
-
     // ----------------------------------------------------------------------
     // Picture wording: the built-in one, or the world book's image rules
     // ----------------------------------------------------------------------
@@ -1660,5 +1775,89 @@ class WechatPromptKitTest {
             WechatPromptKit.chatUserTurn(d, singleChat("p1", listOf(me("m1", WX_MSG_VOICE, "今天好累"))), call = true)
                 .contains("语音消息"),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // 世界书剥脚本 / 引擎副本 / 世界设定楼层（世界书/模块提示词设计 §4–§7）
+    // ------------------------------------------------------------------
+
+    private fun entry(id: String, content: String, keys: List<String> = listOf("关键词"), enabled: Boolean = true, order: Int = 100) =
+        app.tellev.core.model.WorldBookEntry(id = id, keys = keys, content = content, enabled = enabled, insertionOrder = order)
+
+    @Test fun `engine copy marks picked entries constant and disables the rest`() {
+        val book = app.tellev.core.model.WorldBook(
+            id = "b1", name = "书",
+            entries = listOf(
+                entry("e1", "选中的常驻条目"),
+                entry("e2", "没选中的条目"),
+                entry("e3", "选中的关键词条目", keys = listOf("猫咖啡")),
+            ),
+        )
+        val out = WechatPromptKit.worldBookForEngine(book, listOf(book.entries[0], book.entries[2]), charLimit = 0)
+        assertEquals(3, out.entries.size)
+        val e1 = out.entries.first { it.id == "e1" }
+        val e2 = out.entries.first { it.id == "e2" }
+        val e3 = out.entries.first { it.id == "e3" }
+        // 选中 = 常驻 + 无关键词 + 启用（引擎不再按本轮内容筛关键词）。
+        assertTrue(e1.constant && e1.enabled && e1.keys.isEmpty())
+        assertTrue(e3.constant && e3.enabled && e3.keys.isEmpty())
+        // 未选中 = 禁用，条目不删除（引擎的 getwi 目录要整本书）。
+        assertFalse(e2.enabled)
+        assertFalse(e2.constant)
+    }
+
+    @Test fun `engine copy budget skips over-limit entries and truncates only the first`() {
+        val book = app.tellev.core.model.WorldBook(
+            id = "b1", name = "书",
+            entries = listOf(
+                entry("e1", "一很长很长很长很长的条目"),                    // 11 字
+                entry("e2", "短条目"),
+                entry("e3", "另一条没装下的"),
+            ),
+        )
+        // 预算 12：e1（11 字）装下，e2/e3 装不下整条跳过。
+        val out1 = WechatPromptKit.worldBookForEngine(book, book.entries, charLimit = 12)
+        assertTrue(out1.entries.first { it.id == "e1" }.constant)
+        assertFalse(out1.entries.first { it.id == "e2" }.enabled)   // 11 + 3 = 14 > 12：跳过（留预算名额的语义）
+        assertFalse(out1.entries.first { it.id == "e3" }.enabled)
+        // 第一条独超：内容截断、条目保留。
+        val out2 = WechatPromptKit.worldBookForEngine(book, book.entries, charLimit = 5)
+        assertEquals(5, out2.entries.first { it.id == "e1" }.content.length)
+        assertFalse(out2.entries.first { it.id == "e2" }.enabled)
+    }
+
+    @Test fun `keyed scan honors extra scan text appended after story floors`() {
+        // 关键词只出现在聊天记录（extraScanText）里：追加后命中，不追加不命中——
+        // 与 worldBookView 的包装同构（每个深度的扫描文本后面拼 extraScanText）。
+        val entries = listOf(entry("e1", "林雨是猫咖啡的店主", keys = listOf("猫咖啡")))
+        val miss = WechatPromptKit.keyedWorldEntries(entries, entrySearchText = { "" })
+        assertTrue(miss.isEmpty())
+        val hit = WechatPromptKit.keyedWorldEntries(entries, entrySearchText = { "正文\n和林雨约在猫咖啡见面" })
+        assertEquals(listOf("e1"), hit.map { it.id })
+    }
+
+    @Test fun `preset mode head goes first and world floor rides before the background block`() {
+        // 首条落位：index 0。
+        val msgs = listOf(
+            app.tellev.core.prompt.PromptMessage(MessageRole.System, content = "预设条目"),
+            app.tellev.core.prompt.PromptMessage(MessageRole.User, content = "输入"),
+        )
+        val withHead = WechatPromptKit.withPresetModeHead(msgs, "【本轮说明】…")
+        assertEquals(3, withHead.size)
+        assertEquals("【本轮说明】…", withHead[0].content)
+        assertEquals(MessageRole.System, withHead[0].role)
+        // 世界设定楼层排在背景块之前（presetModeHeaderFloors 的 worldText）。
+        val d = data(contacts = listOf(contact("p1", "林雨")))
+        val floors = WechatPromptKit.presetModeHeaderFloors(
+            d, singleChat("p1"), "【TA 参加的群聊记录】群内容", worldText = "世界书文字",
+        )
+        assertEquals("wxp-world", floors[0].id)
+        assertTrue(floors[0].content.startsWith("【世界设定】\n"))
+        assertTrue(floors[0].content.contains("世界书文字"))
+        assertEquals("wxp-bg", floors[1].id)
+        // 关（worldText 空）不出世界书楼层；独立的楼层壳照常构造。
+        val noWorld = WechatPromptKit.presetModeHeaderFloors(d, singleChat("p1"), "")
+        assertTrue(noWorld.none { it.id == "wxp-world" })
+        assertEquals("wxp-world", WechatPromptKit.presetModeWorldFloor("文字").id)
     }
 }

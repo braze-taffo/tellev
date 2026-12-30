@@ -477,9 +477,9 @@ private fun MilestoneRow(milestone: WxRelationshipMilestone, showLine: Boolean) 
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            if (milestone.timeMillis > 0L) {
+if (milestone.timeMillis != 0L) {
                 Text(
-                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(milestone.timeMillis)),
+                    app.tellev.core.wechat.WechatTimeFormat.fmt(milestone.timeMillis, "u-MM-dd HH:mm"),
                     fontSize = 12.sp,
                     color = Wx.fg2,
                 )

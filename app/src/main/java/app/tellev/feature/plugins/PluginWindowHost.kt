@@ -109,7 +109,8 @@ internal fun PluginWindowHost(
                                     val phone = viewModel<WechatViewModel>(viewModelStoreOwner = owner,
                                         factory = WechatViewModelFactory(
                                             graph.dataStore, graph.phoneFor(ctx), graph.wechatSettingsStore,
-                                            graph.wechatStore, graph.secretStore, enabled = graph.wechatEnabledFlow,
+                                            graph.wechatStore, graph.secretStore, graph.wechatStoryBridge,
+                                            enabled = graph.wechatEnabledFlow,
                                             ttsRuntime = graph.ttsRuntime, ttsPlayer = graph.ttsPlayer,
                                             may = item::allows,
                                         ))

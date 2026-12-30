@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,13 +73,24 @@ import androidx.compose.ui.unit.sp
 import app.tellev.R
 import app.tellev.core.wechat.WX_API_CUSTOM
 import app.tellev.core.wechat.WX_API_MAIN
+import app.tellev.core.wechat.WX_NEARBY_GENDER_ANY
+import app.tellev.core.wechat.WX_NEARBY_GENDER_FEMALE_LEAN
+import app.tellev.core.wechat.WX_NEARBY_GENDER_FEMALE_ONLY
+import app.tellev.core.wechat.WX_NEARBY_GENDER_MALE_LEAN
 import app.tellev.core.wechat.WxCustomApiProfile
+import app.tellev.core.wechat.WxModuleContextSettings
+import app.tellev.core.wechat.WxModuleMaterials
+import app.tellev.core.wechat.normalizeNearbyGenderMode
+import app.tellev.core.wechat.WechatGreetingOps
 import app.tellev.core.wechat.WX_AVATAR_FORMAT_EN
 import app.tellev.core.wechat.WX_AVATAR_FORMAT_TAGS
 import app.tellev.core.wechat.WX_AVATAR_FORMAT_ZH
 import app.tellev.core.wechat.WX_WX_THEME_CLASSIC
 import app.tellev.core.wechat.WX_WX_THEME_FOLLOW_APP
 import app.tellev.core.wechat.WX_WX_THEME_NIGHT
+import app.tellev.core.wechat.WX_GENDER_FEMALE
+import app.tellev.core.wechat.WX_GENDER_MALE
+import app.tellev.core.wechat.WX_GENDER_UNKNOWN
 import app.tellev.core.wechat.WechatData
 import app.tellev.core.prompt.TokenBudget
 import app.tellev.core.model.WorldBookEntry
@@ -101,10 +113,41 @@ import app.tellev.core.wechat.normalizeTier
 import app.tellev.core.wechat.WxContact
 import app.tellev.feature.chat.ChatSessionAssets
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+
+/**
+ * 发现页各入口的红点（2026-12-28 单源化，纯函数供单测）：底部「发现」灯 = [any]，
+ * 四个行灯与底部灯同吃这一份现算，删掉了原先「谁刷新谁点灯、切 tab 才清」的 discoverDot
+ * 事件灯。附近 / 地图 / 分支都是内容现算：内容被消费（规划完地名、逐个看过新人 / 招呼、
+ * 看完分支）灯自然灭，不再需要「切走再切回」。
+ */
+internal data class WxDiscoverDotState(
+    /** 附近的人行：有新人（没看过档案）/ 未看敲门 / 打招呼会话有未读。 */
+    val nearby: Boolean = false,
+    /** 地图行：附近提醒之外，还有待规划的生地名（正文 / 微信 `<location>` 新增）。 */
+    val map: Boolean = false,
+    /** 剧情分支行：后台生成 / 未读新楼层。 */
+    val branch: Boolean = false,
+) {
+    /** 底部「发现」灯：任一行亮即亮（灯亮必有出处）。 */
+    val any: Boolean get() = nearby || map || branch
+}
+
+/** [WxDiscoverDotState] 的现算（发现页各行与底部「发现」灯共用这一份）。 */
+internal fun wxDiscoverDotState(
+    data: app.tellev.core.wechat.WechatData,
+    branchActivity: Boolean,
+): WxDiscoverDotState {
+    val nearby = app.tellev.core.wechat.WechatGreetingOps.nearbyReminders(data)
+    // 待规划：只有名字、还没落的生地名（规划完即灭）。
+    val mapHasPlan = data.map?.places?.any { !it.planned && it.region.isBlank() } == true
+    return WxDiscoverDotState(nearby = nearby, map = nearby || mapHasPlan, branch = branchActivity)
+}
 
 /**
  * 发现 tab (moments pages-only entry) and 我 tab (phone settings): API source, the six prompt
@@ -115,6 +158,11 @@ internal fun WechatDiscoverPage(
     viewModel: WechatViewModel,
     onOpenMoments: () -> Unit,
     onOpenMediaLibrary: () -> Unit = {},
+    onOpenMap: () -> Unit = {},
+    onOpenNearby: () -> Unit = {},
+    onOpenStoryBranch: () -> Unit = {},
+    /** 剧情分支有后台生成/未读新楼层时，分支入口亮红点。 */
+    branchActivity: Boolean = false,
 ) {
     val data by viewModel.data.collectAsState()
     // 入口的计数只算当前会话（媒体库打开后再汇总跨会话头像）。
@@ -144,6 +192,44 @@ internal fun WechatDiscoverPage(
                     },
                     onClick = onOpenMediaLibrary,
                     leading = { WxIconChip(WxIcFolder, Wx.blue) },
+                )
+            }
+        }
+        // 地图 / 附近的人（设计纪要 §15）：同层入口。行灯与底部「发现」灯同吃
+        // [wxDiscoverDotState] 一份现算（2026-12-28）：附近行 = 新人 / 未看敲门 / 会话未读；
+        // 地图行 = 附近行之外还有待规划地名（正文 / 微信 <location> 新增，提醒去「规划新地点」）。
+        val dots = wxDiscoverDotState(data, branchActivity)
+        item(key = "map_nearby") {
+            WxCellsGroup {
+                WxCell(
+                    title = stringResource(R.string.wx_discover_map_entry),
+                    onClick = onOpenMap,
+                    leading = { WxIconChip(WxIcMap, Wx.blue) },
+                    trailing = {
+                        if (dots.map) WxBadge(1, dot = true)
+                    },
+                )
+                WxCell(
+                    title = stringResource(R.string.wx_discover_nearby_entry),
+                    onClick = onOpenNearby,
+                    leading = { WxIconChip(WxIcNearby, Wx.brand) },
+                    trailing = {
+                        if (dots.nearby) WxBadge(1, dot = true)
+                    },
+                    showDivider = false,
+                )
+            }
+        }
+        item(key = "story_branch") {
+            WxCellsGroup {
+                WxCell(
+                    title = stringResource(R.string.wx_branch_list_title),
+                    desc = stringResource(R.string.wx_branch_entry_list_desc),
+                    onClick = onOpenStoryBranch,
+                    leading = { WxIconChip(WxIcNote, Wx.blue) },
+                    trailing = {
+                        if (dots.branch) WxBadge(1, dot = true)
+                    },
                     showDivider = false,
                 )
             }
@@ -342,6 +428,17 @@ internal fun WechatMePage(viewModel: WechatViewModel, pageState: androidx.compos
                             title = stringResource(R.string.wx_settings_story),
                             onClick = { page = "story" },
                             leading = { WxIconChip(WxIcTime, Wx.coral) },
+                        )
+                        WxCell(
+                            title = stringResource(R.string.wx_settings_map_nearby),
+                            onClick = { page = "nearby" },
+                            leading = { WxIconChip(WxIcNearby, Wx.brand) },
+                            showDivider = true,
+                        )
+                        WxCell(
+                            title = stringResource(R.string.wx_settings_data),
+                            onClick = { page = "data" },
+                            leading = { WxIconChip(WxIcDelete, Wx.red) },
                             showDivider = false,
                         )
                     }
@@ -379,6 +476,12 @@ internal fun WechatMePage(viewModel: WechatViewModel, pageState: androidx.compos
     }
     WxSlideOver(visible = page == "story") {
         WechatStorySettingsPage(viewModel, settings, data, onBack = { page = "" })
+    }
+    WxSlideOver(visible = page == "nearby") {
+        WechatNearbySettingsPage(viewModel, settings, data, onBack = { page = "" })
+    }
+    WxSlideOver(visible = page == "data") {
+        WechatDataSettingsPage(viewModel, onBack = { page = "" })
     }
 
     // 资料编辑层与头像弹层：必须留在上面这个 Box 里——Pager 页内容只摆放第一个
@@ -968,6 +1071,644 @@ private fun WechatAppearanceSettingsPage(
     }
 }
 
+/**
+ * 「数据」页（2026-12-25）：只放「清除本对话微信数据」。
+ * 确认框里单独确认是否连媒体文件一起删（默认删）；身份「我」与微信设置始终保留。
+ */
+@Composable
+private fun WechatDataSettingsPage(viewModel: WechatViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var deleteMedia by rememberSaveable { mutableStateOf(true) }
+    WechatSubPage(stringResource(R.string.wx_settings_data), onBack) {
+        Column(Modifier.padding(16.dp)) {
+            WxCellsGroup {
+                WxCell(
+                    title = stringResource(R.string.wx_data_clear_title),
+                    desc = stringResource(R.string.wx_data_clear_desc),
+                    onClick = { confirming = true },
+                    leading = { WxIconChip(WxIcDelete, Wx.red) },
+                    showDivider = false,
+                )
+            }
+        }
+    }
+    if (confirming) {
+        WxDialog(
+            onDismiss = { confirming = false },
+            title = stringResource(R.string.wx_clear_data_title),
+            text = stringResource(R.string.wx_clear_data_text),
+            content = {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .clickable { deleteMedia = !deleteMedia },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = deleteMedia,
+                        onCheckedChange = { deleteMedia = it },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.wx_clear_data_media),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = Wx.fg1,
+                    )
+                }
+            },
+            confirmText = stringResource(R.string.wx_clear_data_confirm),
+            onConfirm = {
+                confirming = false
+                viewModel.clearConversationData(deleteMedia) { ok ->
+                    Toast.makeText(
+                        context,
+                        context.getString(if (ok) R.string.wx_clear_data_done else R.string.wx_clear_data_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            dismissText = stringResource(R.string.wx_cancel),
+            destructive = true,
+        )
+    }
+}
+
+/**
+ * 「地图与附近的人」设置（V2 docs/WECHAT_NEARBY_V2_DESIGN.md §1）：附近的人性别、年龄区间、
+ * 每段主动敲门人数、模块上下文注入（[WxModuleContextSettings]）与黑名单管理。
+ * 全部存 [WechatSettings]（全局），选择立即落盘。
+ */
+@Composable
+private fun WechatNearbySettingsPage(
+    viewModel: WechatViewModel,
+    settings: WechatSettings,
+    data: WechatData,
+    onBack: () -> Unit,
+) {
+    val toast = rememberSavedToast()
+    fun save(transform: (WechatSettings) -> WechatSettings) {
+        viewModel.saveSettings(transform(viewModel.settings.value))
+        toast()
+    }
+    WechatSubPage(stringResource(R.string.wx_settings_map_nearby), onBack) {
+        Column(Modifier.padding(16.dp)) {
+            // 性别（V2 §1 / §6）：作用于批量生成与敲门候选。
+            WxSectionTitle(stringResource(R.string.wx_nearby_gender_setting))
+            WxCellsGroup {
+                val modes: List<Pair<String, String>> = listOf(
+                    WX_NEARBY_GENDER_FEMALE_ONLY to stringResource(R.string.wx_nearby_gender_female_only),
+                    WX_NEARBY_GENDER_FEMALE_LEAN to stringResource(R.string.wx_nearby_gender_female_lean),
+                    WX_NEARBY_GENDER_MALE_LEAN to stringResource(R.string.wx_nearby_gender_male_lean),
+                    WX_NEARBY_GENDER_ANY to stringResource(R.string.wx_nearby_gender_any),
+                )
+                val currentMode = normalizeNearbyGenderMode(settings.nearbyGenderMode)
+                modes.forEachIndexed { index, (value, label) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                save { it.copy(nearbyGenderMode = value) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        RadioButton(selected = currentMode == value, onClick = { save { it.copy(nearbyGenderMode = value) } })
+                        Text(label, fontSize = 17.sp, color = Wx.fg0)
+                    }
+                    if (index < modes.lastIndex) {
+                        Box(
+                            Modifier
+                                .padding(start = 40.dp)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Wx.line),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.wx_nearby_gender_hint),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = Wx.fg1,
+            )
+            Spacer(Modifier.height(16.dp))
+            // 年龄区间（V6 docs/WECHAT_NEARBY_V6_DESIGN.md §3.4）：0 = 不限，只进提示词不过滤。
+            // 点行弹输入框（样式照模块上下文设置的数量项）；保存时 0..99 钳制，min > max 自动对调。
+            var editingAge by rememberSaveable { mutableStateOf<String?>(null) }
+            var ageInput by rememberSaveable { mutableStateOf("") }
+            val unlimitedLabel = stringResource(R.string.wx_nearby_age_unlimited)
+            WxSectionTitle(stringResource(R.string.wx_nearby_age_setting))
+            WxCellsGroup {
+                listOf(
+                    "min" to stringResource(R.string.wx_nearby_age_min),
+                    "max" to stringResource(R.string.wx_nearby_age_max),
+                ).forEachIndexed { index, (key, label) ->
+                    val value = if (key == "min") settings.nearbyAgeMin else settings.nearbyAgeMax
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                editingAge = key
+                                ageInput = value.takeIf { it > 0 }?.toString().orEmpty()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(label, fontSize = 17.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+                        Text(
+                            if (value > 0) "$value" else unlimitedLabel,
+                            fontSize = 15.sp,
+                            color = if (value > 0) Wx.brand else Wx.fg2,
+                        )
+                    }
+                    if (index == 0) {
+                        Box(
+                            Modifier
+                                .padding(start = 16.dp)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Wx.line),
+                        )
+                    }
+                }
+            }
+            editingAge?.let { key ->
+                WxDialog(
+                    onDismiss = { editingAge = null },
+                    title = stringResource(if (key == "min") R.string.wx_nearby_age_min else R.string.wx_nearby_age_max),
+                    content = {
+                        WxTextField(
+                            ageInput,
+                            { next -> ageInput = next.filter(Char::isDigit).take(3) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                        )
+                    },
+                    confirmText = stringResource(R.string.wx_save),
+                    onConfirm = {
+                        val saved = (ageInput.trim().toIntOrNull() ?: 0).coerceIn(0, 99)
+                        val min = if (key == "min") saved else settings.nearbyAgeMin
+                        val max = if (key == "max") saved else settings.nearbyAgeMax
+                        // min > max 自动对调（V6 §3.3）。
+                        val (lo, hi) = if (min > max) max to min else min to max
+                        save { it.copy(nearbyAgeMin = lo, nearbyAgeMax = hi) }
+                        editingAge = null
+                    },
+                    dismissText = stringResource(R.string.wx_cancel),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            // 敲门频率（沿用既有设置项）。
+            WxSectionTitle(stringResource(R.string.wx_nearby_knock_setting))
+            WxCellsGroup {
+                val current = WechatGreetingOps.clampKnocksPerSegment(settings.knockMinPerSegment)
+                (0..WechatGreetingOps.KNOCK_SETTING_MAX).forEachIndexed { index, value ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { save { it.copy(knockMinPerSegment = value) } }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        RadioButton(
+                            selected = current == value,
+                            onClick = { save { it.copy(knockMinPerSegment = value) } },
+                        )
+                        Text(
+                            stringResource(R.string.wx_nearby_knock_option, value),
+                            fontSize = 17.sp,
+                            color = Wx.fg0,
+                        )
+                    }
+                    if (index < WechatGreetingOps.KNOCK_SETTING_MAX) {
+                        Box(
+                            Modifier
+                                .padding(start = 40.dp)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Wx.line),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.wx_nearby_knock_setting_hint),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = Wx.fg1,
+            )
+            // 上下文注入（生成新人 / 刷新心情）2026-12-25 迁去附近的人页右上角 ⋯ 菜单，
+            // 与地图页 ⋯ 菜单的 mapContext 各归各位；「我」页只留敲门与黑名单。
+            // 黑名单（V2 §9.5）：只记名字，可移出。
+            Spacer(Modifier.height(16.dp))
+            WxSectionTitle(stringResource(R.string.wx_nearby_blocklist_setting))
+            WxCellsGroup {
+                if (data.nearbyBlocklist.isEmpty()) {
+                    Text(
+                        stringResource(R.string.wx_nearby_blocklist_empty),
+                        fontSize = 15.sp,
+                        color = Wx.fg2,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                } else {
+                    data.nearbyBlocklist.forEachIndexed { index, name ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(name, fontSize = 16.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+                            Text(
+                                stringResource(R.string.wx_nearby_blocklist_remove),
+                                fontSize = 15.sp,
+                                color = Wx.brand,
+                                modifier = Modifier
+                                    .clickable {
+                                        viewModel.scope.launch {
+                                            viewModel.updatePhone {
+                                                it.copy(nearbyBlocklist = it.nearbyBlocklist - name)
+                                            }
+                                            toast()
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp),
+                            )
+                        }
+                        if (index < data.nearbyBlocklist.lastIndex) {
+                            Box(
+                                Modifier
+                                    .padding(start = 16.dp)
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(Wx.line),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.wx_nearby_blocklist_hint),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = Wx.fg1,
+            )
+        }
+    }
+}
+
+/** 模块上下文配置的布尔项键（设置页开关用）。 */
+private fun WxModuleContextSettings.section(key: String): Boolean = when (key) {
+    WxModuleMaterials.CHARACTER -> character
+    WxModuleMaterials.WORLD_BOOK -> worldBook
+    WxModuleMaterials.STORY -> story
+    WxModuleMaterials.CHATS -> chats
+    WxModuleMaterials.CONTACTS -> contacts
+    WxModuleMaterials.NEARBY -> nearby
+    WxModuleMaterials.FEED -> feed
+    WxModuleMaterials.ME -> me
+    else -> false
+}
+
+private fun WxModuleContextSettings.setSection(key: String, value: Boolean): WxModuleContextSettings = when (key) {
+    WxModuleMaterials.CHARACTER -> copy(character = value)
+    WxModuleMaterials.WORLD_BOOK -> copy(worldBook = value)
+    WxModuleMaterials.STORY -> copy(story = value)
+    WxModuleMaterials.CHATS -> copy(chats = value)
+    WxModuleMaterials.CONTACTS -> copy(contacts = value)
+    WxModuleMaterials.NEARBY -> copy(nearby = value)
+    WxModuleMaterials.FEED -> copy(feed = value)
+    WxModuleMaterials.ME -> copy(me = value)
+    else -> this
+}
+
+/** 模块上下文配置的数量项键与取值范围。 */
+private object WxContextNumber {
+    const val CHAT_LIMIT = "chatLimit"
+    const val CHAT_DAYS = "chatDays"
+    const val FEED_LIMIT = "feedLimit"
+    const val INJECT_CHARS = "injectChars"
+}
+
+private fun WxModuleContextSettings.number(key: String): Int = when (key) {
+    WxContextNumber.CHAT_LIMIT -> chatLimit
+    WxContextNumber.CHAT_DAYS -> chatDays
+    WxContextNumber.FEED_LIMIT -> feedLimit
+    WxContextNumber.INJECT_CHARS -> injectChars
+    else -> 0
+}
+
+private fun WxModuleContextSettings.setNumber(key: String, value: Int): WxModuleContextSettings = when (key) {
+    WxContextNumber.CHAT_LIMIT -> copy(chatLimit = value.coerceIn(1, 200))
+    WxContextNumber.CHAT_DAYS -> copy(chatDays = value.coerceIn(-1, 30))
+    WxContextNumber.FEED_LIMIT -> copy(feedLimit = value.coerceIn(1, 100))
+    WxContextNumber.INJECT_CHARS -> copy(injectChars = value.coerceIn(0, 1000))
+    else -> this
+}
+
+/** 数量项的展示标签与输入框提示（提示为 null = 无特殊说明）。 */
+private fun numberLabel(key: String): Int = when (key) {
+    WxContextNumber.CHAT_LIMIT -> R.string.wx_ctx_chat_limit
+    WxContextNumber.CHAT_DAYS -> R.string.wx_ctx_chat_days
+    WxContextNumber.FEED_LIMIT -> R.string.wx_ctx_feed_limit
+    WxContextNumber.INJECT_CHARS -> R.string.wx_ctx_inject_chars
+    else -> R.string.wx_ctx_number_title
+}
+
+private fun numberHint(key: String): Int? = when (key) {
+    WxContextNumber.CHAT_DAYS -> R.string.wx_ctx_chat_days_unlimited
+    WxContextNumber.INJECT_CHARS -> R.string.wx_ctx_inject_hint
+    else -> null
+}
+
+/** 编辑器的一节材料：开关 + 灰字说明 + 挂在本节下的数量项。 */
+private class WxContextSection(
+    val key: String,
+    val labelRes: Int,
+    val descRes: Int,
+    val numbers: List<String> = emptyList(),
+)
+
+/**
+ * 固定必带的一节材料（2026-12-26 分支上下文页引入）：没有开关、只列条目让用户知道
+ * 请求里有什么；[actionRes] 非空时行尾出「前往设置」入口，点击回调 [WxModuleContextEditor.onOpenFixed]。
+ * [contentText] 非空时在说明下附实际会带的内容快照（只读、默认折叠可展开，2026-12-26
+ * 「会用到的上下文都要能看见」口径）。
+ */
+internal class WxFixedContextSection(
+    val key: String,
+    val labelRes: Int,
+    val descRes: Int,
+    val actionRes: Int? = null,
+    val contentText: String? = null,
+)
+
+/**
+ * 模块上下文注入编辑器（两处共用，2026-12-25 按「微信上下文设置」页样式重构）：
+ * 每个材料一节 = 开关 + 灰字说明，数量项挂在所属材料节下、点数值弹输入框（−/+ 已废）。
+ * [ctx] 是当前配置，[onContext] 落盘新的 [WxModuleContextSettings]——地图设置页传
+ * mapContext，附近的人页 ⋯ 菜单分别传 nearbyContext（生成新人）与 refreshContext（刷新心情）。
+ * [includeKeys] = null 显示全部节；给集合则只显示集合内的节（刷新心情没有联系人 / 附近节）。
+ * 联系人朋友圈已退出材料。
+ */
+@Composable
+internal fun WxModuleContextEditor(
+    ctx: WxModuleContextSettings,
+    onContext: (WxModuleContextSettings) -> Unit,
+    includeKeys: Set<String>? = null,
+    fixedSections: List<WxFixedContextSection> = emptyList(),
+    onOpenFixed: (String) -> Unit = {},
+    /** 可开关材料节的说明文案覆盖（key → strings 资源）：分支上下文页用分支口径替换通用说明。 */
+    descOverrides: Map<String, Int> = emptyMap(),
+    /** 可开关材料节的内容快照（key → 只读全文，默认折叠可展开）：分支上下文页给聊天记录预览。 */
+    sectionContents: Map<String, String> = emptyMap(),
+) {
+    // 点开的数量项：numberKey + 输入框内容两个字段分开记（Pair 没有 Saver，合一个
+    // rememberSaveable 存不下来）。输入确认时才落盘；转屏 / 深色切换后弹窗和输入不丢。
+    var editingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingValue by rememberSaveable { mutableStateOf("") }
+    // 展开全文的节（内容快照默认折叠，点「展开」看全量；可开关节与固定节共用一个状态）。
+    var expandedFixedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = editingKey?.let { it to editingValue }
+    val allSections = listOf(
+        WxContextSection(WxModuleMaterials.CHARACTER, R.string.wx_ctx_character, R.string.wx_ctx_desc_character),
+        WxContextSection(WxModuleMaterials.WORLD_BOOK, R.string.wx_ctx_world_book, R.string.wx_ctx_desc_world_book),
+        WxContextSection(WxModuleMaterials.STORY, R.string.wx_ctx_story, R.string.wx_ctx_desc_story),
+        WxContextSection(WxModuleMaterials.CHATS, R.string.wx_ctx_chats, R.string.wx_ctx_desc_chats,
+            numbers = listOf(WxContextNumber.CHAT_LIMIT, WxContextNumber.CHAT_DAYS)),
+        WxContextSection(WxModuleMaterials.CONTACTS, R.string.wx_ctx_contacts, R.string.wx_ctx_desc_contacts,
+            numbers = listOf(WxContextNumber.INJECT_CHARS)),
+        WxContextSection(WxModuleMaterials.NEARBY, R.string.wx_ctx_nearby, R.string.wx_ctx_desc_nearby),
+        WxContextSection(WxModuleMaterials.FEED, R.string.wx_ctx_feed, R.string.wx_ctx_desc_feed,
+            numbers = listOf(WxContextNumber.FEED_LIMIT)),
+        WxContextSection(WxModuleMaterials.ME, R.string.wx_ctx_me, R.string.wx_ctx_desc_me),
+    )
+    val sections = if (includeKeys == null) allSections else allSections.filter { it.key in includeKeys }
+    Column {
+        sections.forEachIndexed { index, section ->
+            WxCellsGroup {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(stringResource(section.labelRes), fontSize = 17.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = ctx.section(section.key),
+                        onCheckedChange = { on -> onContext(with(ctx) { setSection(section.key, on) }) },
+                    )
+                }
+                Text(
+                    stringResource(descOverrides[section.key] ?: section.descRes),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = Wx.fg1,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+                // 内容快照（只读预览，2026-12-26「会用到的上下文都要能看见」）：默认折叠
+                // 4 行，点「展开」看全量；空内容给占位说明。
+                sectionContents[section.key]?.let { content ->
+                    val expanded = expandedFixedKey == section.key
+                    Text(
+                        content.ifBlank { stringResource(R.string.wx_branch_ctx_preview_empty) },
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = Wx.fg0,
+                        maxLines = if (expanded) Int.MAX_VALUE else 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                    )
+                    Text(
+                        stringResource(
+                            if (expanded) R.string.wx_branch_ctx_collapse else R.string.wx_branch_ctx_expand,
+                        ),
+                        fontSize = 13.sp,
+                        color = Wx.brand,
+                        modifier = Modifier
+                            .clickable { expandedFixedKey = if (expanded) null else section.key }
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                }
+                section.numbers.forEach { numberKey ->
+                    Box(
+                        Modifier
+                            .padding(start = 16.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Wx.line),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                editingKey = numberKey
+                                editingValue = ctx.number(numberKey).toString()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(stringResource(numberLabel(numberKey)), fontSize = 15.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+                        Text(
+                            "${ctx.number(numberKey)}",
+                            fontSize = 15.sp,
+                            color = Wx.brand,
+                        )
+                    }
+                }
+            }
+            if (index < sections.lastIndex) Spacer(Modifier.height(8.dp))
+        }
+        // 固定必带节（2026-12-26）：排在可开关节之后；有跳转入口的整行可点，行尾绿字「前往设置」，
+        // 没有的只列条目 + 说明，行尾灰字「必带」——让用户知道请求里恒有什么、去哪里控制。
+        if (fixedSections.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            fixedSections.forEachIndexed { index, section ->
+                WxCellsGroup {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (section.actionRes != null) {
+                                    Modifier.clickable { onOpenFixed(section.key) }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(stringResource(section.labelRes), fontSize = 17.sp, color = Wx.fg0, modifier = Modifier.weight(1f))
+                        if (section.actionRes != null) {
+                            Text(
+                                stringResource(section.actionRes),
+                                fontSize = 15.sp,
+                                color = Wx.brand,
+                            )
+                        } else {
+                            Text(
+                                stringResource(R.string.wx_branch_ctx_fixed_badge),
+                                fontSize = 12.sp,
+                                color = Wx.fg2,
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(section.descRes),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = Wx.fg1,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    )
+                    // 内容快照（只读预览，2026-12-26「会用到的上下文都要能看见」）：默认折叠
+                    // 4 行，点「展开」看全量；空内容给占位说明，不渲染空块。
+                    section.contentText?.let { content ->
+                        val expanded = expandedFixedKey == section.key
+                        Text(
+                            content.ifBlank { stringResource(R.string.wx_branch_ctx_preview_empty) },
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = Wx.fg0,
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                        )
+                        Text(
+                            stringResource(
+                                if (expanded) R.string.wx_branch_ctx_collapse else R.string.wx_branch_ctx_expand,
+                            ),
+                            fontSize = 13.sp,
+                            color = Wx.brand,
+                            modifier = Modifier
+                                .clickable { expandedFixedKey = if (expanded) null else section.key }
+                                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        )
+                    }
+                }
+                if (index < fixedSections.lastIndex) Spacer(Modifier.height(8.dp))
+            }
+        }
+    }
+    editing?.let { (numberKey, value) ->
+        WxDialog(
+            onDismiss = { editingKey = null },
+            title = stringResource(numberLabel(numberKey)),
+            text = numberHint(numberKey)?.let { stringResource(it) },
+            content = {
+                WxTextField(
+                    value,
+                    { next ->
+                        editingValue = next.filter { it.isDigit() || it == '-' }.take(5)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+            },
+            confirmText = stringResource(R.string.wx_save),
+            onConfirm = {
+                editingValue.toIntOrNull()?.let { onContext(ctx.setNumber(numberKey, it)) }
+                editingKey = null
+            },
+            dismissText = stringResource(R.string.wx_cancel),
+        )
+    }
+}
+
+/**
+ * 上下文注入设置页的全屏骨架（2026-12-25 复核抽并；此前地图页 / 附近生成 / 附近刷新三处
+ * 近拷贝，且返回键行为已经分叉）。顶栏 + 滚动列 + 共用编辑器 + 灰字脚注，系统返回先关本页。
+ */
+@Composable
+internal fun WxModuleContextSettingsPage(
+    titleRes: Int,
+    hintRes: Int,
+    ctx: WxModuleContextSettings,
+    onContext: (WxModuleContextSettings) -> Unit,
+    includeKeys: Set<String>? = null,
+    fixedSections: List<WxFixedContextSection> = emptyList(),
+    onOpenFixed: (String) -> Unit = {},
+    /** 可开关材料节的说明文案覆盖（分支上下文页用分支口径），透传给编辑器。 */
+    descOverrides: Map<String, Int> = emptyMap(),
+    /** 可开关材料节的内容快照（只读预览），透传给编辑器。 */
+    sectionContents: Map<String, String> = emptyMap(),
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    Box(Modifier.fillMaxSize().background(Wx.bg0)) {
+        Column(Modifier.fillMaxSize()) {
+            WxTopBar(title = stringResource(titleRes), onBack = onDismiss)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            ) {
+                WxModuleContextEditor(
+                    ctx = ctx,
+                    onContext = onContext,
+                    includeKeys = includeKeys,
+                    fixedSections = fixedSections,
+                    onOpenFixed = onOpenFixed,
+                    descOverrides = descOverrides,
+                    sectionContents = sectionContents,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    stringResource(hintRes),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = Wx.fg1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun WechatApiSettingsPage(viewModel: WechatViewModel, settings: WechatSettings, onBack: () -> Unit) {
     val toast = rememberSavedToast()
@@ -1481,6 +2222,7 @@ internal fun rememberStoryInjectionTokens(
             mediaFullCount = settings.effectiveMediaPromptFullCount,
             days = settings.storyInjectDays,
             hours = settings.storyInjectHours,
+            contactChars = settings.storyContactChars,
         )?.let { TokenBudget.estimateTokens(it) } ?: 0
     }
 }
@@ -1636,6 +2378,14 @@ private fun WechatPromptSettingsPage(viewModel: WechatViewModel, settings: Wecha
                 onDeleteRequest = askDelete, onChange = { draft = it },
             )
             PromptSlot(
+                WechatPromptSlot.NEARBY, R.string.wx_prompt_nearby_label, draft, maxLines = 10,
+                onDeleteRequest = askDelete, onChange = { draft = it },
+            )
+            PromptSlot(
+                WechatPromptSlot.FRIEND_REQUEST, R.string.wx_prompt_friend_request_label, draft, maxLines = 6,
+                onDeleteRequest = askDelete, onChange = { draft = it },
+            )
+            PromptSlot(
                 WechatPromptSlot.GROUP, R.string.wx_prompt_group_label, draft, maxLines = 10,
                 onDeleteRequest = askDelete, onChange = { draft = it },
             )
@@ -1698,6 +2448,11 @@ private fun WechatPromptSettingsPage(viewModel: WechatViewModel, settings: Wecha
             PromptSlot(
                 WechatPromptSlot.TIME_TAG, R.string.wx_prompt_timetag_label, draft, maxLines = 10,
                 note = R.string.wx_prompt_timetag_note,
+                onDeleteRequest = askDelete, onChange = { draft = it },
+            )
+            PromptSlot(
+                WechatPromptSlot.STORY_BRANCH_SUMMARY, R.string.wx_prompt_story_branch_summary_label, draft,
+                maxLines = 10,
                 onDeleteRequest = askDelete, onChange = { draft = it },
             )
             Spacer(Modifier.height(16.dp))
@@ -1843,20 +2598,35 @@ private fun WechatPromptSettingsPage(viewModel: WechatViewModel, settings: Wecha
     }
 }
 
+/** 注入量页每个大类下的一行作用域说明（2026-12-26）：这个数字影响哪个请求、不影响哪个。 */
+@Composable
+private fun WxInjectScopeHint(res: Int) {
+    Text(
+        stringResource(res),
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = Wx.fg2,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
+}
+
 /**
  * 注入量设置页：所有「往上下文里带多少条 / 带哪个时间范围」的配置集中在这里——
  * 私聊（聊天窗口 + 描边卡片里的「TA 所在的群聊」）、群聊（聊天窗口 + 「群内成员的私聊」）、
- * 朋友圈（时间范围滚轮 + 每窗口条数）、微信 → 正文（私聊 / 群聊 / 朋友圈注入条数，
- * 含 token 估算）。条数输入即改即存，时间范围点开滚轮弹层选完落盘。
+ * 朋友圈（时间范围滚轮 + 每窗口条数）、微信 → 正文（「微信内容贴近回复注入」开关 +
+ * 时间范围 + 私聊 / 群聊 / 朋友圈注入条数，含 token 估算）。条数输入即改即存，
+ * 时间范围点开滚轮弹层选完落盘，开关即改即存 + toast。
  */
 @Composable
 private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: WechatSettings, onBack: () -> Unit) {
     val context = LocalContext.current
+    val toast = rememberSavedToast()
     var singleWindow by rememberSaveable { mutableStateOf(settings.historyMessageLimit.toString()) }
     var groupWindow by rememberSaveable { mutableStateOf(settings.groupHistoryMessageLimit.toString()) }
     var injectMax by rememberSaveable { mutableStateOf(settings.storyInjectMaxMessages.toString()) }
     var injectMaxGroup by rememberSaveable { mutableStateOf(settings.storyInjectMaxGroupMessages.toString()) }
     var injectMaxMoments by rememberSaveable { mutableStateOf(settings.storyInjectMaxMoments.toString()) }
+    var contactChars by rememberSaveable { mutableStateOf(settings.storyContactChars.toString()) }
     var momentsLimit by rememberSaveable { mutableStateOf(settings.momentsHistoryMaxPerChat.toString()) }
     var peerLimit by rememberSaveable { mutableStateOf(settings.peerGroupHistoryLimit.toString()) }
     var peerChats by rememberSaveable { mutableStateOf(settings.peerGroupHistoryMaxChats.toString()) }
@@ -1869,7 +2639,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
     var showMemberWheel by rememberSaveable { mutableStateOf(false) }
     var showStoryWheel by rememberSaveable { mutableStateOf(false) }
     DebouncedAutoSaveEffect(
-        values = { listOf(singleWindow, groupWindow, injectMax, injectMaxGroup, injectMaxMoments, momentsLimit, peerLimit, peerChats, peerBudget, memberLimit, mediaEnabled, mediaFull) },
+        values = { listOf(singleWindow, groupWindow, injectMax, injectMaxGroup, injectMaxMoments, contactChars, momentsLimit, peerLimit, peerChats, peerBudget, memberLimit, mediaEnabled, mediaFull) },
         save = {
             val latest = viewModel.settings.value
             viewModel.saveSettings(
@@ -1879,6 +2649,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
                     storyInjectMaxMessages = injectMax.toIntOrNull()?.coerceIn(1, 5000) ?: latest.storyInjectMaxMessages,
                     storyInjectMaxGroupMessages = injectMaxGroup.toIntOrNull()?.coerceIn(1, 5000) ?: latest.storyInjectMaxGroupMessages,
                     storyInjectMaxMoments = injectMaxMoments.toIntOrNull()?.coerceIn(1, 200) ?: latest.storyInjectMaxMoments,
+                    storyContactChars = contactChars.toIntOrNull()?.coerceIn(0, 1000) ?: latest.storyContactChars,
                     momentsHistoryMaxPerChat = momentsLimit.toIntOrNull()?.coerceIn(1, 2000) ?: latest.momentsHistoryMaxPerChat,
                     peerGroupHistoryLimit = peerLimit.toIntOrNull()?.coerceIn(0, 2000) ?: latest.peerGroupHistoryLimit,
                     peerGroupHistoryMaxChats = peerChats.toIntOrNull()?.coerceIn(1, 100) ?: latest.peerGroupHistoryMaxChats,
@@ -1891,36 +2662,17 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
         },
     )
 
-    // 时间范围的展示文案：不限 / 纯小时 / 纯天 / 天 + 小时。
-    val timeSummary = when {
-        settings.momentsHistoryDays < 0 -> stringResource(R.string.wx_inject_time_unlimited)
-        settings.momentsHistoryDays == 0 -> stringResource(R.string.wx_inject_time_hours, settings.momentsHistoryHours)
-        settings.momentsHistoryHours == 0 -> stringResource(R.string.wx_inject_time_days, settings.momentsHistoryDays)
-        else -> stringResource(R.string.wx_inject_time_days_hours, settings.momentsHistoryDays, settings.momentsHistoryHours)
-    }
-    val peerTimeSummary = when {
-        settings.peerGroupHistoryDays < 0 -> stringResource(R.string.wx_inject_time_unlimited)
-        settings.peerGroupHistoryDays == 0 -> stringResource(R.string.wx_inject_time_hours, settings.peerGroupHistoryHours)
-        settings.peerGroupHistoryHours == 0 -> stringResource(R.string.wx_inject_time_days, settings.peerGroupHistoryDays)
-        else -> stringResource(R.string.wx_inject_time_days_hours, settings.peerGroupHistoryDays, settings.peerGroupHistoryHours)
-    }
-    val memberTimeSummary = when {
-        settings.groupMemberPrivateDays < 0 -> stringResource(R.string.wx_inject_time_unlimited)
-        settings.groupMemberPrivateDays == 0 -> stringResource(R.string.wx_inject_time_hours, settings.groupMemberPrivateHours)
-        settings.groupMemberPrivateHours == 0 -> stringResource(R.string.wx_inject_time_days, settings.groupMemberPrivateDays)
-        else -> stringResource(R.string.wx_inject_time_days_hours, settings.groupMemberPrivateDays, settings.groupMemberPrivateHours)
-    }
-    val storyTimeSummary = when {
-        settings.storyInjectDays < 0 -> stringResource(R.string.wx_inject_time_unlimited)
-        settings.storyInjectDays == 0 -> stringResource(R.string.wx_inject_time_hours, settings.storyInjectHours)
-        settings.storyInjectHours == 0 -> stringResource(R.string.wx_inject_time_days, settings.storyInjectDays)
-        else -> stringResource(R.string.wx_inject_time_days_hours, settings.storyInjectDays, settings.storyInjectHours)
-    }
+    // 时间范围的展示文案：与只读上下文说明共用同一个格式化函数。
+    val timeSummary = wxTimeWindowLabel(settings.momentsHistoryDays, settings.momentsHistoryHours)
+    val peerTimeSummary = wxTimeWindowLabel(settings.peerGroupHistoryDays, settings.peerGroupHistoryHours)
+    val memberTimeSummary = wxTimeWindowLabel(settings.groupMemberPrivateDays, settings.groupMemberPrivateHours)
+    val storyTimeSummary = wxTimeWindowLabel(settings.storyInjectDays, settings.storyInjectHours)
 
     WechatSubPage(stringResource(R.string.wx_settings_inject), onBack) {
         Column(Modifier.padding(16.dp)) {
             // 私聊：聊天窗口历史条数 + 描边卡片里的「TA 所在的群聊」（群聊 → 私聊的背景注入）。
             WxSectionTitle(stringResource(R.string.wx_inject_single_section))
+            WxInjectScopeHint(R.string.wx_inject_scope_single)
             WxSectionTitle(stringResource(R.string.wx_inject_single_window))
             WxTextField(
                 singleWindow, { singleWindow = it.filter(Char::isDigit).take(4) },
@@ -1937,6 +2689,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
             // 没有入口；时间窗口与朋友圈同款滚轮。
             WxBorderedCard(modifier = Modifier.padding(horizontal = 8.dp)) {
                 WxSectionTitle(stringResource(R.string.wx_inject_peer_section))
+                WxInjectScopeHint(R.string.wx_inject_scope_peer)
                 WxCellsGroup {
                     WxCell(
                         title = stringResource(R.string.wx_inject_peer_window),
@@ -1990,6 +2743,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
 
             // 群聊：聊天窗口历史条数 + 描边卡片里的「群内成员的私聊」（私聊 → 群聊的背景注入）。
             WxSectionTitle(stringResource(R.string.wx_inject_group_section))
+            WxInjectScopeHint(R.string.wx_inject_scope_group)
             WxSectionTitle(stringResource(R.string.wx_inject_group_window))
             WxTextField(
                 groupWindow, { groupWindow = it.filter(Char::isDigit).take(4) },
@@ -2006,6 +2760,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
             // 「TA 所在群聊」互为镜像——私聊窗口带群记录，群聊窗口带成员私聊记录。
             WxBorderedCard(modifier = Modifier.padding(horizontal = 8.dp)) {
                 WxSectionTitle(stringResource(R.string.wx_inject_member_section))
+                WxInjectScopeHint(R.string.wx_inject_scope_member)
                 WxCellsGroup {
                     WxCell(
                         title = stringResource(R.string.wx_inject_member_window),
@@ -2035,6 +2790,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
             WxSectionDivider()
 
             WxSectionTitle(stringResource(R.string.wx_inject_moments_section))
+            WxInjectScopeHint(R.string.wx_inject_scope_moments)
             WxCellsGroup {
                 WxCell(
                     title = stringResource(R.string.wx_inject_moments_window),
@@ -2062,8 +2818,27 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
             WxSectionDivider()
 
             WxSectionTitle(stringResource(R.string.wx_inject_story_section))
-            // 微信 → 正文 的时间窗口：私聊、群聊、朋友圈共用，先按时间过滤再按条数截断。
+            WxInjectScopeHint(R.string.wx_inject_scope_story)
+            // 「微信内容贴近回复注入」（手机级，即改即存；原在「剧情上下文」页，方向 /
+            // 作用域 / 同类参数都在「微信 → 正文」分区，2026-12-25 挪进来放第一项）+
+            // 时间窗口：私聊、群聊、朋友圈共用，先按时间过滤再按条数截断。
             WxCellsGroup {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.wx_story_tail_inject),
+                        fontSize = 17.sp, color = Wx.fg0, modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = settings.storyTailInject,
+                        onCheckedChange = {
+                            viewModel.saveSettings(viewModel.settings.value.copy(storyTailInject = it))
+                            toast()
+                        },
+                    )
+                }
                 WxCell(
                     title = stringResource(R.string.wx_inject_story_window),
                     desc = storyTimeSummary,
@@ -2072,7 +2847,22 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
                 )
             }
             Text(
+                stringResource(R.string.wx_story_tail_inject_desc), fontSize = 14.sp, lineHeight = 20.sp,
+                color = Wx.fg1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            Text(
                 stringResource(R.string.wx_inject_story_window_hint), fontSize = 14.sp, lineHeight = 20.sp,
+                color = Wx.fg1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            WxSectionTitle(stringResource(R.string.wx_inject_contact_chars))
+            WxTextField(
+                contactChars, { contactChars = it.filter(Char::isDigit).take(4) },
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                singleLine = true,
+            )
+            Text(
+                stringResource(R.string.wx_inject_contact_chars_hint), fontSize = 14.sp, lineHeight = 20.sp,
                 color = Wx.fg1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(12.dp))
@@ -2134,6 +2924,7 @@ private fun WechatInjectSettingsPage(viewModel: WechatViewModel, settings: Wecha
             // 图片 / 视频提示词：开关打开 = 每个聊天窗口只保留最近 N 条完整提示词、更早的
             // 只留开头一小段（省 token）；关闭 = 不限制、全部全文。条数只在打开时显示。
             WxSectionTitle(stringResource(R.string.wx_inject_media_section))
+            WxInjectScopeHint(R.string.wx_inject_scope_media)
             WxCellsGroup {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2466,9 +3257,12 @@ private fun WechatWorldSettingsPage(
             entrySearchText = WechatPromptKit.depthScanText(material.messages, material.scanDepth),
         )
     }
-    fun picked(book: WechatViewModel.WorldBookOption): Int = effectiveEntries(book).sumOf { it.content.length }
-    val charsByBook = remember(options, scan, own, keyedMode) {
-        options.associate { it.id to picked(it) }
+    // 「去除条目内的脚本」开着时按剥后长度算（设计 §5.2），超限弹窗才和请求对得上。
+    fun pickedChars(book: WechatViewModel.WorldBookOption): Int = effectiveEntries(book).sumOf {
+        (if (settings.worldBookStripScripts) WechatPromptKit.stripWorldScripts(it.content) else it.content).length
+    }
+    val charsByBook = remember(options, scan, own, keyedMode, settings.worldBookStripScripts) {
+        options.associate { it.id to pickedChars(it) }
     }
 
     // 勾选合计超过上限：弹一次窗说明后果，确认后不再重复弹，直到回到限内再次超限。
@@ -2505,6 +3299,30 @@ private fun WechatWorldSettingsPage(
                         checked = own.worldBookAlwaysInject,
                         onCheckedChange = {
                             viewModel.updateSessionSettings { s -> s.copy(worldBookAlwaysInject = it) }
+                            toast()
+                        },
+                    )
+                }
+                // 「去除条目内的脚本」（手机级，设计 §4）：开 = 条目里的脚本（EJS 等模板）
+                // 发送前整段去掉只留文字；关 = 强力破限模式下整本书交给预设引擎渲染注入。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.wx_worlds_strip_scripts), fontSize = 17.sp, color = Wx.fg0)
+                        Text(stringResource(R.string.wx_worlds_strip_scripts_hint), fontSize = 12.sp, color = Wx.fg1)
+                        Text(
+                            stringResource(R.string.wx_worlds_strip_scripts_warn),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = Wx.orange,
+                        )
+                    }
+                    Switch(
+                        checked = settings.worldBookStripScripts,
+                        onCheckedChange = {
+                            viewModel.saveSettings(viewModel.settings.value.copy(worldBookStripScripts = it))
                             toast()
                         },
                     )
@@ -2589,6 +3407,7 @@ private fun WechatWorldSettingsPage(
             WechatWorldEntriesPage(
                 viewModel = viewModel, own = own, book = book,
                 keyedMode = keyedMode, scan = scan,
+                stripScripts = settings.worldBookStripScripts,
                 onBack = { pickingBookId = "" },
             )
         }
@@ -2602,6 +3421,8 @@ private fun WechatWorldEntriesPage(
     book: WechatViewModel.WorldBookOption,
     keyedMode: Boolean,
     scan: WechatViewModel.StoryScan?,
+    /** 「去除条目内的脚本」开关：开着时「已生效」字数按剥后长度算（设计 §5.2）。 */
+    stripScripts: Boolean,
     onBack: () -> Unit,
 ) {
     val excluded = own.worldBookExcludedEntries[book.id].orEmpty().toSet()
@@ -2618,6 +3439,10 @@ private fun WechatWorldEntriesPage(
         book.entries.filter { checked(it) && it.content.isNotBlank() }
     }
     val effective = effectiveEntries.size
+    // 开关开着时与请求同口径：按剥后长度算（纯脚本条目算 0 字）。
+    val effectiveChars = effectiveEntries.sumOf {
+        (if (stripScripts) WechatPromptKit.stripWorldScripts(it.content) else it.content).length
+    }
     val untitled = stringResource(R.string.wx_world_entry_untitled)
     val constantLabel = stringResource(R.string.wx_world_entry_constant)
     val keyedLabel = stringResource(R.string.wx_world_entry_keyed)
@@ -2640,10 +3465,18 @@ private fun WechatWorldEntriesPage(
                     R.string.wx_worlds_entries_summary,
                     effective,
                     book.entries.size,
-                    effectiveEntries.sumOf { it.content.length },
+                    effectiveChars,
                 ),
                 fontSize = 14.sp,
                 color = Wx.fg1,
+            )
+            Text(
+                stringResource(R.string.wx_worlds_reset_entries),
+                fontSize = 13.sp,
+                color = Wx.link,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .clickable { viewModel.resetWorldEntries(book.id) },
             )
             Spacer(Modifier.height(4.dp))
             WxCellsGroup {

@@ -70,9 +70,14 @@ internal class PersonaRepository(
         val default = Persona(
             id = "default-user",
             name = "用户",
-            description = "默认用户人设。",
+            description = DEFAULT_DESCRIPTION,
         )
         val path = layout.user.resolve("${default.id}.json")
         StorageFileOps.durableWriteText(durableFiles, path, json.encodeToString(default))
+    }
+
+    companion object {
+        /** 首次启动生成的占位人设描述：等于它视为「没有真实身份」，微信模块可据此让 AI 按剧情推断。 */
+        const val DEFAULT_DESCRIPTION = "默认用户人设。"
     }
 }

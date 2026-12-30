@@ -59,12 +59,13 @@ class WechatPromptSlotsTest {
     @Test fun `tiered slots read their built-in text in the stored tier`() {
         val tiered = WechatPromptSlot.entries.filter { it.tiered }
         assertEquals(
-            setOf(WechatPromptSlot.SINGLE, WechatPromptSlot.GROUP, WechatPromptSlot.STORY, WechatPromptSlot.MOMENTS, WechatPromptSlot.CALL),
+            setOf(WechatPromptSlot.SINGLE, WechatPromptSlot.GROUP, WechatPromptSlot.STORY, WechatPromptSlot.MOMENTS, WechatPromptSlot.NEARBY, WechatPromptSlot.CALL),
             tiered.toSet(),
         )
         // The call slot only comes in text and image (calls exist on those tiers only).
         assertEquals(WX_CALL_TIERS, WechatPromptSlot.CALL.tierChoices)
         assertEquals(WX_TIERS, WechatPromptSlot.SINGLE.tierChoices)
+        assertEquals(WX_TIERS, WechatPromptSlot.NEARBY.tierChoices)
         // Nothing stored: the text tier.
         val settings = WechatSettings()
         tiered.forEach { slot ->
@@ -72,6 +73,12 @@ class WechatPromptSlotsTest {
             assertEquals(slot.defaultText(WX_TIER_TEXT), settings.promptText(slot))
             assertTrue(settings.promptText(slot).contains("不要模仿"))
         }
+        // The stranger slot's protocol kinds follow the tier: image adds pictures, video swaps them.
+        assertTrue(settings.promptText(WechatPromptSlot.NEARBY).contains("[文本|语音]"))
+        val imageNearby = settings.copy(promptTiers = mapOf(WechatPromptSlot.NEARBY.id to WX_TIER_IMAGE))
+        assertTrue(imageNearby.promptText(WechatPromptSlot.NEARBY).contains("[文本|语音|图片]"))
+        val videoNearby = settings.copy(promptTiers = mapOf(WechatPromptSlot.NEARBY.id to WX_TIER_VIDEO))
+        assertTrue(videoNearby.promptText(WechatPromptSlot.NEARBY).contains("[文本|语音|视频]"))
         // The call slot's text built-in has no picture frame; the image one does.
         assertTrue(settings.promptText(WechatPromptSlot.CALL).contains("这个版本没有画面"))
         assertTrue(settings.promptText(WechatPromptSlot.CALL).contains("不要模仿"))
