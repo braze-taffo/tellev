@@ -3181,6 +3181,14 @@ object WechatPromptKit {
     }
 
     /**
+     * 世界书设置页的「勾选内容超出上限」判定（2026-12-30）：上限 0 = 不限制（与
+     * [fitCharBudget] 同口径）；[scanReady] = 关键词模式的正文扫描已回来——未就绪时统计
+     * 会把全部勾选条目按全量算，不能当超限弹窗（否则进页面闪一下）。
+     */
+    fun worldBookOverLimit(total: Int, charLimit: Int, scanReady: Boolean = true): Boolean =
+        scanReady && charLimit > 0 && total > charLimit
+
+    /**
      * 世界书条目剥脚本（设计 §5.4，「去除条目内的脚本」开关）：去掉所有 `<% … %>` 块——
      * EJS 各变体的开闭记号（`<%_`、`<%=`、`<%-`、`<%#` 与 `_%>`、`-%>`、`%%>`）都以
      * `<%` 起、`%>` 止，一个懒匹配全盖住。剩余文字 trim，纯脚本条目返回空串（调用方丢弃，

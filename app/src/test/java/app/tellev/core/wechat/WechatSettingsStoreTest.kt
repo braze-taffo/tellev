@@ -287,18 +287,44 @@ class WechatSettingsStoreTest {
         assertEquals(20, WechatSettingsStore(base).load().refreshContext.chatLimit)
     }
 
-    @Test fun `world book strip scripts switch roundtrips and old archives default to on`() = runBlocking {
+    @Test fun `world book strip scripts switch roundtrips and old archives default to off`() = runBlocking {
         val base = ExtensionSettingsStore(root)
         val store = WechatSettingsStore(base)
-        // 往返：开关关掉再读回来还是关。
-        store.save(WechatSettings(worldBookStripScripts = false))
-        assertEquals(false, store.load().worldBookStripScripts)
-        // 旧存档没有这个字段：走数据类默认值（开）。
+        // 往返：开关打开再读回来还是开。
+        store.save(WechatSettings(worldBookStripScripts = true))
+        assertEquals(true, store.load().worldBookStripScripts)
+        // 旧存档没有这个字段：走数据类默认值（2026-12-30 起默认关）。
         base.saveSettings("wechat", buildJsonObject {
             put("settings", buildJsonObject {
                 put("worldBookCharLimit", JsonPrimitive(50000))
             })
         })
-        assertEquals(true, WechatSettingsStore(base).load().worldBookStripScripts)
+        assertEquals(false, WechatSettingsStore(base).load().worldBookStripScripts)
+    }
+
+    @Test fun `world book switches default to off and the character linked book is checked once`() {
+        assertEquals(false, WechatSettings().worldBookStripScripts)
+        assertEquals(false, WechatSettings().worldBookAlwaysInject)
+        assertEquals(false, WechatSessionSettings().worldBookAlwaysInject)
+        // 未迁移会话：角色卡关联世界书补进勾选并置位。
+        val fresh = WechatSessionSettings().withLinkedWorldBookDefaulted("book-linked")
+        assertEquals(listOf("book-linked"), fresh.worldBookIds)
+        assertTrue(fresh.linkedWorldBookDefaulted)
+        // 原有勾选保留；已勾的不重复加。
+        assertEquals(
+            listOf("a", "book-linked"),
+            WechatSessionSettings(worldBookIds = listOf("a")).withLinkedWorldBookDefaulted("book-linked").worldBookIds,
+        )
+        assertEquals(
+            listOf("a", "book-linked"),
+            WechatSessionSettings(worldBookIds = listOf("a", "book-linked"))
+                .withLinkedWorldBookDefaulted("book-linked").worldBookIds,
+        )
+        // 没有关联书时只置位，不动勾选。
+        val none = WechatSessionSettings(worldBookIds = listOf("a")).withLinkedWorldBookDefaulted(null)
+        assertEquals(listOf("a"), none.worldBookIds)
+        assertTrue(none.linkedWorldBookDefaulted)
+        // 已迁移过：用户取消勾选后不再自动加回。
+        assertEquals(emptyList<String>(), fresh.copy(worldBookIds = emptyList()).withLinkedWorldBookDefaulted("book-linked").worldBookIds)
     }
 }
