@@ -3230,7 +3230,7 @@ private fun WechatWorldSettingsPage(
     // 名称过滤：搜索只影响显示，勾选状态与排序不受它影响。
     var query by rememberSaveable { mutableStateOf("") }
 
-    // 当前角色卡内嵌的世界书排最前（带标记，不自动勾选），已勾选的排在未勾选之前。
+    // 当前角色卡内嵌的世界书排最前（带标记；会话首次初始化时默认勾选一次，用户可取消），已勾选的排在未勾选之前。
     val linkedId = sessionInfo?.characterId?.takeIf { it.isNotBlank() }
         ?.let(StDataStore::embeddedCharacterBookId)
     val ordered = remember(options, selected, linkedId) {
@@ -3266,9 +3266,11 @@ private fun WechatWorldSettingsPage(
     }
 
     // 勾选合计超过上限：弹一次窗说明后果，确认后不再重复弹，直到回到限内再次超限。
+    // 关键词模式下正文扫描（scan）异步回来前先不判超限（未命中条目会被当成全量，虚高误弹）。
     val total = options.filter { it.id in selected }.sumOf { charsByBook.getValue(it.id) }
     val budgetValue = budget.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0
-    val overLimit = total > budgetValue
+    val scanReady = !keyedMode || scan != null
+    val overLimit = WechatPromptKit.worldBookOverLimit(total, budgetValue, scanReady)
     var overLimitAcked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(total, budgetValue) { if (!overLimit) overLimitAcked = false }
     if (overLimit && !overLimitAcked) {

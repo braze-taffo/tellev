@@ -210,19 +210,20 @@ data class WechatSettings(
     /** Character budget for the attached world books per request; 0 = unlimited. */
     val worldBookCharLimit: Int = 50000,
     /**
-     * 「去除条目内的脚本」（默认开，手机级，与 [worldBookCharLimit] 同级）：开 = 世界书条目里
-     * 嵌的脚本（EJS 等模板）不执行，发送前整段去掉只留文字（[WechatPromptKit.stripWorldScripts]），
-     * 微信各请求的世界书文字都走这一份；关 = 强力破限模式下把选中的条目改成常驻、整本书交给
-     * 预设引擎按预设位置注入（[WechatComms.worldBooksForEngine]），普通模式下脚本原文照发。
+     * 「去除条目内的脚本」（2026-12-30 默认关，手机级，与 [worldBookCharLimit] 同级）：开 =
+     * 世界书条目里嵌的脚本（EJS 等模板）不执行，发送前整段去掉只留文字
+     * （[WechatPromptKit.stripWorldScripts]），微信各请求的世界书文字都走这一份；关 = 强力
+     * 破限模式下把选中的条目改成常驻、整本书交给预设引擎按预设位置注入
+     * （[WechatComms.worldBooksForEngine]），普通模式下脚本原文照发。
      * 选哪些条目一律由微信「世界书设置」决定，与本开关无关。
      */
-    val worldBookStripScripts: Boolean = true,
+    val worldBookStripScripts: Boolean = false,
     /** Legacy app-wide entry exclusions (see [worldBookIds]); seeds [WechatSessionSettings] once. */
     val worldBookExcludedEntries: Map<String, List<String>> = emptyMap(),
     /** Legacy app-wide extra picks (see [worldBookIds]); seeds [WechatSessionSettings] once. */
     val worldBookExtraEntries: Map<String, List<String>> = emptyMap(),
-    /** 勾了就全注入；false = 关键词条目扫正文楼层命中才注入（会话级字段镜像，见 [WechatSessionSettings]）。 */
-    val worldBookAlwaysInject: Boolean = true,
+    /** 勾了就全注入；false = 关键词条目扫正文楼层命中才注入（会话级字段镜像，见 [WechatSessionSettings]，默认关）。 */
+    val worldBookAlwaysInject: Boolean = false,
     /** Carry recent story floors into phone requests as background context. */
     val includeStoryContext: Boolean = true,
     /** Legacy app-wide story floor count / filter (see [worldBookIds]); seeds the conversation once. */
