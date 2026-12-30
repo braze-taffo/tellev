@@ -145,6 +145,10 @@ internal fun WechatNearbyPage(
     onOpenMap: () -> Unit = {},
     /** 活动参与人里的纯好友联系人：交给宿主打开联系人资料页（屏幕级推层，盖在本页上）。 */
     onOpenContactProfile: (String) -> Unit = {},
+    /** 临时会话位置气泡点击 → 地图聚焦（2026-12-30）：交给宿主打开/定位地图。 */
+    onOpenLocationInMap: (String, String, String?) -> Unit = { _, _, _ -> },
+    /** 临时会话位置提示弹窗「去地图」→ 宿主裸开地图。 */
+    onOpenChatMap: () -> Unit = {},
 ) {
     val module = viewModel.nearbyModule
     // 「刷新世界书陌生人」点按钮时先查世界书指纹（§2.5，suspend）用的协程域。
@@ -429,6 +433,8 @@ internal fun WechatNearbyPage(
                     onOpenBranchWindow = onOpenBranchWindow,
                     onOpenContactProfile = onOpenContactProfile,
                     branchTargets = branchTargets,
+                    onOpenLocationInMap = onOpenLocationInMap,
+                    onOpenChatMap = onOpenChatMap,
                 )
             } else if (localPeople.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -569,6 +575,8 @@ internal fun WechatNearbyPage(
                 onBack = { greetingPersonId = null },
                 onOpenStoryBranch = onOpenStoryBranch,
                 onOpenBranchWindow = onOpenBranchWindow,
+                onOpenLocationInMap = onOpenLocationInMap,
+                onOpenChatMap = onOpenChatMap,
             )
         }
     }

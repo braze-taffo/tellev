@@ -63,6 +63,10 @@ internal fun WxGreetingWindow(
     onOpenStoryBranch: (String, String) -> Unit,
     /** 「剧情分支进行中」横幅「查看」出口：转交宿主打开指定分支窗口（不进创建页）。 */
     onOpenBranchWindow: (String) -> Unit,
+    /** 位置气泡点击（2026-12-30）：已规划地点 → 宿主打开/聚焦地图（同正式聊天回调签名）。 */
+    onOpenLocationInMap: (String, String, String?) -> Unit,
+    /** 位置提示弹窗「去地图」出口：宿主裸开地图（不聚焦）。 */
+    onOpenChatMap: () -> Unit,
 ) {
     val data by viewModel.data.collectAsState()
     val timeSync by viewModel.timeSync.collectAsState()
@@ -118,6 +122,8 @@ internal fun WxGreetingWindow(
             onBack = onBack,
             onOpenStoryBranch = onOpenStoryBranch,
             onOpenBranchWindow = onOpenBranchWindow,
+            onOpenLocationInMap = onOpenLocationInMap,
+            onOpenChatMap = onOpenChatMap,
             extras = ChatExtras(
                 subtitle = { tempChatSubtitle },
                 topActions = {
