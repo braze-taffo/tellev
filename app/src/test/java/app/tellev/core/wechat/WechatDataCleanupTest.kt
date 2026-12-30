@@ -46,6 +46,13 @@ class WechatDataCleanupTest {
         return WechatData(
             userInfo = WxUserInfo(nickname = "我", avatarPath = "user/avatars/av-me-1.png", description = "档案"),
             personaSourceId = "persona-1",
+            personaMismatchDismissal = WxPersonaMismatchDismissal(
+                personaId = "persona-1",
+                personaName = "我",
+                personaDescription = "档案",
+                nickname = "我",
+                description = "档案",
+            ),
             sessionSettings = WechatSessionSettings(),
             contacts = listOf(
                 WxContact(
@@ -124,6 +131,7 @@ class WechatDataCleanupTest {
         // 保留：身份「我」、身份来源、本对话设置。
         assertEquals(data.userInfo, cleared.userInfo)
         assertEquals("persona-1", cleared.personaSourceId)
+        assertEquals(data.personaMismatchDismissal, cleared.personaMismatchDismissal)
         assertEquals(data.sessionSettings, cleared.sessionSettings)
 
         // 业务数据全部清空。

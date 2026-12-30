@@ -766,6 +766,21 @@ data class WxSavedAvatar(
  */
 const val WX_TIME_UNSYNCED: Long = Long.MIN_VALUE
 
+/**
+ * Snapshot recorded when the user answers 「保持」 to the persona mismatch prompt in 我: the
+ * story persona (id/name/description) and the phone's own user info (nickname/description)
+ * as they were then. While all five values stay identical the prompt stays quiet; any answer
+ * or edit on either side changes the snapshot and the question returns.
+ */
+@Serializable
+data class WxPersonaMismatchDismissal(
+    val personaId: String = "",
+    val personaName: String = "",
+    val personaDescription: String = "",
+    val nickname: String = "",
+    val description: String = "",
+)
+
 /** [millis] 是否是一个已知的微信时间（不是 [WX_TIME_UNSYNCED]）。 */
 fun wxTimeKnown(millis: Long): Boolean = millis != WX_TIME_UNSYNCED
 
@@ -813,6 +828,11 @@ data class WechatData(
      * 正文选择的身份是否已经换人——换了就进「我」页时询问是否跟随。
      */
     val personaSourceId: String? = null,
+    /**
+     * 最后一次在「我」页选择「保持当前信息」时的快照（见 [WxPersonaMismatchDismissal]）。
+     * null = 没选过或被「跟随」清掉。只驱动询问，不参与 prompt 组装——生成始终用 [userInfo]。
+     */
+    val personaMismatchDismissal: WxPersonaMismatchDismissal? = null,
     /**
      * 联系人 id → 该联系人的攻略分析（[WxRelationship]）。只给用户看：聊天请求、朋友圈
      * 请求、正文注入一律不读它。联系人删除 / AI 联系人重生成消失时随之移除。
@@ -920,6 +940,7 @@ fun WechatData.withPersonaCopied(persona: app.tellev.core.model.Persona?): Wecha
             description = persona.description.trim(),
         ),
         personaSourceId = persona.id,
+        personaMismatchDismissal = null,
     )
 }
 
@@ -934,4 +955,33 @@ fun WechatData.personaDiffersFromPhone(persona: app.tellev.core.model.Persona?):
     return persona.id != personaSourceId ||
         userInfo.nickname != persona.name.trim() ||
         userInfo.description != persona.description.trim()
+}
+
+/** Whether the user already answered 「保持」 to exactly this persona + phone-info pair. */
+fun WechatData.personaMismatchDismissed(persona: app.tellev.core.model.Persona?): Boolean {
+    persona ?: return false
+    val dismissed = personaMismatchDismissal ?: return false
+    return dismissed.personaId == persona.id &&
+        dismissed.personaName == persona.name.trim() &&
+        dismissed.personaDescription == persona.description.trim() &&
+        dismissed.nickname == userInfo.nickname &&
+        dismissed.description == userInfo.description
+}
+
+/**
+ * Record the 「保持」 answer: entering 我 again with the same persona and phone info stays quiet.
+ * Any later change (another persona, edited persona, hand-edited phone nickname/description)
+ * no longer matches and the question returns.
+ */
+fun WechatData.withPersonaMismatchDismissed(persona: app.tellev.core.model.Persona?): WechatData {
+    persona ?: return this
+    return copy(
+        personaMismatchDismissal = WxPersonaMismatchDismissal(
+            personaId = persona.id,
+            personaName = persona.name.trim(),
+            personaDescription = persona.description.trim(),
+            nickname = userInfo.nickname,
+            description = userInfo.description,
+        ),
+    )
 }
