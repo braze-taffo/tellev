@@ -99,6 +99,8 @@ internal fun WxLocalFeedTab(
     var commentDraft by rememberSaveable { mutableStateOf("") }
     var greetingPersonId by rememberSaveable { mutableStateOf<String?>(null) }
     var publishDialog by rememberSaveable { mutableStateOf(false) }
+    // 发布活动暂未开放：入口置灰，点击只提示。
+    var publishUnavailable by rememberSaveable { mutableStateOf(false) }
     var pickActivityId by rememberSaveable { mutableStateOf<String?>(null) }
     // 活动详情页与档案面板（2026-12-28）：整卡点开详情，详情/卡上点头像看人。
     // 详情层退场动画期间用最后一次的非空 id 撑住滑完（同 WechatScreen 资料页的做法）。
@@ -198,9 +200,10 @@ internal fun WxLocalFeedTab(
                     SectionHeader(
                         title = stringResource(R.string.wx_activity_title),
                         trailing = {
-                            OutlinedPill(text = "＋ " + stringResource(R.string.wx_activity_publish)) {
-                                publishDialog = true
-                            }
+                            OutlinedPill(
+                                text = "＋ " + stringResource(R.string.wx_activity_publish),
+                                enabled = false,
+                            ) { publishUnavailable = true }
                         },
                     )
                 }
@@ -413,6 +416,16 @@ internal fun WxLocalFeedTab(
             onConfirm = module::clearNotice,
         )
     }
+
+    // 发布活动暂未开放提示。
+    if (publishUnavailable) {
+        WxDialog(
+            onDismiss = { publishUnavailable = false },
+            text = stringResource(R.string.wx_coming_soon),
+            confirmText = stringResource(R.string.wx_nearby_confirm),
+            onConfirm = { publishUnavailable = false },
+        )
+    }
 }
 
 /** 分区小标头（附近活动 / 最新动态，2026-12-25 改为白字加粗），右侧可带一个动作钮。 */
@@ -452,16 +465,17 @@ private fun PublishPill(text: String, enabled: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 描边品牌绿胶囊（发布活动）。 */
+/** 描边品牌绿胶囊（发布活动）；[enabled] = false 时置灰但仍可点（用于提示暂未开放）。 */
 @Composable
-private fun OutlinedPill(text: String, onClick: () -> Unit) {
+private fun OutlinedPill(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val color = if (enabled) Wx.brand else Wx.fg2
     Text(
         text,
         fontSize = 13.sp,
-        color = Wx.brand,
+        color = color,
         maxLines = 1,
         modifier = Modifier
-            .border(1.dp, Wx.brand.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .border(1.dp, color.copy(alpha = if (enabled) 0.55f else 0.4f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 4.dp),
     )
